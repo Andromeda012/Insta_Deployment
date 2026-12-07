@@ -3477,14 +3477,26 @@ async function handleR2MediaGateway(req, res) {
   }
 
   const forceRedirect = req.query?.redirect === '1' || urlObj.searchParams.get('redirect') === '1';
-  const isHeavyMedia = /\.(mp4|mov|webm|glb|gltf|usdz|fbx|obj|blend|hdr|exr|mp3|m4a|wav|aac|flac)$/i.test(cleanKey);
+  const is3dWebModel = /\.(glb|gltf|usdz)$/i.test(cleanKey);
+  const isHeavyMedia = /\.(mp4|mov|webm|fbx|obj|blend|hdr|exr|mp3|m4a|wav|aac|flac)$/i.test(cleanKey);
 
-  // Yüksek boyutlu 3D modeller (.glb), videolar (.mp4) ve ses dosyaları için doğrudan imzalı R2 S3 URL'sine 307 yönlendirmesi yap (sıfır Vercel bant genişliği)
+  // Videolar (.mp4) ve büyük ham varlıklar için doğrudan imzalı R2 S3 URL'sine 307 yönlendirmesi yap
   if (forceRedirect || isHeavyMedia) {
     const signedUrl = createR2PresignedUrl(cleanKey, req.method === 'HEAD' ? 'HEAD' : 'GET', 86400);
     res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
     res.setHeader('Location', signedUrl);
     return res.status(307).end();
+  }
+
+  // 3D Web modelleri (.glb/.gltf/.usdz) 4.2 MB altındaysa CORS başlıklarıyla doğrudan Vercel Edge üzerinden yayınla
+  if (is3dWebModel) {
+    const hd = await headR2Object(cleanKey).catch(() => null);
+    if (hd && hd.exists && hd.sizeBytes > 4.2 * 1024 * 1024) {
+      const signedUrl = createR2PresignedUrl(cleanKey, req.method === 'HEAD' ? 'HEAD' : 'GET', 86400);
+      res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+      res.setHeader('Location', signedUrl);
+      return res.status(307).end();
+    }
   }
 
   try {

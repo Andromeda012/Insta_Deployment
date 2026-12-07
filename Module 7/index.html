@@ -1597,13 +1597,22 @@
       }
     }
 
+    function toCorsSafe3dUrl(url) {
+      const raw = String(url || '').trim();
+      if (!raw) return '';
+      if (raw.startsWith('https://cdn.globalkapakmobilya.com/')) {
+        return '/r2/' + raw.slice('https://cdn.globalkapakmobilya.com/'.length);
+      }
+      return raw;
+    }
+
     function showDoor3dPreview(src, labelText = '') {
       const box = document.getElementById('door3dPreviewBox');
       const viewer = document.getElementById('door3dViewer');
       const info = document.getElementById('door3dFileInfo');
       if (info && labelText) info.textContent = labelText;
       if (src && box && viewer) {
-        viewer.setAttribute('src', src);
+        viewer.setAttribute('src', toCorsSafe3dUrl(src));
         box.style.display = 'block';
       } else if (box) {
         box.style.display = 'none';
@@ -1679,7 +1688,7 @@
       const viewer = document.getElementById('prod3dViewer');
       if (val && box && viewer) {
         furniture3dFileObj = null;
-        viewer.setAttribute('src', val);
+        viewer.setAttribute('src', toCorsSafe3dUrl(val));
         box.style.display = 'block';
       } else if (box && !furniture3dFileObj) {
         box.style.display = 'none';
@@ -1692,7 +1701,7 @@
       const titleEl = document.getElementById('preview3dModalTitle');
       if (!modal || !viewer) return;
       if (titleEl) titleEl.textContent = title || '3D Model Önizleme';
-      viewer.setAttribute('src', url);
+      viewer.setAttribute('src', toCorsSafe3dUrl(url));
       modal.classList.add('open');
     }
 
