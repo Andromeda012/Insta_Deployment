@@ -28,6 +28,7 @@
     { "source": "/api/youtube-render", "destination": "/api/render?platform=youtube" }
   ],
   "functions": {
+    "api/module2.js": { "maxDuration": 60 },
     "api/instagram-cron.js": { "maxDuration": 60 },
     "api/facebook-cron.js": { "maxDuration": 60 },
     "api/tiktok-cron.js": { "maxDuration": 60 }

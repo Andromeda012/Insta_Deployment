@@ -384,7 +384,7 @@ let cachedLiveModels = { fetchedAt: 0, models: [] };
  * Kullanıcının GEMINI_API_KEY hesabında o an aktif olan en güncel Gemini Flash
  * modellerini otomatik keşfeder (model emekli edildiğinde asla 404'e takılmaz).
  */
-async function discoverActiveGeminiFlashModels(apiKey, timeoutMs = 8000) {
+export async function discoverActiveGeminiFlashModels(apiKey, timeoutMs = 8000) {
   if (cachedLiveModels.models.length && (Date.now() - cachedLiveModels.fetchedAt) < 3600_000) {
     return cachedLiveModels.models;
   }
@@ -405,18 +405,20 @@ async function discoverActiveGeminiFlashModels(apiKey, timeoutMs = 8000) {
         m.supportedGenerationMethods.includes('generateContent') &&
         /^models\/gemini-/i.test(String(m.name || '')) &&
         /flash/i.test(String(m.name || '')) &&
-        !/(?:tts|audio|image|embedding|live|robotics|computer-use|exp-image)/i.test(String(m.name || ''))
+        !/(?:tts|audio|image|embedding|live|robotics|computer-use|exp-image|thinking)/i.test(String(m.name || ''))
       )
       .map(m => String(m.name).replace(/^models\//, ''));
 
-    // Öncelik: gemini-flash-latest, sonra en yüksek sürüm numaralı flash (lite olmayan önce)
+    // Hızlı + kararlı vision flash modellerini öne al (preview/exp modellerini arkaya at)
     const score = name => {
-      if (name === 'gemini-flash-latest') return 1000;
+      if (name === 'gemini-2.5-flash-lite') return 980;
+      if (name === 'gemini-flash-lite-latest') return 970;
+      if (name === 'gemini-flash-latest') return 960;
       const verMatch = name.match(/gemini-(\d+(?:\.\d+)?)/i);
       const ver = verMatch ? parseFloat(verMatch[1]) * 100 : 0;
-      const isLite = /lite/i.test(name) ? -25 : 10;
-      const isPreview = /preview|exp/i.test(name) ? -8 : 8;
-      return ver + isLite + isPreview;
+      const isPreview = /preview|exp/i.test(name) ? -60 : 40;
+      const isLite = /lite/i.test(name) ? 15 : 5;
+      return ver + isPreview + isLite;
     };
     const sorted = [...new Set(candidates)].sort((a, b) => score(b) - score(a));
     if (sorted.length) {
@@ -439,7 +441,7 @@ export async function analyzeHeroWithGeminiVision({
   pieceCountHint = 0,
   apiKey = process.env.GEMINI_API_KEY || '',
   model = process.env.GEMINI_VISION_MODEL || '',
-  timeoutMs = 25000
+  timeoutMs = 15000
 } = {}) {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('GEMINI_API_KEY eksik.');
@@ -468,16 +470,30 @@ export async function analyzeHeroWithGeminiVision({
   const candidateModels = [...new Set([
     ...(model ? [model] : []),
     ...discovered,
-    'gemini-flash-latest',
     'gemini-2.5-flash-lite',
-    'gemini-2.0-flash'
-  ])].slice(0, 5);
+    'gemini-flash-lite-latest',
+    'gemini-flash-latest'
+  ])].slice(0, 4);
 
+  const attemptLogs = [];
   let lastErr = null;
   for (const activeModel of candidateModels) {
+    const tStart = Date.now();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
+      const generationConfig = {
+        temperature: 0.1,
+        maxOutputTokens: 1600,
+        responseMimeType: 'application/json'
+      };
+      // Gemini 3.x serisinde hızlı yanıt için minimal düşünme, 2.5 serisinde thinkingBudget=0 uygula
+      if (/gemini-3/i.test(activeModel)) {
+        generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+      } else if (/gemini-2\.5/i.test(activeModel)) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
+
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(activeModel)}:generateContent`, {
         method: 'POST',
         headers: {
@@ -491,18 +507,16 @@ export async function analyzeHeroWithGeminiVision({
               { text: prompt }
             ]
           }],
-          generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 1600,
-            responseMimeType: 'application/json'
-          }
+          generationConfig
         }),
         signal: ctrl.signal
       });
 
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
-        lastErr = new Error(`Gemini Vision (${activeModel}) HTTP ${res.status}: ${errText.slice(0, 220)}`);
+        const msg = `${activeModel} HTTP ${res.status} (${Date.now() - tStart}ms): ${errText.slice(0, 140)}`;
+        attemptLogs.push(msg);
+        lastErr = new Error(msg);
         if (res.status === 404 || res.status === 400 || res.status === 429) continue;
         throw lastErr;
       }
@@ -515,7 +529,9 @@ export async function analyzeHeroWithGeminiVision({
         .trim();
 
       if (!rawText) {
-        lastErr = new Error(`Gemini Vision (${activeModel}) boş yanıt döndürdü.`);
+        const msg = `${activeModel} boş yanıt (${Date.now() - tStart}ms)`;
+        attemptLogs.push(msg);
+        lastErr = new Error(msg);
         continue;
       }
 
@@ -531,13 +547,15 @@ export async function analyzeHeroWithGeminiVision({
         pieceCountHint
       });
     } catch (err) {
-      lastErr = err;
+      const msg = `${activeModel} err (${Date.now() - tStart}ms): ${err.message}`;
+      attemptLogs.push(msg);
+      lastErr = new Error(attemptLogs.join(' | '));
     } finally {
       clearTimeout(timer);
     }
   }
 
-  throw lastErr || new Error('Aktif Gemini Vision modeli bulunamadı.');
+  throw lastErr || new Error(`Aktif Gemini Vision modeli bulunamadı (${attemptLogs.join(' | ')})`);
 }
 
 /**
@@ -561,7 +579,7 @@ export async function analyzeHeroViaVercelBridge({
   pieceCountHint = 0,
   bridgeUrl = process.env.ERP_AI_FOCAL_BRIDGE_URL || 'https://erp.globalkapakmobilya.com/api/module2?action=ai-focal-plan',
   cronSecret = process.env.CRON_SECRET || process.env.RENDER_WORKER_KEY || '',
-  timeoutMs = 28000
+  timeoutMs = 45000
 } = {}) {
   const secret = String(cronSecret || '').trim();
   if (!secret) throw new Error('CRON_SECRET/RENDER_WORKER_KEY eksik; Vercel Vision köprüsü çağrılamadı.');
