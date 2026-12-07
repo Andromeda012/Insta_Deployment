@@ -33,9 +33,14 @@ import {
   setCatalogItemPublishTag,
   summarizeRegistry
 } from './_lib/social-publish-registry.js';
+import {
+  analyzeHeroWithGeminiVision,
+  buildGeometricFocalPlan
+} from '../Sunucu/publisher/lib/ai-focal-planner.js';
 
 const STATE_KEYS = new Set([
   'insta_bot_state',
+  'insta_kapak_bot_state',
   'fb_bot_state',
   'tt_bot_state',
   'yt_bot_state',
@@ -102,21 +107,29 @@ async function handlePlatformHealth(req, res) {
   await authenticateModule2Admin(req);
 
   // Son başarılı yayın görevlerini ve bot durumlarını oku
-  const [queueTasks, ttStateRows] = await Promise.all([
-    supabaseAdminRequest('/rest/v1/social_publish_queue?select=id,platform,status,platform_post_id,published_at,error_message,updated_at&order=updated_at.desc&limit=50').catch(() => []),
-    supabaseAdminRequest('/rest/v1/site_settings?key=eq.tt_bot_state&select=data&limit=1').catch(() => [])
+  const [queueTasks, ttStateRows, igKapakRows] = await Promise.all([
+    supabaseAdminRequest('/rest/v1/social_publish_queue?select=id,platform,status,slot_label,idempotency_key,product_slug,platform_post_id,published_at,error_message,updated_at&order=updated_at.desc&limit=50').catch(() => []),
+    supabaseAdminRequest('/rest/v1/site_settings?key=eq.tt_bot_state&select=data&limit=1').catch(() => []),
+    supabaseAdminRequest('/rest/v1/site_settings?key=eq.insta_kapak_bot_state&select=data&limit=1').catch(() => [])
   ]);
 
   const tasks = Array.isArray(queueTasks) ? queueTasks : [];
   const ttConfig = ttStateRows?.[0]?.data?.config || {};
   const ttStatus = evaluateTikTokConnectionStatus(ttConfig);
+  const igKapakConfig = igKapakRows?.[0]?.data?.config || {};
 
-  const lastPublishedFor = plat => tasks.find(t => t.platform === plat && t.status === 'published') || null;
+  const isKapakTask = t => /^(?:ig_kapak_|instagram_kapak_)/i.test(String(t?.idempotency_key || '')) || String(t?.slot_label || '').toUpperCase().includes('KAPAK');
+  const lastPublishedFor = plat => tasks.find(t => t.platform === plat && t.status === 'published' && (plat !== 'instagram' || !isKapakTask(t))) || null;
   const igLast = lastPublishedFor('instagram');
+  const igKapakLast = tasks.find(t => t.platform === 'instagram' && t.status === 'published' && isKapakTask(t)) || null;
   const fbLast = lastPublishedFor('facebook');
   const ytLast = lastPublishedFor('youtube');
 
   const igEnvPresent = Boolean(process.env.META_IG_USER_ID && process.env.META_IG_ACCESS_TOKEN);
+  const igKapakEnvPresent = Boolean(
+    (process.env.META_IG_KAPAK_USER_ID && process.env.META_IG_KAPAK_ACCESS_TOKEN) ||
+    (igKapakConfig.ig_user_id && (igKapakConfig.access_token || igKapakConfig.ig_access_token))
+  );
   const fbEnvPresent = Boolean(process.env.META_PAGE_ID && process.env.META_PAGE_ACCESS_TOKEN);
   const ytEnvPresent = Boolean(
     (process.env.YOUTUBE_CLIENT_ID || process.env.YT_CLIENT_ID) &&
@@ -130,12 +143,23 @@ async function handlePlatformHealth(req, res) {
     platforms: {
       instagram: {
         platform: 'instagram',
-        name: 'Instagram Graph API',
+        account_profile: 'mobilya',
+        name: 'Instagram — Mobilya Hesabı',
         status: (igEnvPresent || igLast) ? 'ready' : 'configured_on_vps_worker',
         label: igLast ? 'Bağlantı hazır (Yayın doğrulandı)' : 'VPS Publisher üzerinde aktif',
         can_publish: true,
         last_published_at: igLast?.published_at || null,
         last_post_id: igLast?.platform_post_id || null
+      },
+      instagram_kapak: {
+        platform: 'instagram_kapak',
+        account_profile: 'kapak',
+        name: 'Instagram — Membran Kapak Hesabı',
+        status: (igKapakEnvPresent || igKapakLast) ? 'ready' : 'awaiting_credentials',
+        label: (igKapakEnvPresent || igKapakLast) ? 'Kapak hesabı bağlı ve hazır' : 'Meta Kapak hesabı bağlantısı bekleniyor (insta_kapak_bot_state)',
+        can_publish: Boolean(igKapakEnvPresent || igKapakLast),
+        last_published_at: igKapakLast?.published_at || null,
+        last_post_id: igKapakLast?.platform_post_id || null
       },
       facebook: {
         platform: 'facebook',
@@ -1852,6 +1876,8 @@ async function handleSaveSchedule(req, res) {
   const platform = String(body.platform || 'instagram').toLowerCase();
   const stateKeyMap = {
     instagram: 'insta_bot_state',
+    instagram_mobilya: 'insta_bot_state',
+    instagram_kapak: 'insta_kapak_bot_state',
     facebook: 'fb_bot_state',
     tiktok: 'tt_bot_state',
     youtube: 'yt_bot_state'
@@ -1902,13 +1928,22 @@ async function handleSaveSchedule(req, res) {
 // ── YAYIN ETİKETİ & OTOMATİK DURDURMA KAYDI (/api/module2?action=publish-registry)
 async function handlePublishRegistry(req, res) {
   await authenticateModule2Admin(req);
+  const accountFilter = String(req.query?.account || '').toLowerCase();
+  const filterByAccount = items => {
+    const arr = Object.values(items || {});
+    if (accountFilter === 'mobilya' || accountFilter === 'kapak') {
+      return arr.filter(i => (i.account_profile || 'mobilya') === accountFilter);
+    }
+    return arr;
+  };
   if (req.method === 'GET') {
     const forceCheck = req.query?.force === '1' || req.query?.force_check === '1';
     const result = await syncSocialPublishRegistry({ forceCheck });
     return res.status(200).json({
       ok: true,
+      account: accountFilter || 'all',
       summary: result.summary,
-      items: Object.values(result.registry.items || {}),
+      items: filterByAccount(result.registry.items),
       skippedCheck: result.skippedCheck
     });
   }
@@ -1923,17 +1958,79 @@ async function handlePublishRegistry(req, res) {
       return res.status(200).json({
         ok: true,
         summary: resTag.summary,
-        items: Object.values(resTag.registry.items || {})
+        items: filterByAccount(resTag.registry.items)
       });
     }
     const synced = await syncSocialPublishRegistry({ forceCheck: true });
     return res.status(200).json({
       ok: true,
       summary: synced.summary,
-      items: Object.values(synced.registry.items || {})
+      items: filterByAccount(synced.registry.items)
     });
   }
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
+}
+
+// ── AI VISION KAMERA ODAK PLANLAYICI (/api/module2?action=ai-focal-plan) ─────
+async function handleAiFocalPlan(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+
+  // Ya VPS Publisher/Worker gizli anahtarı (CRON_SECRET / RENDER_WORKER_KEY) ya da ERP Admin oturumu gerekir
+  const providedSecret = String(
+    req.headers['x-cron-secret'] ||
+    (String(req.headers.authorization || '').startsWith('Bearer ') ? String(req.headers.authorization).slice(7) : '')
+  ).trim();
+  const allowedSecrets = [process.env.CRON_SECRET, process.env.RENDER_WORKER_KEY].filter(Boolean);
+  const authorizedBySecret = Boolean(providedSecret && allowedSecrets.some(s => s === providedSecret));
+  if (!authorizedBySecret) {
+    await authenticateModule2Admin(req);
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  let imageBase64 = String(body.image_base64 || '').trim();
+  let mimeType = String(body.mime_type || 'image/jpeg').trim();
+  const imageUrl = String(body.image_url || '').trim();
+
+  if (!imageBase64 && imageUrl) {
+    if (!validHttpsUrl(imageUrl)) {
+      return res.status(400).json({ ok: false, error: 'Geçersiz image_url (yalnızca güvenli HTTPS desteklenir).' });
+    }
+    const imgRes = await fetch(imageUrl);
+    if (!imgRes.ok) {
+      return res.status(400).json({ ok: false, error: `Görsel indirilemedi: HTTP ${imgRes.status}` });
+    }
+    const ct = imgRes.headers.get('content-type') || 'image/jpeg';
+    mimeType = ct.split(';')[0].trim() || 'image/jpeg';
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    if (buf.length > 6 * 1024 * 1024) {
+      return res.status(413).json({ ok: false, error: 'Görsel boyutu 6 MB sınırını aşıyor.' });
+    }
+    imageBase64 = buf.toString('base64');
+  }
+
+  if (!imageBase64) {
+    return res.status(400).json({ ok: false, error: 'image_base64 veya image_url zorunludur.' });
+  }
+
+  const pieceCountHint = Number(body.piece_count_hint || 0) || 0;
+  try {
+    const focalPlan = await analyzeHeroWithGeminiVision({
+      imageBase64,
+      mimeType,
+      title: String(body.title || ''),
+      category: String(body.category || ''),
+      pieceCountHint,
+      apiKey: process.env.GEMINI_API_KEY || ''
+    });
+    return res.status(200).json({ ok: true, focal_plan: focalPlan });
+  } catch (err) {
+    const fallbackPlan = buildGeometricFocalPlan({
+      pieceCountHint,
+      source: 'fallback_heuristic',
+      notes: `Gemini Vision geçici hatası: ${err.message}`
+    });
+    return res.status(200).json({ ok: true, warning: err.message, focal_plan: fallbackPlan });
+  }
 }
 
 // ── ANA YÖNLENDİRİCİ ────────────────────────────────────────────────────────
@@ -1945,6 +2042,7 @@ export default async function handler(req, res) {
     if (action === 'state') return await handleState(req, res);
     if (action === 'save-schedule') return await handleSaveSchedule(req, res);
     if (action === 'publish-registry') return await handlePublishRegistry(req, res);
+    if (action === 'ai-focal-plan') return await handleAiFocalPlan(req, res);
     if (action === 'prompt-preview') return await handlePromptPreview(req, res);
     if (action === 'enqueue') return await handleEnqueue(req, res);
     if (action === 'cancel') return await handleCancel(req, res);

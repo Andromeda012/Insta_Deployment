@@ -209,12 +209,29 @@ async function executePublish(task) {
   }
 
   switch (platform.toLowerCase()) {
-    // ── 1. INSTAGRAM GRAPH API ──────────────────────────────────────────────
+    // ── 1. INSTAGRAM GRAPH API (Çift Hesap: 'mobilya' | 'kapak') ────────────
     case 'instagram': {
-      const igUserId = process.env.META_IG_USER_ID;
-      const igAccessToken = process.env.META_IG_ACCESS_TOKEN;
+      const idemStr = String(task.idempotency_key || '').toLowerCase();
+      const slotStr = String(task.slot_label || '').toUpperCase();
+      const slugStr = String(task.product_slug || '').toLowerCase();
+      const isKapakAccount = /^(?:ig_kapak_|instagram_kapak_)/.test(idemStr) || slotStr.includes('KAPAK') || slugStr.startsWith('kapak-');
+
+      let igUserId = isKapakAccount ? process.env.META_IG_KAPAK_USER_ID : process.env.META_IG_USER_ID;
+      let igAccessToken = isKapakAccount ? process.env.META_IG_KAPAK_ACCESS_TOKEN : process.env.META_IG_ACCESS_TOKEN;
+
+      // Kapak hesabı için env yoksa Supabase site_settings (insta_kapak_bot_state) üzerinden oku
+      if (isKapakAccount && (!igUserId || !igAccessToken)) {
+        const kapakState = await fetchSiteSetting(supabase, 'insta_kapak_bot_state').catch(() => null);
+        const kCfg = kapakState?.config || {};
+        igUserId = igUserId || kCfg.ig_user_id || '';
+        igAccessToken = igAccessToken || kCfg.access_token || kCfg.ig_access_token || '';
+      }
+
       if (!igUserId || !igAccessToken) {
-        throw new Error('Meta Instagram ortam değişkenleri (META_IG_USER_ID, META_IG_ACCESS_TOKEN) eksik!');
+        const envLabel = isKapakAccount
+          ? 'META_IG_KAPAK_USER_ID, META_IG_KAPAK_ACCESS_TOKEN (veya insta_kapak_bot_state)'
+          : 'META_IG_USER_ID, META_IG_ACCESS_TOKEN';
+        throw new Error(`Meta Instagram (${isKapakAccount ? 'kapak' : 'mobilya'}) ortam değişkenleri (${envLabel}) eksik!`);
       }
 
       const isCarousel = content_type === 'CAROUSEL' || (typeof media_url === 'string' && media_url.trim().startsWith('['));
@@ -978,10 +995,14 @@ async function preRenderPending3PostCollections() {
       if (reqItem?.slug) targetSlugs.add(reqItem.slug);
     }
 
-    // Bir sonraki 'unpublished' koleksiyonu da önceden render et (v3 yoksa)
+    // Bir sonraki 'unpublished' MOBİLYA KOLEKSİYONUNU önceden render et (sadece 3'lü grid formatı; tekil ürün/kapaklar hariç)
     if (regSetting && !regSetting.queue_paused && regSetting.items) {
       const nextUnpub = Object.values(regSetting.items).find(i =>
-        i && i.status === 'unpublished' && i.entity_type === 'collection' &&
+        i &&
+        i.status === 'unpublished' &&
+        i.entity_type === 'collection' &&
+        (!i.account_profile || i.account_profile === 'mobilya') &&
+        (!i.publish_format || i.publish_format === 'three_post_grid') &&
         !Object.keys(cache).some(k => k.startsWith(`${i.slug}:three_post_v3:`))
       );
       if (nextUnpub?.slug) targetSlugs.add(nextUnpub.slug);
@@ -999,9 +1020,10 @@ async function preRenderPending3PostCollections() {
     for (const slug of targetSlugs) {
       if (isShuttingDown) break;
       const entity = entities.find(e => e.slug === slug);
-      if (!entity) continue;
+      // 3'lü grid motoru yalnızca Mobilya Koleksiyonları için çalışır; bağımsız ürün ve kapak modelleri tekli Reels motoruna ayrılır
+      if (!entity || entity.kind !== 'collection') continue;
 
-      console.log(`[Otonom Ön-Render] "${entity.title}" (${slug}) için 3'lü grid + Atmospheric 1 hazırlanıyor...`);
+      console.log(`[Otonom Ön-Render] "${entity.title}" (${slug}) için AI Odaklı 3'lü grid + Atmospheric 1 hazırlanıyor...`);
       const campaign = await produceCollectionThreePostCampaign({ supabase, entity, log: console.log });
 
       // Bekleyen `auto_render_3post:` kuyruk satırlarını gerçek Cloudflare R2 URL'leriyle güncelle

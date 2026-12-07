@@ -25,7 +25,8 @@ import {
   pickNextUnpublishedCatalogItem,
   markCatalogItemPublished,
   getNormalizedPostingSlots,
-  syncSocialPublishRegistry
+  syncSocialPublishRegistry,
+  resolveInstagramAccountProfile
 } from './_lib/social-publish-registry.js';
 import { captureSentryException } from './_lib/observability.js';
 
@@ -58,12 +59,12 @@ async function fetchProductsCatalog() {
   return res.ok && Array.isArray(res.data) ? res.data : [];
 }
 
-async function saveInstaState(state) {
+async function saveInstaState(state, stateKey = 'insta_bot_state') {
   await sbRequest('/rest/v1/site_settings', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({
-      key: 'insta_bot_state',
+      key: stateKey,
       data: state,
       updated_at: new Date().toISOString()
     })
@@ -268,32 +269,41 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   try {
-    const stateRes = await sbRequest('/rest/v1/site_settings?key=eq.insta_bot_state&select=data');
+    // Çift Instagram hesabı yönlendirmesi: ?account=mobilya (varsayılan) | ?account=kapak
+    const accountProfile = String(req.query?.account || 'mobilya').toLowerCase() === 'kapak' ? 'kapak' : 'mobilya';
+    const stateKey = accountProfile === 'kapak' ? 'insta_kapak_bot_state' : 'insta_bot_state';
+
+    const stateRes = await sbRequest(`/rest/v1/site_settings?key=eq.${stateKey}&select=data`);
     const state = (stateRes.ok && Array.isArray(stateRes.data) && stateRes.data[0]?.data) || { config: {}, scheduled_posts: [], conversations: [] };
     const config = state.config || {};
 
-    const igUserId = config.ig_user_id || process.env.META_IG_USER_ID || process.env.IG_USER_ID || '';
-    const igAccessToken = process.env.META_IG_ACCESS_TOKEN || process.env.IG_ACCESS_TOKEN || config.access_token || config.ig_access_token || '';
+    const igUserId = accountProfile === 'kapak'
+      ? (config.ig_user_id || process.env.META_IG_KAPAK_USER_ID || '')
+      : (config.ig_user_id || process.env.META_IG_USER_ID || process.env.IG_USER_ID || '');
+    const igAccessToken = accountProfile === 'kapak'
+      ? (process.env.META_IG_KAPAK_ACCESS_TOKEN || config.access_token || config.ig_access_token || '')
+      : (process.env.META_IG_ACCESS_TOKEN || process.env.IG_ACCESS_TOKEN || config.access_token || config.ig_access_token || '');
 
     // Yorum & DM tarama alt işlemi
     if (req.query && (req.query.action === 'scan_comments' || req.query.action === 'scan_dms')) {
       if (!igAccessToken || !igUserId) {
-        return res.status(400).json({ ok: false, error: 'Meta Instagram tokenı veya kullanıcı ID eksik.' });
+        return res.status(400).json({ ok: false, account_profile: accountProfile, error: `Meta Instagram (${accountProfile}) tokenı veya kullanıcı ID eksik.` });
       }
       const catalog = await fetchProductsCatalog();
       await ensureInstagramAppSubscribed({ igUserId, accessToken: igAccessToken });
       const commentResults = await scanAndReplyInstagramComments({ igUserId, accessToken: igAccessToken, config, productsCatalog: catalog });
       const dmResults = await scanAndReplyInstagramDms({ igUserId, accessToken: igAccessToken, config, productsCatalog: catalog });
-      return res.status(200).json({ ok: true, commentResults, dmResults });
+      return res.status(200).json({ ok: true, account_profile: accountProfile, commentResults, dmResults });
     }
 
     const nowIso = new Date().toISOString();
 
     // ── ADIM 1: ZAMANI GELMİŞ KUYRUK GÖREVİNİ DOĞRUDAN INSTAGRAM'A YAYINLA ──
     const dueRes = await sbRequest(
-      `/rest/v1/social_publish_queue?platform=eq.instagram&status=eq.pending&scheduled_for=lte.${encodeURIComponent(nowIso)}&order=scheduled_for.asc&limit=1`
+      `/rest/v1/social_publish_queue?platform=eq.instagram&status=eq.pending&scheduled_for=lte.${encodeURIComponent(nowIso)}&order=scheduled_for.asc&limit=10`
     );
-    const dueTask = dueRes.ok && Array.isArray(dueRes.data) ? dueRes.data[0] : null;
+    const dueCandidates = dueRes.ok && Array.isArray(dueRes.data) ? dueRes.data : [];
+    const dueTask = dueCandidates.find(t => resolveInstagramAccountProfile(t) === accountProfile) || null;
 
     if (dueTask) {
       if (!igUserId || !igAccessToken) {
@@ -357,7 +367,7 @@ export default async function handler(req, res) {
           });
         }
         state.scheduled_posts = state.scheduled_posts.slice(0, 80);
-        await saveInstaState(state);
+        await saveInstaState(state, stateKey);
 
         // Bu koleksiyon için kuyrukta başka bekleyen Instagram görevi kalmadıysa 'Yayınlandı' etiketi bas
         const remRes = await sbRequest(
@@ -418,14 +428,16 @@ export default async function handler(req, res) {
 
     // ── ADIM 2: GELECEK SAATE PLANLANMIŞ BEKLEYEN GÖREV VARSA YENİ EKLEME ───
     const upcomingRes = await sbRequest(
-      '/rest/v1/social_publish_queue?platform=eq.instagram&status=eq.pending&order=scheduled_for.asc&limit=3'
+      '/rest/v1/social_publish_queue?platform=eq.instagram&status=eq.pending&order=scheduled_for.asc&limit=15'
     );
-    const upcomingTasks = upcomingRes.ok && Array.isArray(upcomingRes.data) ? upcomingRes.data : [];
+    const upcomingTasks = (upcomingRes.ok && Array.isArray(upcomingRes.data) ? upcomingRes.data : [])
+      .filter(t => resolveInstagramAccountProfile(t) === accountProfile);
     if (upcomingTasks.length > 0) {
       await syncSocialPublishRegistry({ forceCheck: false }).catch(() => {});
       return res.status(200).json({
         ok: true,
         skipped: true,
+        account_profile: accountProfile,
         reason: 'WAITING_FOR_SCHEDULED_TIME',
         next_scheduled_for: upcomingTasks[0].scheduled_for,
         next_product_slug: upcomingTasks[0].product_slug,
@@ -433,15 +445,20 @@ export default async function handler(req, res) {
       });
     }
 
-    // ── ADIM 3: KUYRUK BOŞSA SONRAKİ YAYINLANMAMIŞ KOLEKSİYONU 3'LÜ GRID OLARAK EKLE ──
+    // ── ADIM 3: KUYRUK BOŞSA SONRAKİ YAYINLANMAMIŞ ÖĞEYİ HESABA VE FORMATA GÖRE PLANLA ──
     const forceCheck = req.query && (req.query.force_check === '1' || req.query.force === '1');
-    const selection = await pickNextUnpublishedCatalogItem({ platform: 'instagram', forceCheck });
+    const selection = await pickNextUnpublishedCatalogItem({
+      platform: 'instagram',
+      accountProfile,
+      forceCheck
+    });
     if (selection.paused || !selection.item) {
       return res.status(200).json({
         ok: true,
         paused: true,
+        account_profile: accountProfile,
         reason: selection.reason || 'ALL_PRODUCTS_PUBLISHED',
-        message: 'Veritabanındaki tüm ürün ve koleksiyonlar "Yayınlandı" etiketine sahip. Kuyruk otomatik durduruldu; yeni ürün kontrolü 6 saatlik döngüde devam ediyor.',
+        message: `${accountProfile === 'kapak' ? 'Kapak' : 'Mobilya'} hesabı için tüm öğeler "Yayınlandı" etiketine sahip. Kuyruk otomatik durduruldu; yeni ürün kontrolü 6 saatlik döngüde devam ediyor.`,
         next_check_at: selection.next_check_at,
         auto_resume_interval_hours: selection.auto_resume_interval_hours,
         summary: selection.summary
@@ -456,6 +473,7 @@ export default async function handler(req, res) {
     ];
     const slots = getNormalizedPostingSlots(config, defaultSlots);
     const pickedSlug = selection.item.slug;
+    const publishFormat = selection.item.publish_format || (selection.item.entity_type === 'collection' ? 'three_post_grid' : 'single_reel');
     const t0 = slots[0]?.time || '10:00';
     const t1 = slots[1]?.time || '14:30';
     const t2 = slots[2]?.time || '20:00';
@@ -468,9 +486,9 @@ export default async function handler(req, res) {
       ? new Date(new Date(`${todayStr}T12:00:00+03:00`).getTime() + 86400000).toISOString().slice(0, 10)
       : todayStr;
 
-    const cached3 = await resolveCached3PostMedia(pickedSlug, 'post03');
+    const cached3 = publishFormat === 'three_post_grid' ? await resolveCached3PostMedia(pickedSlug, 'post03') : null;
 
-    if (selection.item.entity_type === 'collection' || cached3?.campaign?.post01) {
+    if (accountProfile === 'mobilya' && publishFormat === 'three_post_grid') {
       const c = cached3?.campaign || {};
       const hasCached = Boolean(c.post01 && c.post02 && c.post03);
       const baseTitle = selection.item.title || c.title || pickedSlug;
@@ -528,6 +546,8 @@ export default async function handler(req, res) {
 
       return res.status(200).json({
         ok: true,
+        account_profile: accountProfile,
+        publish_format: 'three_post_grid',
         queued_triplet: true,
         render_status: hasCached ? 'cached_ready' : 'auto_render_pending',
         product_slug: pickedSlug,
@@ -536,47 +556,17 @@ export default async function handler(req, res) {
       });
     }
 
-    // Bağımsız ürün / önbelleksiz öğe fallback (GeminiBananaEngine)
-    const catalog = await fetchProductsCatalog();
-    const pickedProduct = catalog.find(p => p.slug === pickedSlug) || {
-      slug: pickedSlug,
-      title: selection.item.title,
-      kategori: selection.item.category,
-      ana_resim: selection.item.image_url || DEFAULT_MEDIA_FALLBACK
-    };
-
-    const campaign = await GeminiBananaEngine.buildAndSaveProductCampaign({
-      product: pickedProduct,
-      apiKey: process.env.GEMINI_API_KEY,
-      allowFallback: true
-    });
-
-    const slotTime = slots[0]?.time || '14:30';
-    const scheduledForIso = new Date(`${todayStr}T${slotTime}:00+03:00`).toISOString();
-    const idempotencyKey = `instagram_${pickedProduct.slug}_post_${todayStr}_${slotTime.replace(':', '')}`.toLowerCase();
-
-    const insSingle = await sbRequest('/rest/v1/social_publish_queue?on_conflict=idempotency_key', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
-      body: JSON.stringify({
-        platform: 'instagram',
-        content_type: 'POST',
-        slot_label: slotTime,
-        product_slug: pickedProduct.slug,
-        media_url: campaign.post_image_url || pickedProduct.ana_resim || DEFAULT_MEDIA_FALLBACK,
-        caption: campaign.caption,
-        hashtags: campaign.hashtags || '#novafurniture #minimalistmobilya',
-        status: 'pending',
-        idempotency_key: idempotencyKey,
-        scheduled_for: scheduledForIso
-      })
-    });
-
+    // Bağımsız ürünler (mobilya) ve Membran Kapak modelleri (kapak) 3'lü grid'e ASLA sokulmaz;
+    // tekli Reels şablonu (single_reel) tamamlanana kadar güvenle ayrıştırılarak bekletilir.
     return res.status(200).json({
       ok: true,
-      queued: true,
-      product_slug: pickedProduct.slug,
-      inserted: Array.isArray(insSingle.data) ? insSingle.data[0] : null
+      skipped: true,
+      account_profile: accountProfile,
+      publish_format: 'single_reel',
+      reason: 'SINGLE_REEL_TEMPLATE_PENDING_SPEC',
+      product_slug: pickedSlug,
+      entity_type: selection.item.entity_type,
+      message: `"${selection.item.title || pickedSlug}" (${accountProfile}) tekli Reels (single_reel) formatına ayrıldı; 3'lü koleksiyon gridine sokulmadı.`
     });
   } catch (err) {
     console.error('Instagram Cron Hatası:', err);

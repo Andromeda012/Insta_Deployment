@@ -36,10 +36,17 @@ import {
   extractR2KeyFromUrl,
   uploadBufferToR2
 } from './lib/r2-storage.js';
+import {
+  AI_FOCAL_CACHE_KEY,
+  buildGeometricFocalPlan,
+  analyzeHeroWithGeminiVision,
+  analyzeHeroViaVercelBridge,
+  computeHeroFocalHash
+} from './lib/ai-focal-planner.js';
 
 const requireFallback = createRequire(import.meta.url);
 
-export const ENGINE_VERSION = 'cfe-2.0.0';
+export const ENGINE_VERSION = 'cfe-2.1.0';
 
 // ── MARKA & ORTAM AYARLARI ───────────────────────────────────────────────────
 const env = (k, d) => (process.env[k] && String(process.env[k]).trim()) || d;
@@ -315,11 +322,54 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
           presentation: pc.presentation_mode || 'carousel_and_video'
         };
       }).filter(pc => pc.title || pc.imageUrl);
-      pushEntity({ ...base, kind: 'collection', pieces });
+      pushEntity({
+        ...base,
+        kind: 'collection',
+        accountProfile: 'mobilya',
+        publishFormat: 'three_post_grid',
+        pieces
+      });
     } else {
-      pushEntity({ ...base, kind: 'independent', pieces: [] });
+      pushEntity({
+        ...base,
+        kind: 'independent',
+        accountProfile: 'mobilya',
+        publishFormat: 'single_reel',
+        pieces: []
+      });
     }
   }
+
+  // Membran Kapak Modelleri → Ayrı "kapak" Instagram hesabı + tekli Reels formatı
+  const doorModels = Array.isArray(extStore?.door_models) ? extStore.door_models : [];
+  for (const d of doorModels) {
+    if (!d || !d.slug || d.is_visible === false) continue;
+    const code = clean(d.code || d.title || d.slug);
+    pushEntity({
+      slug: d.slug,
+      title: clean(d.title || `${code} Membran Kapak`),
+      code,
+      category: clean(d.series || 'Membran Kapak'),
+      promoQuote: clean(d.short_description || d.description || ''),
+      shortDescription: clean(d.short_description || ''),
+      heroUrl: absoluteUrl(d.image_2d_url || d.hero_image || ''),
+      model3dUrl: absoluteUrl(d.model_3d_url || ''),
+      defaultColor: clean(d.default_color || ''),
+      features: (Array.isArray(d.features) ? d.features : []).map(clean).filter(Boolean),
+      colors: [clean(d.default_color || '')].filter(Boolean),
+      materials: ['18 mm E1 MDF', 'PVC / PET Membran'],
+      dimensions: clean(d.thickness_mm ? `${d.thickness_mm} mm MDF` : ''),
+      prefs: d.marketing_preferences || {},
+      transformEnabled: false,
+      version: Number(d.version || 1),
+      kind: 'door_model',
+      accountProfile: 'kapak',
+      publishFormat: 'single_reel',
+      pieces: [],
+      raw: d
+    });
+  }
+
   return entities;
 }
 
@@ -1508,6 +1558,138 @@ async function writeCacheEntry(supabase, key, value) {
   } catch (_) {}
 }
 
+// ── AI VISION ODAK PLANI ÖNBELLEK & ÇÖZÜMLEYİCİ ──────────────────────────────
+const localFocalCache = new Map();
+
+async function readFocalCache(supabase) {
+  try {
+    if (supabase && typeof supabase.from === 'function') {
+      const { data } = await supabase.from('site_settings').select('data').eq('key', AI_FOCAL_CACHE_KEY).maybeSingle();
+      return (data && data.data) || {};
+    }
+    const sbUrl = env('SUPABASE_URL', '').replace(/\/$/, '');
+    const sbKey = env('SUPABASE_SERVICE_ROLE_KEY', '');
+    if (!sbUrl || !sbKey) return {};
+    const res = await fetch(`${sbUrl}/rest/v1/site_settings?key=eq.${AI_FOCAL_CACHE_KEY}&select=data&limit=1`, {
+      headers: { apikey: sbKey, Authorization: `Bearer ${sbKey}` }
+    });
+    if (!res.ok) return {};
+    const rows = await res.json();
+    return (rows && rows[0] && rows[0].data) || {};
+  } catch (_) { return {}; }
+}
+
+async function writeFocalCacheEntry(supabase, hashKey, plan) {
+  try {
+    const cache = await readFocalCache(supabase);
+    cache[hashKey] = { ...plan, cached_at: new Date().toISOString() };
+    const keys = Object.keys(cache).sort((a, b) => String(cache[b].cached_at || '').localeCompare(String(cache[a].cached_at || '')));
+    for (const k of keys.slice(150)) delete cache[k];
+    if (supabase && typeof supabase.from === 'function') {
+      await supabase.from('site_settings').upsert({ key: AI_FOCAL_CACHE_KEY, data: cache, updated_at: new Date().toISOString() });
+      return;
+    }
+    const sbUrl = env('SUPABASE_URL', '').replace(/\/$/, '');
+    const sbKey = env('SUPABASE_SERVICE_ROLE_KEY', '');
+    if (!sbUrl || !sbKey) return;
+    await fetch(`${sbUrl}/rest/v1/site_settings`, {
+      method: 'POST',
+      headers: { apikey: sbKey, Authorization: `Bearer ${sbKey}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ key: AI_FOCAL_CACHE_KEY, data: cache, updated_at: new Date().toISOString() })
+    });
+  } catch (_) {}
+}
+
+/**
+ * Koleksiyon ana fotoğrafını AI Vision ile analiz ederek odak ünitesini,
+ * 9:16 kırpma konumunu (leftCropPx), pan sınırlarını ve Sahne 4 callout noktalarını döndürür.
+ * 3 Kademeli Güvenli Akış:
+ *   1) Doğrudan Gemini Vision (process.env.GEMINI_API_KEY)
+ *   2) ERP Vercel Vision Köprüsü (/api/module2?action=ai-focal-plan, CRON_SECRET ile)
+ *   3) Deterministik parça-sayısı geometrik fallback
+ */
+export async function resolveCollectionHeroFocalPlan(entity, heroBuf = null, {
+  supabase = null,
+  log = () => {},
+  forceRefresh = false,
+  skipRemoteCache = false
+} = {}) {
+  const sharp = await getSharp();
+  const buf = heroBuf || await loadImage(entity.heroUrl);
+  const hashKey = computeHeroFocalHash(buf);
+
+  if (!forceRefresh && localFocalCache.has(hashKey)) {
+    return { ...localFocalCache.get(hashKey), cached: true };
+  }
+  if (!forceRefresh && !skipRemoteCache) {
+    const remoteCache = await readFocalCache(supabase);
+    if (remoteCache[hashKey] && remoteCache[hashKey].leftCropPx !== undefined) {
+      localFocalCache.set(hashKey, remoteCache[hashKey]);
+      return { ...remoteCache[hashKey], cached: true };
+    }
+  }
+
+  // Gemini Vision için kompakt (~960px) JPEG oluştur (hızlı ve düşük bant genişlikli)
+  const probeJpeg = await sharp(buf)
+    .rotate()
+    .resize({ width: 960, withoutEnlargement: true })
+    .jpeg({ quality: 82 })
+    .toBuffer();
+  const imageBase64 = probeJpeg.toString('base64');
+  const pieceCountHint = Array.isArray(entity?.pieces) ? entity.pieces.length : 0;
+
+  let plan = null;
+  const geminiKey = env('GEMINI_API_KEY', '');
+  if (geminiKey) {
+    try {
+      plan = await analyzeHeroWithGeminiVision({
+        imageBase64,
+        mimeType: 'image/jpeg',
+        title: entity?.title || '',
+        category: entity?.category || '',
+        pieceCountHint,
+        apiKey: geminiKey
+      });
+    } catch (err) {
+      log(`[AI Odak] Doğrudan Gemini Vision başarısız, köprüye geçiliyor: ${err.message}`);
+    }
+  }
+
+  if (!plan) {
+    const bridgeSecret = env('CRON_SECRET', '') || env('RENDER_WORKER_KEY', '');
+    if (bridgeSecret) {
+      try {
+        plan = await analyzeHeroViaVercelBridge({
+          imageBase64,
+          mimeType: 'image/jpeg',
+          title: entity?.title || '',
+          category: entity?.category || '',
+          pieceCountHint,
+          cronSecret: bridgeSecret
+        });
+      } catch (err) {
+        log(`[AI Odak] ERP Vision köprüsü yanıt vermedi, deterministik yedeğe geçiliyor: ${err.message}`);
+      }
+    }
+  }
+
+  if (!plan) {
+    plan = buildGeometricFocalPlan({
+      pieceCountHint,
+      source: 'fallback_heuristic',
+      notes: 'API anahtarı veya köprü erişilemedi; parça sayısına göre güvenli odak uygulandı.'
+    });
+  }
+
+  plan.heroHash = hashKey;
+  localFocalCache.set(hashKey, plan);
+  if (!skipRemoteCache && plan.source !== 'fallback_heuristic') {
+    await writeFocalCacheEntry(supabase, hashKey, plan);
+  }
+  log(`[AI Odak] "${entity?.title || 'Koleksiyon'}" -> düzen=${plan.layoutType} (${plan.unitCount} ünite), kural=${plan.focusRule}, odakX=${plan.focusXNorm}, leftCrop=${plan.leftCropPx}px, kaynak=${plan.source}`);
+  return { ...plan, cached: false };
+}
+
 async function uploadFile(supabase, objectPath, buffer, contentType) {
   // Tüm sosyal medya video/görsel render çıktıları sıfır egress maliyetli Cloudflare R2 ('globalkapak-medya') üzerine yüklenir.
   // Meta/TikTok/YouTube API'lerinin doğrudan R2 üzerinden yüksek hızda çekebilmesi için 7 günlük Presigned R2 URL döner.
@@ -2093,11 +2275,12 @@ async function stitchScenesAndMixMusic({ tempDir, scenes, entity, log, outFileNa
  * Amaç: Koleksiyon parçalarının tek başına var olduklarını, ölçülerini (Boy/En/Genişlik çizgi animasyonu)
  * ve ürün üzerindeki nokta+çizgi özelliklerini hafif kamera yakınlaştırmasıyla tanıtmak.
  */
-export async function renderCollectionPost01Reveal(entity, triptych = null, { log = () => {} } = {}) {
+export async function renderCollectionPost01Reveal(entity, triptych = null, { log = () => {}, supabase = null, focalPlan = null } = {}) {
   const sharp = await getSharp();
   const covers = triptych || await renderTriptychCovers(entity);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-post01-ber-'));
   const heroBuf = await loadImage(entity.heroUrl);
+  const plan = focalPlan || await resolveCollectionHeroFocalPlan(entity, heroBuf, { supabase, log });
 
   const masterRoomPath = path.join(dir, 'master_room_4k.jpg');
   await sharp(heroBuf)
@@ -2124,17 +2307,26 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
   const brandBarPng = path.join(dir, 'brand_bar.png');
   await sharp(Buffer.from(topBrandSvg)).png().toFile(brandBarPng);
 
+  // Gerçek alt ürünler varsa birebir onları kullan; yoksa AI Vision'ın tespit ettiği ünite sayısına göre oluştur
+  const detectedUnits = Array.isArray(plan?.units) && plan.units.length ? plan.units : [];
   const pieces = (entity.pieces && entity.pieces.length)
     ? entity.pieces.slice(0, 4)
-    : [
-        { title: `${entity.title} — Küçük Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 80 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl },
-        { title: `${entity.title} — Orta Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 120 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl },
-        { title: `${entity.title} — Büyük Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 160 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl }
-      ];
+    : (detectedUnits.length === 1
+        ? [{ title: entity.title, dimensions: entity.dimensions || 'Yükseklik: 200 cm | Genişlik: 160 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[0] }]
+        : detectedUnits.length === 2
+          ? [
+              { title: `${entity.title} — ${detectedUnits[0].label || '1. Modül'}`, dimensions: 'Yükseklik: 200 cm | Genişlik: 100 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[0] },
+              { title: `${entity.title} — ${detectedUnits[1].label || '2. Modül'}`, dimensions: 'Yükseklik: 200 cm | Genişlik: 140 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[1] }
+            ]
+          : [
+              { title: `${entity.title} — Küçük Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 80 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[0] || null },
+              { title: `${entity.title} — Orta Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 120 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[1] || null },
+              { title: `${entity.title} — Büyük Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 160 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[2] || null }
+            ]);
 
   const scenes = [];
 
-  // ─── SAHNE 1 (7.6s): Genel Fotoğrafın Tamamını Soldan Sağa Baştan Sona Gezen Geçiş (ax: 0.00 -> 1.00) ───
+  // ─── SAHNE 1 (7.6s): Genel Fotoğrafın Tamamını Soldan Sağa Gezen Geçiş (AI odak planına duyarlı) ───
   {
     const duration = 7.6;
     const seqDir = path.join(dir, 'seq_s1_opening_list');
@@ -2143,9 +2335,10 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
     const fadeOutStart = duration - 0.90;
     const fadeOutDur = 0.75;
 
+    const stepSec = pieces.length <= 2 ? 1.75 : 1.40;
     const pieceItems = pieces.map((p, idx) => ({
       name: clean(p.title),
-      tStart: 1.35 + idx * 1.40
+      tStart: 1.35 + idx * stepSec
     }));
 
     async function renderOpeningFrame(f) {
@@ -2201,7 +2394,10 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
     const s1Out = path.join(dir, 's1_opening.mp4');
     const ch = 2144, cw = Math.round((ch * 9 / 16) / 2) * 2;
     const e = `(0.5-0.5*cos(PI*t/${duration.toFixed(3)}))`;
-    const xExpr = `(iw-${cw})*${e}`;
+    const openAx0 = Number(plan?.pan?.post01Opening?.ax0 ?? 0);
+    const openAx1 = Number(plan?.pan?.post01Opening?.ax1 ?? 1);
+    const openAxCur = `(${openAx0}+(${(openAx1 - openAx0).toFixed(4)})*${e})`;
+    const xExpr = `(iw-${cw})*${openAxCur}`;
     const vChain = `[0:v]crop=w=${cw}:h=${ch}:x='${xExpr}':y='0':exact=1,scale=1080:1920:flags=lanczos,setsar=1,split[sharp][blurSrc];[blurSrc]gblur=sigma=14,fade=t=out:st=0.15:d=1.10:alpha=1[blurOv];[sharp][blurOv]overlay=0:0,format=yuv420p[bg0];[1:v]format=rgba[bb];[bg0][bb]overlay=0:0[bg1];[2:v]format=rgba[cd];[bg1][cd]overlay=0:0:shortest=1[vout]`;
 
     await runFfmpeg([
@@ -2268,6 +2464,16 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
       await sharp(prebuiltStudioPath)
         .resize(2160, 3840, { kernel: sharp.kernel.lanczos3 })
         .jpeg({ quality: 96 })
+        .toFile(pBase4k);
+    } else if (piece._cropUnit && (!piece.imageUrl || piece.imageUrl === entity.heroUrl)) {
+      // Parça fotoğrafı ayrı yüklenmediyse AI Vision'ın tespit ettiği ünite kutusunu doğrudan master odadan kırp
+      const u = piece._cropUnit;
+      const cropW = 1206;
+      const unitLeft = Math.max(0, Math.min(3840 - cropW, Math.round(u.cx * 3840 - cropW / 2)));
+      await sharp(masterRoomPath)
+        .extract({ left: unitLeft, top: 0, width: cropW, height: 2144 })
+        .resize(2160, 3840, { kernel: sharp.kernel.lanczos3 })
+        .jpeg({ quality: 96, chromaSubsampling: '4:4:4' })
         .toFile(pBase4k);
     } else {
       const pBuf = await loadImage(piece.imageUrl || entity.heroUrl);
@@ -2520,11 +2726,12 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
  * Amaç: Koleksiyonun genel atmosferini, tanıtım metnini 3 parçada zarif harf harf akışla,
  * ortadaki ürün üzerinde 3 nokta+çizgi özellik animasyonuyla ve 8.2 saniyelik çok yavaş panoramik finalle sunmak.
  */
-export async function renderCollectionPost03DesignStory(entity, triptych = null, { log = () => {} } = {}) {
+export async function renderCollectionPost03DesignStory(entity, triptych = null, { log = () => {}, supabase = null, focalPlan = null } = {}) {
   const sharp = await getSharp();
   const covers = triptych || await renderTriptychCovers(entity);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-post03-mo-'));
   const heroBuf = await loadImage(entity.heroUrl);
+  const plan = focalPlan || await resolveCollectionHeroFocalPlan(entity, heroBuf, { supabase, log });
 
   const masterRoomPath = path.join(dir, 'master_room_4k.jpg');
   await sharp(heroBuf)
@@ -2535,7 +2742,13 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
     .toFile(masterRoomPath);
 
   const baseW = 1206, baseH = 2144;
-  const leftCrop = Math.max(0, Math.min(3840 - baseW, Math.round((3840 - baseW) * 0.495)));
+  // AI Vision odak kuralı: 3'lüde ortadaki ürün, 2'lide SOL ürün (boşluğa asla odaklanmaz), 1'lide ana ürün
+  const leftCrop = Math.max(0, Math.min(3840 - baseW, Math.round(Number(plan?.leftCropPx ?? ((3840 - baseW) * 0.495)))));
+  const focalCenterY = Number(plan?.centerY ?? 0.48);
+  const panS1 = plan?.pan?.s1 || { ax0: 0.00, ax1: 0.18 };
+  const panS2 = plan?.pan?.s2 || { ax0: 1.00, ax1: 0.80 };
+  const panS5 = plan?.pan?.s5 || { ax0: 0.14, ax1: 0.72 };
+
   const center9x16Path = path.join(dir, 'center_product_4k_9x16.jpg');
   await sharp(masterRoomPath)
     .extract({ left: leftCrop, top: 0, width: baseW, height: baseH })
@@ -2656,7 +2869,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
     return { pattern: path.join(seqDir, 'f_%04d.png'), h: cardH };
   }
 
-  async function renderProductCalloutsSequence(duration) {
+  async function renderProductCalloutsSequence(duration, dynamicCallouts = null) {
     const seqDir = path.join(dir, 'seq_s4_callouts');
     fs.mkdirSync(seqDir, { recursive: true });
     const totalFrames = Math.round(duration * FPS);
@@ -2664,29 +2877,33 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
     const fadeOutDur = 0.70;
     const featItems = buildFeatureCalloutItems(entity);
 
-    const callouts = [
+    const defaultCallouts = [
       {
         dotX: 680, dotY: 610, elbowX: 625, lineY: 538, endX: 78,
         boxX: 58, boxY: 485, boxW: 548, boxH: 104,
         textX: 84, titleY: 523, detailY: 570,
-        title: featItems[0].title, detail: featItems[0].detail,
         tDot: 0.45, tLine: 0.70, lineDur: 0.55, tText: 1.05
       },
       {
         dotX: 355, dotY: 1065, elbowX: 415, lineY: 1000, endX: 1002,
         boxX: 434, boxY: 948, boxW: 588, boxH: 104,
         textX: 458, titleY: 986, detailY: 1033,
-        title: featItems[1].title, detail: featItems[1].detail,
         tDot: 3.05, tLine: 3.30, lineDur: 0.55, tText: 3.65
       },
       {
         dotX: 690, dotY: 1430, elbowX: 635, lineY: 1362, endX: 78,
         boxX: 58, boxY: 1310, boxW: 565, boxH: 104,
         textX: 84, titleY: 1348, detailY: 1395,
-        title: featItems[2].title, detail: featItems[2].detail,
         tDot: 5.65, tLine: 5.90, lineDur: 0.55, tText: 6.25
       }
     ];
+    const sourceCallouts = (Array.isArray(dynamicCallouts) && dynamicCallouts.length === 3) ? dynamicCallouts : defaultCallouts;
+    const callouts = sourceCallouts.map((c, idx) => ({
+      ...defaultCallouts[idx],
+      ...c,
+      title: featItems[idx].title,
+      detail: featItems[idx].detail
+    }));
 
     async function renderSingleFrame(f) {
       const t = f / FPS;
@@ -2835,7 +3052,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
   const [part1Lines, part2Lines, part3Lines] = splitPromoTextIntoThreeParts(entity);
   const scenes = [];
 
-  // Sahne 1 (7.0s): Sinematik Bulanık Odak Açılışı + Tanıtım Metni 1. Parça
+  // Sahne 1 (7.0s): Sinematik Bulanık Odak Açılışı + Soldan Sağa Pan + Tanıtım Metni 1. Parça
   const seq1 = await renderTypewriterCardSequence('s1', 7.0, {
     title: trUpper(entity.title),
     lines: part1Lines,
@@ -2846,7 +3063,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       name: 's1_opening_window_bar',
       duration: 7.0,
       zFixed: 1.01,
-      ax0: 0.00, ax1: 0.18,
+      ax0: panS1.ax0, ax1: panS1.ax1,
       ay0: 0.50, ay1: 0.50,
       rackFocusOpen: true,
       cardSeq: seq1,
@@ -2855,7 +3072,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
     xfadeAfter: 1.0
   });
 
-  // Sahne 2 (7.0s): Yavaş Dönüş + Tanıtım Metni 2. Parça
+  // Sahne 2 (7.0s): Yavaş Sağdan Sola Dönüş + Tanıtım Metni 2. Parça
   const seq2 = await renderTypewriterCardSequence('s2', 7.0, {
     eyebrow: 'MİMARİ ATMOSFER & IŞIK',
     lines: part2Lines,
@@ -2866,7 +3083,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       name: 's2_lounge_turn',
       duration: 7.0,
       zFixed: 1.01,
-      ax0: 1.00, ax1: 0.80,
+      ax0: panS2.ax0, ax1: panS2.ax1,
       ay0: 0.50, ay1: 0.50,
       cardSeq: seq2,
       cardY: 1450
@@ -2874,7 +3091,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
     xfadeAfter: 1.0
   });
 
-  // Sahne 3 (7.2s): Ortadaki Ürüne Odak + Hafif Geri Çekilme (z: 1.13 -> 1.00) + Tanıtım Metni 3. Parça
+  // Sahne 3 (7.2s): AI Odak Ünitesine Odak + Hafif Geri Çekilme (z: 1.13 -> 1.00) + Tanıtım Metni 3. Parça
   const seq3 = await renderTypewriterCardSequence('s3', 7.2, {
     eyebrow: 'ZAMANSIZ İŞÇİLİK',
     lines: part3Lines,
@@ -2886,22 +3103,22 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       duration: 7.2,
       z0: 1.13,
       z1: 1.00,
-      centerY: 0.48,
+      centerY: focalCenterY,
       cardSeq: seq3,
       cardY: 1450
     })),
     xfadeAfter: 0.45
   });
 
-  // Sahne 4 (9.5s): Ortadaki Ürüne Tekrar Hafif Yakınlaşma (z: 1.00 -> 1.10) + Ürün Üzerinde 3 Animasyonlu Nokta & Çizgi & Özellik
-  const seq4Callouts = await renderProductCalloutsSequence(9.5);
+  // Sahne 4 (9.5s): AI Odak Ünitesine Tekrar Hafif Yakınlaşma (z: 1.00 -> 1.10) + Ürün Üzerinde 3 Animasyonlu Nokta & Çizgi & Özellik
+  const seq4Callouts = await renderProductCalloutsSequence(9.5, plan?.callouts || null);
   scenes.push({
     ...(await renderCenterZoomScene({
       name: 's4_animated_product_callouts',
       duration: 9.5,
       z0: 1.00,
       z1: 1.10,
-      centerY: 0.48,
+      centerY: focalCenterY,
       cardSeq: seq4Callouts,
       cardY: 0
     })),
@@ -2924,7 +3141,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       name: 's5_slow_left_to_right_finale',
       duration: 8.2,
       zFixed: 1.00,
-      ax0: 0.14, ax1: 0.72,
+      ax0: panS5.ax0, ax1: panS5.ax1,
       ay0: 0.50, ay1: 0.50,
       cardSeq: seq5,
       cardY: 1370
@@ -2952,7 +3169,8 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
     coverBuffer9x16: covers.right9x16,
     coverBuffer4x5: covers.right4x5,
     postIndex: 3,
-    role: 'DESIGN_STORY'
+    role: 'DESIGN_STORY',
+    focalPlan: plan
   };
 }
 
@@ -3029,7 +3247,9 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
   // Her kampanya üretiminde assets/music klasöründeki dinamik müzik listesini Supabase'e senkronize et
   await syncMusicLibraryToSupabase(supabase, log);
 
-  const sig = entitySignature(entity, 'three_post_campaign_v3');
+  // Önbellek anahtarı ön-eki `${slug}:three_post_v3:` korunur (cron & publisher tam uyumlu);
+  // imza sürümü AI Vision odak motoru için v4 olarak yükseltilir.
+  const sig = entitySignature(entity, 'three_post_campaign_v4_ai_focal');
   const cacheKey = `${entity.slug}:three_post_v3:${sig}`;
   const cache = await readCache(supabase);
   if (cache[cacheKey] && cache[cacheKey].post01 && cache[cacheKey].post02 && cache[cacheKey].post03) {
@@ -3037,7 +3257,11 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
   }
 
   const folder = `${RENDER_FOLDER}/${entity.slug}/grid3-${sig}`;
-  log(`[3'lü Koleksiyon Motoru] "${entity.title}" (${entity.slug}) için 3'lü Grid Kampanyası hazırlanıyor (Müzik Tercihi: ${entity.prefs?.music || 'auto'})...`);
+  log(`[3'lü Koleksiyon Motoru] "${entity.title}" (${entity.slug}) için AI Odaklı 3'lü Grid Kampanyası hazırlanıyor (Müzik Tercihi: ${entity.prefs?.music || 'auto'})...`);
+
+  // 0. AI Vision Kamera Odak & Düzen Planı (1'li / 2'li / 3'lü otomatik tespiti — tek sefer hesaplanır)
+  const heroBuf = await loadImage(entity.heroUrl);
+  const focalPlan = await resolveCollectionHeroFocalPlan(entity, heroBuf, { supabase, log });
 
   // 1. Triptych Kapakları (BER - GA - MO) üret ve yükle
   const triptych = await renderTriptychCovers(entity);
@@ -3056,7 +3280,7 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
   }
 
   // 3. POST 01 — COLLECTION REVEAL ("BER" Reels — Bağımsız Ürün & Ölçü Sunumu)
-  const post01Video = await renderCollectionPost01Reveal(entity, triptych, { log });
+  const post01Video = await renderCollectionPost01Reveal(entity, triptych, { log, supabase, focalPlan });
   let post01VideoUrl = '';
   try {
     const vBuf = fs.readFileSync(post01Video.path);
@@ -3065,8 +3289,8 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
     try { fs.rmSync(post01Video.workDir, { recursive: true, force: true }); } catch (_) {}
   }
 
-  // 4. POST 03 — DESIGN STORY ("MO" Reels — Sinematik Koleksiyon Tanıtımı)
-  const post03Video = await renderCollectionPost03DesignStory(entity, triptych, { log });
+  // 4. POST 03 — DESIGN STORY ("MO" Reels — AI Odaklı Sinematik Koleksiyon Tanıtımı)
+  const post03Video = await renderCollectionPost03DesignStory(entity, triptych, { log, supabase, focalPlan });
   let post03VideoUrl = '';
   try {
     const vBuf = fs.readFileSync(post03Video.path);
@@ -3082,6 +3306,17 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
     category: entity.category,
     musicKey: post03Video.musicKey || post01Video.musicKey || null,
     splitInfo: triptych.splitInfo,
+    focalPlan: focalPlan ? {
+      layoutType: focalPlan.layoutType,
+      unitCount: focalPlan.unitCount,
+      focusedUnitIndex: focalPlan.focusedUnitIndex,
+      focusRule: focalPlan.focusRule,
+      focusXNorm: focalPlan.focusXNorm,
+      leftCropPx: focalPlan.leftCropPx,
+      centerY: focalPlan.centerY,
+      source: focalPlan.source,
+      reason: focalPlan.reason
+    } : null,
     covers: {
       left4x5: coverLeft4x5Url,
       center4x5: coverCenter4x5Url,
@@ -3138,5 +3373,6 @@ export default {
   CAMPAIGN_THEMES, resolveCampaignTheme, campaignCoverSlide, campaignBridgeSlide, renderCampaignCarousel, buildCampaignCaption,
   splitCollectionNameIntoThree, renderTriptychCovers, renderCollectionPost01Reveal, renderCollectionPost02Breakdown,
   renderCollectionPost03DesignStory, buildCollectionPostCaption, produceCollectionThreePostCampaign,
+  resolveCollectionHeroFocalPlan,
   scanLocalMusicLibrary, syncMusicLibraryToSupabase, resolveMusic
 };

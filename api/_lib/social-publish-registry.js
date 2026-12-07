@@ -11,6 +11,22 @@ const AUTO_RESUME_INTERVAL_MS = AUTO_RESUME_INTERVAL_HOURS * 60 * 60 * 1000;
 const PIECE_SLUG_RE = /-(?:6-kapili-dolap|5-kapili-dolap|4-kapili-dolap|3-kapili-dolap|komodin|sifonyer|kucuk-kahve-kosesi|orta-kahve-kosesi|buyuk-kahve-kosesi|main-bed|wardrobe|nightstand|dresser|vanity|mirror|bed|dolap|parca|part)-\d+$/i;
 const PIECE_SKU_RE = /-(?:P\d+|parca|piece)$/i;
 
+/**
+ * Kuyruk görevinin hangi Instagram hesabına ('mobilya' | 'kapak') ait olduğunu belirler.
+ * DB platform CHECK constraint ('instagram','facebook','tiktok','youtube') korunur.
+ */
+export function resolveInstagramAccountProfile(task = {}) {
+  const explicit = String(task?.account_profile || '').toLowerCase();
+  if (explicit === 'kapak' || explicit === 'mobilya') return explicit;
+  const idem = String(task?.idempotency_key || '').toLowerCase();
+  const slot = String(task?.slot_label || '').toUpperCase();
+  const slug = String(task?.product_slug || '').toLowerCase();
+  if (/^(?:ig_kapak_|instagram_kapak_)/.test(idem) || slot.includes('KAPAK') || slug.startsWith('kapak-')) {
+    return 'kapak';
+  }
+  return 'mobilya';
+}
+
 function getSupabaseKey() {
   return (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
 }
@@ -94,6 +110,8 @@ export async function syncSocialPublishRegistry({ forceCheck = false } = {}) {
   const rawProducts = Array.isArray(prodsRes.data) ? prodsRes.data : [];
   const extStore = (Array.isArray(extRes.data) && extRes.data[0]?.data) ? extRes.data[0].data : {};
   const collections = Array.isArray(extStore.collections) ? extStore.collections : [];
+  const doorModels = Array.isArray(extStore.door_models) ? extStore.door_models : [];
+  const productMeta = (extStore.product_meta && typeof extStore.product_meta === 'object') ? extStore.product_meta : {};
 
   const catalogEntries = new Map();
 
@@ -103,6 +121,8 @@ export async function syncSocialPublishRegistry({ forceCheck = false } = {}) {
       slug: c.slug,
       title: c.title || c.name || c.slug,
       entity_type: 'collection',
+      account_profile: 'mobilya',
+      publish_format: 'three_post_grid',
       category: c.category || 'Koleksiyon',
       image_url: c.hero_image || c.hero_image_url || ''
     });
@@ -112,12 +132,34 @@ export async function syncSocialPublishRegistry({ forceCheck = false } = {}) {
     if (!p?.slug || p.web_gorunur === false) continue;
     if (catalogEntries.has(p.slug)) continue;
     if (PIECE_SLUG_RE.test(p.slug) || (p.sku && PIECE_SKU_RE.test(p.sku))) continue;
+    const pm = productMeta[p.slug] || {};
+    const targetSite = String(pm.target_site || '').toLowerCase();
+    const isKapakOnly = targetSite === 'kapak_web' || String(p.slug).startsWith('kapak-');
     catalogEntries.set(p.slug, {
       slug: p.slug,
       title: p.title || p.slug,
-      entity_type: 'product',
+      entity_type: isKapakOnly ? 'door_model' : 'product',
+      account_profile: isKapakOnly ? 'kapak' : 'mobilya',
+      publish_format: 'single_reel',
       category: p.kategori || 'Ürün',
       image_url: p.ana_resim || ''
+    });
+  }
+
+  // Membran Kapak Modelleri (Ayrı Kapak Instagram Hesabı + Tekli Reels Formatı)
+  for (const d of doorModels) {
+    if (!d?.slug || d.is_visible === false) continue;
+    if (catalogEntries.has(d.slug)) continue;
+    const code = d.code || d.title || d.slug;
+    catalogEntries.set(d.slug, {
+      slug: d.slug,
+      title: d.title || `${code} Membran Kapak`,
+      code,
+      entity_type: 'door_model',
+      account_profile: 'kapak',
+      publish_format: 'single_reel',
+      category: d.series || 'Membran Kapak',
+      image_url: d.image_2d_url || d.hero_image || ''
     });
   }
 
@@ -127,7 +169,10 @@ export async function syncSocialPublishRegistry({ forceCheck = false } = {}) {
     nextItems[slug] = {
       slug,
       title: meta.title,
+      ...(meta.code ? { code: meta.code } : {}),
       entity_type: meta.entity_type,
+      account_profile: meta.account_profile,
+      publish_format: meta.publish_format,
       category: meta.category,
       image_url: meta.image_url,
       status: existing?.status === 'published' ? 'published' : 'unpublished',
@@ -193,6 +238,9 @@ export function summarizeRegistry(registry) {
   const vals = Object.values(registry?.items || {});
   const published = vals.filter(i => i.status === 'published').length;
   const unpublished = vals.filter(i => i.status !== 'published').length;
+  const mobilyaVals = vals.filter(i => (i.account_profile || 'mobilya') === 'mobilya');
+  const kapakVals = vals.filter(i => i.account_profile === 'kapak');
+
   return {
     total: vals.length,
     published,
@@ -202,19 +250,54 @@ export function summarizeRegistry(registry) {
     paused_at: registry?.paused_at || null,
     last_new_product_check_at: registry?.last_new_product_check_at || null,
     auto_resume_interval_hours: registry?.auto_resume_interval_hours || AUTO_RESUME_INTERVAL_HOURS,
-    next_check_at: registry?.next_check_at || null
+    next_check_at: registry?.next_check_at || null,
+    by_account: {
+      mobilya: {
+        total: mobilyaVals.length,
+        published: mobilyaVals.filter(i => i.status === 'published').length,
+        unpublished: mobilyaVals.filter(i => i.status !== 'published').length,
+        collections: mobilyaVals.filter(i => i.entity_type === 'collection').length,
+        independent: mobilyaVals.filter(i => i.entity_type !== 'collection').length
+      },
+      kapak: {
+        total: kapakVals.length,
+        published: kapakVals.filter(i => i.status === 'published').length,
+        unpublished: kapakVals.filter(i => i.status !== 'published').length,
+        door_models: kapakVals.length
+      }
+    }
   };
 }
 
 /**
- * Yayınlanmamış ('unpublished') koleksiyon veya ürünlerden birini seçer.
- * Tüm katalog 'published' ise kuyruğu durdurur ve { paused: true } döner.
+ * Yayınlanmamış ('unpublished') koleksiyon, bağımsız ürün veya kapak modellerinden birini seçer.
+ * Hesap profili ('mobilya' | 'kapak') ve yayın formatı ('three_post_grid' | 'single_reel')
+ * ayrımını kesin olarak korur.
  */
-export async function pickNextUnpublishedCatalogItem({ platform = 'instagram', forceCheck = false } = {}) {
+export async function pickNextUnpublishedCatalogItem({
+  platform = 'instagram',
+  accountProfile = 'mobilya',
+  publishFormat = null,
+  forceCheck = false
+} = {}) {
   const { registry, summary } = await syncSocialPublishRegistry({ forceCheck });
-  if (registry.queue_paused || summary.unpublished === 0) {
+  const targetAccount = accountProfile === 'kapak' ? 'kapak' : 'mobilya';
+
+  const candidates = Object.values(registry.items).filter(item => {
+    if (!item || item.status === 'published') return false;
+    const itemAcc = item.account_profile || (item.entity_type === 'door_model' ? 'kapak' : 'mobilya');
+    if (itemAcc !== targetAccount) return false;
+    if (publishFormat) {
+      const itemFmt = item.publish_format || (item.entity_type === 'collection' ? 'three_post_grid' : 'single_reel');
+      if (itemFmt !== publishFormat) return false;
+    }
+    return true;
+  });
+
+  if (candidates.length === 0) {
     return {
       paused: true,
+      account_profile: targetAccount,
       reason: registry.pause_reason || 'ALL_PRODUCTS_PUBLISHED',
       next_check_at: registry.next_check_at,
       auto_resume_interval_hours: registry.auto_resume_interval_hours || AUTO_RESUME_INTERVAL_HOURS,
@@ -223,8 +306,7 @@ export async function pickNextUnpublishedCatalogItem({ platform = 'instagram', f
     };
   }
 
-  const candidates = Object.values(registry.items).filter(item => item.status !== 'published');
-  // Öncelik: Koleksiyonlar, ardından bağımsız ürünler
+  // Öncelik: Koleksiyonlar (3'lü grid), ardından tekil Reels ürünleri / kapaklar
   candidates.sort((a, b) => {
     if (a.entity_type === 'collection' && b.entity_type !== 'collection') return -1;
     if (a.entity_type !== 'collection' && b.entity_type === 'collection') return 1;
@@ -232,13 +314,10 @@ export async function pickNextUnpublishedCatalogItem({ platform = 'instagram', f
   });
 
   const chosen = candidates[0] || null;
-  if (!chosen) {
-    return { paused: true, reason: 'ALL_PRODUCTS_PUBLISHED', summary, item: null };
-  }
-
   return {
     paused: false,
     platform,
+    account_profile: targetAccount,
     item: chosen,
     summary,
     registry
