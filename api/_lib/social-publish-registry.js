@@ -223,14 +223,7 @@ export async function syncSocialPublishRegistry({ forceCheck = false } = {}) {
   return {
     registry: updated,
     skippedCheck: false,
-    summary: {
-      total: allValues.length,
-      published: publishedCount,
-      unpublished: unpublishedCount,
-      queue_paused,
-      pause_reason,
-      next_check_at
-    }
+    summary: summarizeRegistry(updated)
   };
 }
 

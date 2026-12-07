@@ -409,15 +409,16 @@ export async function discoverActiveGeminiFlashModels(apiKey, timeoutMs = 8000) 
       )
       .map(m => String(m.name).replace(/^models\//, ''));
 
-    // Hızlı + kararlı vision flash modellerini öne al (preview/exp modellerini arkaya at)
+    // Hızlı + kararlı vision flash modellerini öne al (gemini-flash-lite-latest canlı doğrulandı!)
     const score = name => {
-      if (name === 'gemini-2.5-flash-lite') return 980;
-      if (name === 'gemini-flash-lite-latest') return 970;
-      if (name === 'gemini-flash-latest') return 960;
+      if (name === 'gemini-flash-lite-latest') return 1200;
+      if (name === 'gemini-2.5-flash-lite') return 1150;
+      if (name === 'gemini-3.5-flash-lite') return 1120;
+      if (name === 'gemini-flash-latest') return 1050;
       const verMatch = name.match(/gemini-(\d+(?:\.\d+)?)/i);
       const ver = verMatch ? parseFloat(verMatch[1]) * 100 : 0;
       const isPreview = /preview|exp/i.test(name) ? -60 : 40;
-      const isLite = /lite/i.test(name) ? 15 : 5;
+      const isLite = /lite/i.test(name) ? 35 : 5;
       return ver + isPreview + isLite;
     };
     const sorted = [...new Set(candidates)].sort((a, b) => score(b) - score(a));
@@ -469,11 +470,11 @@ export async function analyzeHeroWithGeminiVision({
   const discovered = await discoverActiveGeminiFlashModels(key);
   const candidateModels = [...new Set([
     ...(model ? [model] : []),
-    ...discovered,
-    'gemini-2.5-flash-lite',
     'gemini-flash-lite-latest',
+    'gemini-2.5-flash-lite',
+    ...discovered,
     'gemini-flash-latest'
-  ])].slice(0, 4);
+  ])].slice(0, 5);
 
   const attemptLogs = [];
   let lastErr = null;
@@ -487,10 +488,8 @@ export async function analyzeHeroWithGeminiVision({
         maxOutputTokens: 1600,
         responseMimeType: 'application/json'
       };
-      // Gemini 3.x serisinde hızlı yanıt için minimal düşünme, 2.5 serisinde thinkingBudget=0 uygula
-      if (/gemini-3/i.test(activeModel)) {
-        generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
-      } else if (/gemini-2\.5/i.test(activeModel)) {
+      // Sadece gemini-2.5 serisinde thinkingBudget=0 uygula; 3.x serisinde varsayılan şemayı koru
+      if (/gemini-2\.5/i.test(activeModel)) {
         generationConfig.thinkingConfig = { thinkingBudget: 0 };
       }
 
