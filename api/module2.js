@@ -1904,10 +1904,34 @@ async function handleSaveSchedule(req, res) {
     };
   });
 
+  // Günlük 2 Story saati (isteğe bağlı; gönderilmişse normalize edip kaydet)
+  let normalizedStorySlots = null;
+  if (Array.isArray(body.story_slots)) {
+    normalizedStorySlots = body.story_slots.slice(0, 2).map((s, idx) => {
+      const t = String(s.time || '').trim();
+      if (!/^\d{2}:\d{2}$/.test(t)) {
+        throw new Error(`Geçersiz Story saat formatı (HH:MM beklenir): ${t}`);
+      }
+      const isEnabled = s.enabled !== undefined ? Boolean(s.enabled) : (s.active !== undefined ? Boolean(s.active) : true);
+      return {
+        slot_id: s.slot_id || `story_${idx + 1}`,
+        time: t,
+        enabled: isEnabled,
+        active: isEnabled
+      };
+    });
+  }
+
   const existingRows = await supabaseAdminRequest(`/rest/v1/site_settings?key=eq.${stateKey}&select=data&limit=1`);
   const existingState = (Array.isArray(existingRows) && existingRows[0]?.data) ? existingRows[0].data : { config: {} };
   if (!existingState.config || typeof existingState.config !== 'object') existingState.config = {};
   existingState.config.posting_slots = normalizedSlots;
+  if (normalizedStorySlots) {
+    existingState.config.story_slots = normalizedStorySlots;
+    existingState.config.story_auto_enabled = normalizedStorySlots.some(s => s.enabled);
+  } else if (body.story_auto_enabled !== undefined) {
+    existingState.config.story_auto_enabled = Boolean(body.story_auto_enabled);
+  }
 
   const nowIso = new Date().toISOString();
   await supabaseAdminRequest('/rest/v1/site_settings', {
@@ -1921,6 +1945,8 @@ async function handleSaveSchedule(req, res) {
     platform,
     state_key: stateKey,
     posting_slots: normalizedSlots,
+    story_slots: existingState.config.story_slots || null,
+    story_auto_enabled: existingState.config.story_auto_enabled !== false,
     updated_at: nowIso
   });
 }

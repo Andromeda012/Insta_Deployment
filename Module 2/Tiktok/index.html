@@ -631,57 +631,57 @@
       </div>
 
       <div class="slots-grid">
-        <!-- SLOT 1 -->
-        <div class="slot-card" id="slotCardNoon">
+        <!-- ANA AKIŞ: KOLEKSİYON & TEKİL ÜRÜN (TEK YAYIN SAATİ) -->
+        <div class="slot-card" id="slotCardFeed">
           <div class="slot-header">
-            <span class="slot-type-badge badge-tt-cyan">🎵 40-50s Sinematik Koleksiyon Keşfet Videosu (9:16)</span>
+            <span class="slot-type-badge badge-tt-cyan">🏛️ KOLEKSİYON &amp; TEKİL ÜRÜN SAATİ</span>
             <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="chkSlotNoonActive" checked onchange="updateSlotVisuals()">
+              <input type="checkbox" id="chkSlotFeedActive" checked onchange="updateSlotVisuals()">
               <span style="font-size:12px; color:#cbd5e1; font-weight:700;">Aktif</span>
             </label>
           </div>
           <div>
-            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">Yayın Saati:</label>
-            <input type="time" class="form-control" id="timeSlotNoon" value="12:00" style="width:100%; font-size:14px; font-weight:700;">
+            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">Günlük Yayın Saati (Tek Saat):</label>
+            <input type="time" class="form-control" id="timeSlotFeed" value="10:00" style="width:100%; font-size:14px; font-weight:700;">
           </div>
           <div style="font-size:11.5px; color:#94A3B8; line-height:1.4;">
-            Öğle kuşağı: 5 sahneli (Hook, Genel Atmosfer, Parça Geçişleri, Malzeme &amp; Ölçü, CTA) koleksiyon videosu.
+            Koleksiyonlar ve tekil ürünler saat farkı olmadan bu tek saatte otomatik olarak TikTok hesabında paylaşılır.
           </div>
         </div>
 
-        <!-- SLOT 2 -->
-        <div class="slot-card" id="slotCardAfternoon">
+        <!-- STORY 1 -->
+        <div class="slot-card" id="slotCardStory1">
           <div class="slot-header">
-            <span class="slot-type-badge badge-tt-gold">🪵 Parça &amp; Malzeme Detay Videosu (9:16)</span>
+            <span class="slot-type-badge badge-tt-gold">📱 STORY 1 — YAYINLANMIŞ REELS ROTASYONU</span>
             <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="chkSlotAfternoonActive" checked onchange="updateSlotVisuals()">
+              <input type="checkbox" id="chkSlotStory1Active" checked onchange="updateSlotVisuals()">
               <span style="font-size:12px; color:#cbd5e1; font-weight:700;">Aktif</span>
             </label>
           </div>
           <div>
-            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">Yayın Saati:</label>
-            <input type="time" class="form-control" id="timeSlotAfternoon" value="17:30" style="width:100%; font-size:14px; font-weight:700;">
+            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">1. Story Yayın Saati:</label>
+            <input type="time" class="form-control" id="timeSlotStory1" value="11:30" style="width:100%; font-size:14px; font-weight:700;">
           </div>
           <div style="font-size:11.5px; color:#94A3B8; line-height:1.4;">
-            İkindi kuşağı: 18mm E1 MDF gövde, CNC membran işçilik ve yakın plan doku geçişleri.
+            Yayınlanmış video havuzundan arka arkaya tekrar etmeyecek şekilde sistemli rastgele seçilip günün 1. Story kuşağında paylaşılır.
           </div>
         </div>
 
-        <!-- SLOT 3 -->
-        <div class="slot-card" id="slotCardPrime">
+        <!-- STORY 2 -->
+        <div class="slot-card" id="slotCardStory2">
           <div class="slot-header">
-            <span class="slot-type-badge badge-tt-pink">✨ Akşam Keşfet &amp; Showroom Videosu</span>
+            <span class="slot-type-badge badge-tt-pink">📱 STORY 2 — YAYINLANMIŞ REELS ROTASYONU</span>
             <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="chkSlotPrimeActive" checked onchange="updateSlotVisuals()">
+              <input type="checkbox" id="chkSlotStory2Active" checked onchange="updateSlotVisuals()">
               <span style="font-size:12px; color:#cbd5e1; font-weight:700;">Aktif</span>
             </label>
           </div>
           <div>
-            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">Yayın Saati:</label>
-            <input type="time" class="form-control" id="timeSlotPrime" value="21:00" style="width:100%; font-size:14px; font-weight:700;">
+            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">2. Story Yayın Saati:</label>
+            <input type="time" class="form-control" id="timeSlotStory2" value="18:30" style="width:100%; font-size:14px; font-weight:700;">
           </div>
           <div style="font-size:11.5px; color:#94A3B8; line-height:1.4;">
-            Prime-time kuşağı: Ürüne tanımlanan fon müziği ve sinematik kamera hareketiyle 9:16 keşfet videosu.
+            Günün 2. Story kuşağında bir önceki Story'den farklı bir koleksiyonun yayınlanmış videosu adil döngüyle paylaşılır.
           </div>
         </div>
       </div>
@@ -949,24 +949,22 @@
 
     function populateUIFromState() {
       const cfg = ttState?.config || {};
-      const slots = cfg.posting_slots || [
-        { type: 'TT_COLLECTION', time: '12:00', active: true },
-        { type: 'TT_DETAIL', time: '17:30', active: true },
-        { type: 'TT_PRIME', time: '21:00', active: true }
+      const slots = Array.isArray(cfg.posting_slots) && cfg.posting_slots.length ? cfg.posting_slots : [
+        { type: 'TT_COLLECTION', time: '10:00', active: true }
+      ];
+      const storySlots = Array.isArray(cfg.story_slots) && cfg.story_slots.length ? cfg.story_slots : [
+        { slot_id: 'story_1', time: '11:30', active: true },
+        { slot_id: 'story_2', time: '18:30', active: true }
       ];
 
-      if (slots[0]) {
-        document.getElementById('timeSlotNoon').value = slots[0].time || '12:00';
-        document.getElementById('chkSlotNoonActive').checked = slots[0].active !== false;
-      }
-      if (slots[1]) {
-        document.getElementById('timeSlotAfternoon').value = slots[1].time || '17:30';
-        document.getElementById('chkSlotAfternoonActive').checked = slots[1].active !== false;
-      }
-      if (slots[2]) {
-        document.getElementById('timeSlotPrime').value = slots[2].time || '21:00';
-        document.getElementById('chkSlotPrimeActive').checked = slots[2].active !== false;
-      }
+      document.getElementById('timeSlotFeed').value = slots[0]?.time || '10:00';
+      document.getElementById('chkSlotFeedActive').checked = slots[0]?.active !== false && slots[0]?.enabled !== false;
+
+      document.getElementById('timeSlotStory1').value = storySlots[0]?.time || '11:30';
+      document.getElementById('chkSlotStory1Active').checked = storySlots[0]?.active !== false && storySlots[0]?.enabled !== false;
+
+      document.getElementById('timeSlotStory2').value = storySlots[1]?.time || '18:30';
+      document.getElementById('chkSlotStory2Active').checked = storySlots[1]?.active !== false && storySlots[1]?.enabled !== false;
 
       document.getElementById('cfgAccountRecoveryStatus').value = cfg.account_recovery_status || 'missing_credentials';
       document.getElementById('cfgHandle').value = cfg.handle || '@thenovafurniture';
@@ -978,9 +976,9 @@
     }
 
     function updateSlotVisuals() {
-      document.getElementById('slotCardNoon').classList.toggle('inactive', !document.getElementById('chkSlotNoonActive').checked);
-      document.getElementById('slotCardAfternoon').classList.toggle('inactive', !document.getElementById('chkSlotAfternoonActive').checked);
-      document.getElementById('slotCardPrime').classList.toggle('inactive', !document.getElementById('chkSlotPrimeActive').checked);
+      document.getElementById('slotCardFeed').classList.toggle('inactive', !document.getElementById('chkSlotFeedActive').checked);
+      document.getElementById('slotCardStory1').classList.toggle('inactive', !document.getElementById('chkSlotStory1Active').checked);
+      document.getElementById('slotCardStory2').classList.toggle('inactive', !document.getElementById('chkSlotStory2Active').checked);
     }
 
     // =========================================================================
@@ -1056,13 +1054,16 @@
       }
 
       const todayStr = new Date().toISOString().slice(0, 10);
-      const noonTime = document.getElementById('timeSlotNoon')?.value || '12:00';
-      const afternoonTime = document.getElementById('timeSlotAfternoon')?.value || '17:30';
-      const primeTime = document.getElementById('timeSlotPrime')?.value || '21:00';
+      const feedTime = document.getElementById('timeSlotFeed')?.value || '10:00';
+      const story1Time = document.getElementById('timeSlotStory1')?.value || '11:30';
+      const story2Time = document.getElementById('timeSlotStory2')?.value || '18:30';
 
-      const noonActive = document.getElementById('chkSlotNoonActive')?.checked ?? true;
-      const afternoonActive = document.getElementById('chkSlotAfternoonActive')?.checked ?? true;
-      const primeActive = document.getElementById('chkSlotPrimeActive')?.checked ?? true;
+      const feedActive = document.getElementById('chkSlotFeedActive')?.checked ?? true;
+      const story1Active = document.getElementById('chkSlotStory1Active')?.checked ?? true;
+      const story2Active = document.getElementById('chkSlotStory2Active')?.checked ?? true;
+
+      const noonTime = feedTime, afternoonTime = story1Time, primeTime = story2Time;
+      const noonActive = feedActive, afternoonActive = story1Active, primeActive = story2Active;
 
       // 1. BUGÜN İÇİN ÖNCELİKLİ KAMPANYA VAR MI?
       let todayCampaign = null;
@@ -1181,25 +1182,36 @@
       if (!ttState) ttState = { config: {}, queue: [] };
       if (!ttState.config) ttState.config = {};
 
+      const feedTime = document.getElementById('timeSlotFeed').value || '10:00';
+      const feedActive = document.getElementById('chkSlotFeedActive').checked;
+      const story1Time = document.getElementById('timeSlotStory1').value || '11:30';
+      const story1Active = document.getElementById('chkSlotStory1Active').checked;
+      const story2Time = document.getElementById('timeSlotStory2').value || '18:30';
+      const story2Active = document.getElementById('chkSlotStory2Active').checked;
+
       const newSlots = [
-        { slot_id: 'tt_slot_1', type: 'TT_COLLECTION', time: document.getElementById('timeSlotNoon').value || '12:00', active: document.getElementById('chkSlotNoonActive').checked, enabled: document.getElementById('chkSlotNoonActive').checked },
-        { slot_id: 'tt_slot_2', type: 'TT_DETAIL', time: document.getElementById('timeSlotAfternoon').value || '17:30', active: document.getElementById('chkSlotAfternoonActive').checked, enabled: document.getElementById('chkSlotAfternoonActive').checked },
-        { slot_id: 'tt_slot_3', type: 'TT_PRIME', time: document.getElementById('timeSlotPrime').value || '21:00', active: document.getElementById('chkSlotPrimeActive').checked, enabled: document.getElementById('chkSlotPrimeActive').checked }
+        { slot_id: 'tt_slot_1', type: 'TT_COLLECTION', time: feedTime, active: feedActive, enabled: feedActive }
+      ];
+      const newStorySlots = [
+        { slot_id: 'story_1', time: story1Time, active: story1Active, enabled: story1Active },
+        { slot_id: 'story_2', time: story2Time, active: story2Active, enabled: story2Active }
       ];
       ttState.config.posting_slots = newSlots;
+      ttState.config.story_slots = newStorySlots;
 
       try {
         const res = await fetch('/api/module2?action=save-schedule', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ platform: 'tiktok', posting_slots: newSlots })
+          body: JSON.stringify({ platform: 'tiktok', posting_slots: newSlots, story_slots: newStorySlots })
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.ok === false) throw new Error(json.error || `Kayıt hatası (${res.status})`);
         ttState.config.posting_slots = json.posting_slots || newSlots;
+        ttState.config.story_slots = json.story_slots || newStorySlots;
         updateSlotVisuals();
         renderUpcomingPreviews();
-        showToast('✅ TikTok yayın akış saatleri Supabase veritabanına kaydedildi!');
+        showToast(`✅ TikTok saatleri kaydedildi! (Ana Yayın: ${feedTime}, Story 1: ${story1Time}, Story 2: ${story2Time})`);
       } catch (err) {
         showToast(`❌ TikTok saat kayıt hatası: ${err.message}`);
       }

@@ -529,40 +529,58 @@
         </div>
       </div>
 
-      <div class="slots-grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));">
-        <!-- SLOT 1: 6'LI KOLEKSİYON CAROUSEL / ALBÜM -->
-        <div class="slot-card" id="slotCardPhoto">
+      <div class="slots-grid">
+        <!-- ANA AKIŞ: KOLEKSİYON & TEKİL ÜRÜN (TEK YAYIN SAATİ) -->
+        <div class="slot-card" id="slotCardFeed">
           <div class="slot-header">
-            <span class="slot-type-badge badge-post">📸 6'lı Koleksiyon Carousel / Albüm (1080x1080)</span>
+            <span class="slot-type-badge badge-post">🏛️ KOLEKSİYON &amp; TEKİL ÜRÜN SAATİ</span>
             <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="chkSlotPhotoActive" checked onchange="updateSlotVisuals()">
+              <input type="checkbox" id="chkSlotFeedActive" checked onchange="updateSlotVisuals()">
               <span style="font-size:12px; color:#cbd5e1; font-weight:700;">Aktif</span>
             </label>
           </div>
           <div>
-            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">Yayın Saati:</label>
-            <input type="time" class="form-control" id="timeSlotPhoto" value="10:00" style="width:100%; font-size:14px; font-weight:700;">
+            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">Günlük Yayın Saati (Tek Saat):</label>
+            <input type="time" class="form-control" id="timeSlotFeed" value="10:00" style="width:100%; font-size:14px; font-weight:700;">
           </div>
           <div style="font-size:11.5px; color:#94A3B8; line-height:1.4;">
-            Katalog hero görseli ikiye bölünür (1. Slayt: Koleksiyon İsmi, 2. Slayt: Tanıtım Cümlesi). Ardından 3-6. slaytlarda parçalar görsel + isim + ölçü detaylarıyla Facebook Carousel/Albüm olarak paylaşılır.
+            Koleksiyonlar ve tekil ürünler saat farkı olmadan bu tek saatte otomatik olarak Facebook Sayfasında paylaşılır.
           </div>
         </div>
 
-        <!-- SLOT 2: FACEBOOK REELS -->
-        <div class="slot-card" id="slotCardReels">
+        <!-- STORY 1 -->
+        <div class="slot-card" id="slotCardStory1">
           <div class="slot-header">
-            <span class="slot-type-badge badge-reels">🎬 40-50s Sinematik Facebook Reels (9:16)</span>
+            <span class="slot-type-badge badge-reels">📱 STORY 1 — YAYINLANMIŞ REELS ROTASYONU</span>
             <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="chkSlotReelsActive" checked onchange="updateSlotVisuals()">
+              <input type="checkbox" id="chkSlotStory1Active" checked onchange="updateSlotVisuals()">
               <span style="font-size:12px; color:#cbd5e1; font-weight:700;">Aktif</span>
             </label>
           </div>
           <div>
-            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">Yayın Saati:</label>
-            <input type="time" class="form-control" id="timeSlotReels" value="19:30" style="width:100%; font-size:14px; font-weight:700;">
+            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">1. Story Yayın Saati:</label>
+            <input type="time" class="form-control" id="timeSlotStory1" value="11:30" style="width:100%; font-size:14px; font-weight:700;">
           </div>
           <div style="font-size:11.5px; color:#94A3B8; line-height:1.4;">
-            Instagram Reels ile senkronize: Hero pan akışı, koleksiyon adı ve tanıtım cümlesi + parçalara yumuşak zoom efektleriyle 40-50 saniyelik dikey Reels video paylaşımı.
+            Yayınlanmış Reels havuzundan arka arkaya tekrar etmeyecek şekilde sistemli rastgele seçilip günün 1. Story kuşağında paylaşılır.
+          </div>
+        </div>
+
+        <!-- STORY 2 -->
+        <div class="slot-card" id="slotCardStory2">
+          <div class="slot-header">
+            <span class="slot-type-badge badge-reels">📱 STORY 2 — YAYINLANMIŞ REELS ROTASYONU</span>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="chkSlotStory2Active" checked onchange="updateSlotVisuals()">
+              <span style="font-size:12px; color:#cbd5e1; font-weight:700;">Aktif</span>
+            </label>
+          </div>
+          <div>
+            <label style="font-size:11.5px; color:#94A3B8; display:block; margin-bottom:5px;">2. Story Yayın Saati:</label>
+            <input type="time" class="form-control" id="timeSlotStory2" value="18:30" style="width:100%; font-size:14px; font-weight:700;">
+          </div>
+          <div style="font-size:11.5px; color:#94A3B8; line-height:1.4;">
+            Günün 2. Story kuşağında bir önceki Story'den farklı bir koleksiyonun yayınlanmış Reels videosu otomatik paylaşılır.
           </div>
         </div>
       </div>
@@ -756,21 +774,22 @@
 
     function populateUIFromState() {
       const cfg = fbState?.config || {};
-      const slots = cfg.posting_slots || [
-        { type: 'PHOTO_POST', time: '10:00', active: true },
-        { type: 'FB_REELS', time: '19:30', active: true }
+      const slots = Array.isArray(cfg.posting_slots) && cfg.posting_slots.length ? cfg.posting_slots : [
+        { type: 'FB_REELS', time: '10:00', active: true }
+      ];
+      const storySlots = Array.isArray(cfg.story_slots) && cfg.story_slots.length ? cfg.story_slots : [
+        { slot_id: 'story_1', time: '11:30', enabled: true },
+        { slot_id: 'story_2', time: '18:30', enabled: true }
       ];
 
-      slots.forEach(s => {
-        const isAct = s.active !== false && s.enabled !== false;
-        if (s.type === 'PHOTO_POST') {
-          document.getElementById('timeSlotPhoto').value = s.time || '10:00';
-          document.getElementById('chkSlotPhotoActive').checked = isAct;
-        } else if (s.type === 'FB_REELS') {
-          document.getElementById('timeSlotReels').value = s.time || '19:30';
-          document.getElementById('chkSlotReelsActive').checked = isAct;
-        }
-      });
+      document.getElementById('timeSlotFeed').value = slots[0]?.time || '10:00';
+      document.getElementById('chkSlotFeedActive').checked = slots[0]?.active !== false && slots[0]?.enabled !== false;
+
+      document.getElementById('timeSlotStory1').value = storySlots[0]?.time || '11:30';
+      document.getElementById('chkSlotStory1Active').checked = storySlots[0]?.active !== false && storySlots[0]?.enabled !== false;
+
+      document.getElementById('timeSlotStory2').value = storySlots[1]?.time || '18:30';
+      document.getElementById('chkSlotStory2Active').checked = storySlots[1]?.active !== false && storySlots[1]?.enabled !== false;
 
       if (cfg.gemini_model && document.getElementById('selGeminiModel')) {
         document.getElementById('selGeminiModel').value = cfg.gemini_model;
@@ -780,8 +799,9 @@
     }
 
     function updateSlotVisuals() {
-      document.getElementById('slotCardPhoto').classList.toggle('inactive', !document.getElementById('chkSlotPhotoActive').checked);
-      document.getElementById('slotCardReels').classList.toggle('inactive', !document.getElementById('chkSlotReelsActive').checked);
+      document.getElementById('slotCardFeed').classList.toggle('inactive', !document.getElementById('chkSlotFeedActive').checked);
+      document.getElementById('slotCardStory1').classList.toggle('inactive', !document.getElementById('chkSlotStory1Active').checked);
+      document.getElementById('slotCardStory2').classList.toggle('inactive', !document.getElementById('chkSlotStory2Active').checked);
     }
 
     // =========================================================================
@@ -857,11 +877,16 @@
       }
 
       const todayStr = new Date().toISOString().slice(0, 10);
-      const photoTime = document.getElementById('timeSlotPhoto')?.value || '10:00';
-      const reelsTime = document.getElementById('timeSlotReels')?.value || '19:30';
+      const feedTime = document.getElementById('timeSlotFeed')?.value || '10:00';
+      const story1Time = document.getElementById('timeSlotStory1')?.value || '11:30';
+      const story2Time = document.getElementById('timeSlotStory2')?.value || '18:30';
 
-      const photoActive = document.getElementById('chkSlotPhotoActive')?.checked ?? true;
-      const reelsActive = document.getElementById('chkSlotReelsActive')?.checked ?? true;
+      const feedActive = document.getElementById('chkSlotFeedActive')?.checked ?? true;
+      const story1Active = document.getElementById('chkSlotStory1Active')?.checked ?? true;
+      const story2Active = document.getElementById('chkSlotStory2Active')?.checked ?? true;
+
+      const photoTime = feedTime, reelsTime = feedTime;
+      const photoActive = feedActive, reelsActive = feedActive;
 
       // 1. BUGÜN İÇİN ÖNCELİKLİ KAMPANYA VAR MI?
       let todayCampaign = null;
@@ -910,24 +935,34 @@
         const isCollection = activeEntity.product_type === 'collection';
         const pieceCount = activeEntity.collection_pieces?.length || 0;
 
-        if (photoActive) {
+        if (feedActive) {
           items.push({
             product: activeEntity,
-            formatTitle: isCollection ? "📸 6'lı Carousel / Albüm (Başlık + Hikaye + 4 Parça)" : "📸 2'li Carousel / Standart Gönderi",
-            badgeClass: "badge-post",
-            slotTime: photoTime,
-            title: `1. ${activeEntity.title}`,
-            planPills: [isCollection ? `🏛️ Koleksiyon (${pieceCount} Parça)` : '🪑 Bağımsız Ürün', '🖼️ 6 Görselli Akış']
+            formatTitle: isCollection ? "🏛️ Koleksiyon Facebook Carousel & Reels (Eş Zamanlı)" : "🎬 Tekil Ürün Facebook Reels",
+            badgeClass: "badge-reels",
+            slotTime: feedTime,
+            title: `${activeEntity.title}`,
+            planPills: [isCollection ? `🏛️ Koleksiyon (${pieceCount} Parça)` : '🪑 Bağımsız Ürün', '🎞️ Tek Yayın Saati']
           });
         }
-        if (reelsActive) {
+        if (story1Active) {
           items.push({
             product: activeEntity,
-            formatTitle: isCollection ? "🎬 40-50s Sinematik Koleksiyon Reels" : "🎬 15-30s Facebook Reels",
-            badgeClass: "badge-reels",
-            slotTime: reelsTime,
-            title: `2. ${activeEntity.title}`,
-            planPills: [isCollection ? `🏛️ Koleksiyon (${pieceCount} Parça)` : '🪑 Bağımsız Ürün', '🎞️ 40-50s Pan & Zoom']
+            formatTitle: "📱 Story 1 — Yayınlanmış Reels Rotasyonu",
+            badgeClass: "badge-post",
+            slotTime: story1Time,
+            title: "Günün 1. Otomatik Story Yayını",
+            planPills: ['🎲 Sistemli Rastgele', '🚫 Arka Arkaya Tekrarsız']
+          });
+        }
+        if (story2Active) {
+          items.push({
+            product: activeEntity,
+            formatTitle: "📱 Story 2 — Yayınlanmış Reels Rotasyonu",
+            badgeClass: "badge-post",
+            slotTime: story2Time,
+            title: "Günün 2. Otomatik Story Yayını",
+            planPills: ['🎲 Sistemli Rastgele', '🚫 Farklı Koleksiyon Garantisi']
           });
         }
 
@@ -962,24 +997,37 @@
       if (!fbState) fbState = { config: {}, scheduled_posts: [] };
       if (!fbState.config) fbState.config = {};
 
+      const feedTime = document.getElementById('timeSlotFeed').value || '10:00';
+      const feedActive = document.getElementById('chkSlotFeedActive').checked;
+      const story1Time = document.getElementById('timeSlotStory1').value || '11:30';
+      const story1Active = document.getElementById('chkSlotStory1Active').checked;
+      const story2Time = document.getElementById('timeSlotStory2').value || '18:30';
+      const story2Active = document.getElementById('chkSlotStory2Active').checked;
+
       const newSlots = [
-        { slot_id: 'fb_slot_1', type: 'PHOTO_POST', time: document.getElementById('timeSlotPhoto').value || '10:00', active: document.getElementById('chkSlotPhotoActive').checked, enabled: document.getElementById('chkSlotPhotoActive').checked, label: "6'lı Koleksiyon Carousel / Albüm" },
-        { slot_id: 'fb_slot_2', type: 'FB_REELS', time: document.getElementById('timeSlotReels').value || '19:30', active: document.getElementById('chkSlotReelsActive').checked, enabled: document.getElementById('chkSlotReelsActive').checked, label: 'Sinematik Facebook Reels' }
+        { slot_id: 'fb_slot_1', type: 'PHOTO_POST', time: feedTime, active: feedActive, enabled: feedActive, label: 'Koleksiyon & Tekil Ürün' },
+        { slot_id: 'fb_slot_2', type: 'FB_REELS', time: feedTime, active: feedActive, enabled: feedActive, label: 'Sinematik Facebook Reels' }
+      ];
+      const newStorySlots = [
+        { slot_id: 'story_1', time: story1Time, active: story1Active, enabled: story1Active },
+        { slot_id: 'story_2', time: story2Time, active: story2Active, enabled: story2Active }
       ];
       fbState.config.posting_slots = newSlots;
+      fbState.config.story_slots = newStorySlots;
 
       try {
         const res = await fetch('/api/module2?action=save-schedule', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ platform: 'facebook', posting_slots: newSlots })
+          body: JSON.stringify({ platform: 'facebook', posting_slots: newSlots, story_slots: newStorySlots })
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.ok === false) throw new Error(json.error || `Kayıt hatası (${res.status})`);
         fbState.config.posting_slots = json.posting_slots || newSlots;
+        fbState.config.story_slots = json.story_slots || newStorySlots;
         updateSlotVisuals();
         renderUpcomingPreviews();
-        showToast('✅ Facebook yayın akış saatleri Supabase veritabanına kaydedildi!');
+        showToast(`✅ Facebook saatleri kaydedildi! (Ana Yayın: ${feedTime}, Story 1: ${story1Time}, Story 2: ${story2Time})`);
       } catch (err) {
         showToast(`❌ Facebook saat kayıt hatası: ${err.message}`);
       }
