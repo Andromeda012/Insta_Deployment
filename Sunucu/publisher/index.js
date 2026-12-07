@@ -929,12 +929,16 @@ async function syncInstagramPublishedTracker(task, platformPostId) {
       });
     }
 
-    // Aynı ürün/koleksiyon için kuyrukta başka bekleyen Instagram görevi kalmadıysa 'Yayınlandı' etiketi bas
+    // Story görevleri katalog yayın etiketini değiştirmez; yalnızca ana akış gönderileri sonrası kontrol et
+    if (format === 'STORIES') return;
+
+    // Aynı ürün/koleksiyon için kuyrukta başka bekleyen ana akış Instagram görevi kalmadıysa 'Yayınlandı' etiketi bas
     const { data: remRows } = await supabase
       .from('social_publish_queue')
       .select('id')
       .eq('platform', 'instagram')
       .eq('product_slug', task.product_slug)
+      .neq('content_type', 'STORIES')
       .in('status', ['pending', 'processing'])
       .limit(1);
 

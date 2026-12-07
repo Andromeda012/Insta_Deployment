@@ -33,6 +33,9 @@ import {
   resolveGridPostKey,
   publishInstagramGridSimultaneously
 } from '../Sunucu/publisher/lib/ig-grid-publisher.js';
+import {
+  ensureDailyInstagramStoriesQueued
+} from './_lib/instagram-story-rotator.js';
 import { captureSentryException } from './_lib/observability.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://vrfujrpsjzqjthaqdalx.supabase.co').replace(/\/+$/, '');
@@ -302,6 +305,15 @@ export default async function handler(req, res) {
     }
 
     const nowIso = new Date().toISOString();
+    const { todayStr, currentHHMM } = getIstanbulParts();
+
+    // ── ADIM 0: GÜNLÜK 2 STORY ROTASYONU (YAYINLANMIŞ REELS'LERDEN SİSTEMLİ SEÇİM) ──
+    const storySync = await ensureDailyInstagramStoriesQueued({
+      accountProfile,
+      config,
+      todayStr,
+      currentHHMM
+    }).catch(err => ({ ok: false, error: err.message }));
 
     // ── ADIM 1: ZAMANI GELMİŞ KUYRUK GÖREVİNİ DOĞRUDAN INSTAGRAM'A YAYINLA ──
     const dueRes = await sbRequest(
@@ -510,18 +522,20 @@ export default async function handler(req, res) {
         state.scheduled_posts = state.scheduled_posts.slice(0, 80);
         await saveInstaState(state, stateKey);
 
-        // Bu koleksiyon için kuyrukta başka bekleyen Instagram görevi kalmadıysa 'Yayınlandı' etiketi bas
-        const remRes = await sbRequest(
-          `/rest/v1/social_publish_queue?platform=eq.instagram&product_slug=eq.${encodeURIComponent(dueTask.product_slug)}&status=in.(pending,processing)&select=id&limit=1`
-        );
-        const hasRemainingForSlug = remRes.ok && Array.isArray(remRes.data) && remRes.data.length > 0;
+        // Story görevleri katalog yayın etiketini değiştirmez; yalnızca ana akış gönderileri sonrası kontrol et
         let registrySummary = null;
-        if (!hasRemainingForSlug && dueTask.product_slug) {
-          const marked = await markCatalogItemPublished(dueTask.product_slug, {
-            platform: 'instagram',
-            queueTaskId: dueTask.id
-          });
-          registrySummary = marked?.summary || null;
+        if (String(dueTask.content_type || '').toUpperCase() !== 'STORIES' && dueTask.product_slug) {
+          const remRes = await sbRequest(
+            `/rest/v1/social_publish_queue?platform=eq.instagram&product_slug=eq.${encodeURIComponent(dueTask.product_slug)}&content_type=neq.STORIES&status=in.(pending,processing)&select=id&limit=1`
+          );
+          const hasRemainingForSlug = remRes.ok && Array.isArray(remRes.data) && remRes.data.length > 0;
+          if (!hasRemainingForSlug) {
+            const marked = await markCatalogItemPublished(dueTask.product_slug, {
+              platform: 'instagram',
+              queueTaskId: dueTask.id
+            });
+            registrySummary = marked?.summary || null;
+          }
         }
 
         return res.status(200).json({
@@ -532,6 +546,7 @@ export default async function handler(req, res) {
           content_type: dueTask.content_type,
           slot_label: dueTask.slot_label,
           platform_post_id: pubResult.platformPostId,
+          story_sync: storySync,
           registry_summary: registrySummary
         });
       } catch (pubErr) {
@@ -567,9 +582,9 @@ export default async function handler(req, res) {
       }
     }
 
-    // ── ADIM 2: GELECEK SAATE PLANLANMIŞ BEKLEYEN GÖREV VARSA YENİ EKLEME ───
+    // ── ADIM 2: GELECEK SAATE PLANLANMIŞ ANA AKIŞ GÖREVİ VARSA YENİ EKLEME (STORY HARİÇ) ───
     const upcomingRes = await sbRequest(
-      '/rest/v1/social_publish_queue?platform=eq.instagram&status=eq.pending&order=scheduled_for.asc&limit=15'
+      '/rest/v1/social_publish_queue?platform=eq.instagram&status=eq.pending&content_type=neq.STORIES&order=scheduled_for.asc&limit=15'
     );
     const upcomingTasks = (upcomingRes.ok && Array.isArray(upcomingRes.data) ? upcomingRes.data : [])
       .filter(t => resolveInstagramAccountProfile(t) === accountProfile);
@@ -582,7 +597,8 @@ export default async function handler(req, res) {
         reason: 'WAITING_FOR_SCHEDULED_TIME',
         next_scheduled_for: upcomingTasks[0].scheduled_for,
         next_product_slug: upcomingTasks[0].product_slug,
-        pending_count: upcomingTasks.length
+        pending_count: upcomingTasks.length,
+        story_sync: storySync
       });
     }
 
@@ -606,7 +622,6 @@ export default async function handler(req, res) {
       });
     }
 
-    const { todayStr, currentHHMM } = getIstanbulParts();
     const defaultSlots = [
       { name: 'slot_mo',  time: '10:00', type: 'REELS',    enabled: true },
       { name: 'slot_ga',  time: '14:30', type: 'CAROUSEL', enabled: true },
