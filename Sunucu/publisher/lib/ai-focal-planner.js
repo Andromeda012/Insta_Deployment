@@ -378,6 +378,56 @@ export function buildGeometricFocalPlan({
   };
 }
 
+let cachedLiveModels = { fetchedAt: 0, models: [] };
+
+/**
+ * Kullanıcının GEMINI_API_KEY hesabında o an aktif olan en güncel Gemini Flash
+ * modellerini otomatik keşfeder (model emekli edildiğinde asla 404'e takılmaz).
+ */
+async function discoverActiveGeminiFlashModels(apiKey, timeoutMs = 8000) {
+  if (cachedLiveModels.models.length && (Date.now() - cachedLiveModels.fetchedAt) < 3600_000) {
+    return cachedLiveModels.models;
+  }
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+      method: 'GET',
+      headers: { 'x-goog-api-key': apiKey },
+      signal: ctrl.signal
+    }).finally(() => clearTimeout(timer));
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => ({}));
+    const raw = Array.isArray(data?.models) ? data.models : [];
+    const candidates = raw
+      .filter(m =>
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent') &&
+        /^models\/gemini-/i.test(String(m.name || '')) &&
+        /flash/i.test(String(m.name || '')) &&
+        !/(?:tts|audio|image|embedding|live|robotics|computer-use|exp-image)/i.test(String(m.name || ''))
+      )
+      .map(m => String(m.name).replace(/^models\//, ''));
+
+    // Öncelik: gemini-flash-latest, sonra en yüksek sürüm numaralı flash (lite olmayan önce)
+    const score = name => {
+      if (name === 'gemini-flash-latest') return 1000;
+      const verMatch = name.match(/gemini-(\d+(?:\.\d+)?)/i);
+      const ver = verMatch ? parseFloat(verMatch[1]) * 100 : 0;
+      const isLite = /lite/i.test(name) ? -25 : 10;
+      const isPreview = /preview|exp/i.test(name) ? -8 : 8;
+      return ver + isLite + isPreview;
+    };
+    const sorted = [...new Set(candidates)].sort((a, b) => score(b) - score(a));
+    if (sorted.length) {
+      cachedLiveModels = { fetchedAt: Date.now(), models: sorted };
+    }
+    return sorted;
+  } catch (_) {
+    return [];
+  }
+}
+
 /**
  * Gemini Vision API ile koleksiyon fotoğrafındaki ana mobilya ünitelerini ve odak noktasını tespit eder.
  */
@@ -388,7 +438,7 @@ export async function analyzeHeroWithGeminiVision({
   category = '',
   pieceCountHint = 0,
   apiKey = process.env.GEMINI_API_KEY || '',
-  model = process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash',
+  model = process.env.GEMINI_VISION_MODEL || '',
   timeoutMs = 25000
 } = {}) {
   const key = String(apiKey || '').trim();
@@ -414,60 +464,80 @@ export async function analyzeHeroWithGeminiVision({
     '{"layout_type":"single|double|triple|multi","units":[{"label":"short Turkish name","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"notes":"1 short Turkish sentence"}'
   ].join('\n');
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': key
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { inline_data: { mime_type: mimeType, data: imageBase64 } },
-            { text: prompt }
-          ]
-        }],
-        generationConfig: {
-          temperature: 0.1,
-          maxOutputTokens: 1200,
-          responseMimeType: 'application/json',
-          thinkingConfig: { thinkingBudget: 0 }
-        }
-      }),
-      signal: ctrl.signal
-    });
+  const discovered = await discoverActiveGeminiFlashModels(key);
+  const candidateModels = [...new Set([
+    ...(model ? [model] : []),
+    ...discovered,
+    'gemini-flash-latest',
+    'gemini-2.5-flash-lite',
+    'gemini-2.0-flash'
+  ])].slice(0, 5);
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Gemini Vision HTTP ${res.status}: ${errText.slice(0, 220)}`);
+  let lastErr = null;
+  for (const activeModel of candidateModels) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(activeModel)}:generateContent`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key
+        },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { inline_data: { mime_type: mimeType, data: imageBase64 } },
+              { text: prompt }
+            ]
+          }],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 1600,
+            responseMimeType: 'application/json'
+          }
+        }),
+        signal: ctrl.signal
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        lastErr = new Error(`Gemini Vision (${activeModel}) HTTP ${res.status}: ${errText.slice(0, 220)}`);
+        if (res.status === 404 || res.status === 400 || res.status === 429) continue;
+        throw lastErr;
+      }
+
+      const data = await res.json();
+      const rawText = (data?.candidates?.[0]?.content?.parts || [])
+        .filter(p => !p.thought)
+        .map(p => p.text || '')
+        .join('\n')
+        .trim();
+
+      if (!rawText) {
+        lastErr = new Error(`Gemini Vision (${activeModel}) boş yanıt döndürdü.`);
+        continue;
+      }
+
+      const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      const parsed = JSON.parse(cleanedJson);
+
+      return buildGeometricFocalPlan({
+        units: Array.isArray(parsed.units) ? parsed.units : [],
+        detailPoints: Array.isArray(parsed.detail_points) ? parsed.detail_points : [],
+        source: 'gemini_vision',
+        model: activeModel,
+        notes: parsed.notes || '',
+        pieceCountHint
+      });
+    } catch (err) {
+      lastErr = err;
+    } finally {
+      clearTimeout(timer);
     }
-
-    const data = await res.json();
-    const rawText = (data?.candidates?.[0]?.content?.parts || [])
-      .map(p => p.text || '')
-      .join('\n')
-      .trim();
-
-    if (!rawText) throw new Error('Gemini Vision boş yanıt döndürdü.');
-
-    // Markdown code fence varsa temizle
-    const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-    const parsed = JSON.parse(cleanedJson);
-
-    return buildGeometricFocalPlan({
-      units: Array.isArray(parsed.units) ? parsed.units : [],
-      detailPoints: Array.isArray(parsed.detail_points) ? parsed.detail_points : [],
-      source: 'gemini_vision',
-      model,
-      notes: parsed.notes || '',
-      pieceCountHint
-    });
-  } finally {
-    clearTimeout(timer);
   }
+
+  throw lastErr || new Error('Aktif Gemini Vision modeli bulunamadı.');
 }
 
 /**

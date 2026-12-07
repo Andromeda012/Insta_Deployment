@@ -1486,7 +1486,7 @@ export function buildCaption(entity, platform, format, intro = '') {
 /** İsteğe bağlı: Gemini ile giriş paragrafını markaya uygun biçimde cilalar. Hata → boş döner. */
 export async function polishIntroWithGemini(entity, apiKey, log = () => {}) {
   if (!apiKey || !entity.promoQuote) return '';
-  const model = env('GEMINI_TEXT_MODEL', 'gemini-2.5-flash');
+  const model = env('GEMINI_TEXT_MODEL', 'gemini-flash-latest');
   const prompt = [
     'Bir mobilya markası için Instagram gönderisinin GİRİŞ paragrafını yaz.',
     'Kurallar: Türkçe, en fazla 3 cümle ve 380 karakter, zarif ve sade ton, emoji ve hashtag YOK.',
