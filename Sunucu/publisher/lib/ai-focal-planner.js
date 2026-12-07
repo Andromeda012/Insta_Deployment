@@ -508,7 +508,7 @@ export async function analyzeHeroWithGeminiVision({
   pieceCountHint = 0,
   apiKey = process.env.GEMINI_API_KEY || '',
   model = process.env.GEMINI_VISION_MODEL || '',
-  timeoutMs = 15000
+  timeoutMs = 22000
 } = {}) {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('GEMINI_API_KEY eksik.');

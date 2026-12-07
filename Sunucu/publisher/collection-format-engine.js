@@ -1639,11 +1639,11 @@ export async function resolveCollectionHeroFocalPlan(entity, heroBuf = null, {
     }
   }
 
-  // Gemini Vision için kompakt (~960px) JPEG oluştur (hızlı ve düşük bant genişlikli)
+  // Gemini Vision için kompakt (~768px) JPEG oluştur (daha hızlı tek-çağrı yanıtı + düşük token tüketimi)
   const probeJpeg = await sharp(buf)
     .rotate()
-    .resize({ width: 960, withoutEnlargement: true })
-    .jpeg({ quality: 82 })
+    .resize({ width: 768, withoutEnlargement: true })
+    .jpeg({ quality: 80 })
     .toBuffer();
   const imageBase64 = probeJpeg.toString('base64');
   const pieceCountHint = Array.isArray(entity?.pieces) ? entity.pieces.length : 0;
