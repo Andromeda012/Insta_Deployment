@@ -32,13 +32,15 @@ const CORE_PRODUCT_FIELDS = new Set([
   'populer', 'yeni', 'renkler', 'ozellikler', 'created_at', 'updated_at'
 ]);
 
-// Genişletilmiş Modül 7 alanları (koleksiyon parçası, tasarım hikayesi, malzeme, teknik bilgi vb.)
+// Genişletilmiş Modül 7 alanları (koleksiyon parçası, tasarım hikayesi, malzeme, 3D, hedef site, teknik bilgi vb.)
 const EXTENDED_PRODUCT_FIELDS = new Set([
   ...CORE_PRODUCT_FIELDS,
   'product_type', 'piece_role', 'design_story', 'promo_quote', 'intro_story_text', 'materials',
   'dimensions_json', 'olculer', 'technical_specs', 'marketing_preferences',
   'collection_ids', 'collection_id', 'marketing_profile', 'version',
-  'collection_pieces', 'photo_presentations'
+  'collection_pieces', 'photo_presentations',
+  'target_site', 'model_3d_url', 'model_usdz_url', 'angle_images',
+  'default_color', 'default_color_hex', 'social_auto_publish', 'web_gorunur'
 ]);
 
 const VALID_MEDIA_TYPES = new Set([
@@ -50,8 +52,29 @@ const VALID_SOURCE_TYPES = new Set([
   'real', 'original', 'ai_generated', 'ai_banana', 'cad_render'
 ]);
 
+const VALID_TARGET_SITES = new Set(['mobilya_web', 'kapak_web', 'both']);
+
+const DOOR_SERIES_LABELS = {
+  modern: 'Modern & Düz',
+  klasik: 'Klasik & Çerçeveli',
+  country: 'Country & Camlı',
+  derzli: 'Derzli & Panel'
+};
+
+const DEFAULT_FOIL_SWATCHES = [
+  { code: 'GK-M01', name: 'Saf İpek Beyaz', series: 'Mat / Soft-Touch', finish: 'Mat PET', hex_color: '#F4F1EA', roughness: 0.78, texture_map_url: '', fsd_foil_code: '' },
+  { code: 'GK-M04', name: 'Sıcak Kaşmir', series: 'Mat / Soft-Touch', finish: 'Mat PET', hex_color: '#D3C9BD', roughness: 0.78, texture_map_url: '', fsd_foil_code: '' },
+  { code: 'GK-M09', name: 'Adaçayı Yeşili', series: 'Botanik Mat', finish: 'Mat PVC', hex_color: '#8A9A86', roughness: 0.75, texture_map_url: '', fsd_foil_code: '' },
+  { code: 'GK-M14', name: 'Vizon Taş', series: 'Mat / Soft-Touch', finish: 'Mat PET', hex_color: '#9D9287', roughness: 0.76, texture_map_url: '', fsd_foil_code: '' },
+  { code: 'GK-M22', name: 'Antrasit Füme', series: 'Anti-Fingerprint', finish: 'Süper Mat', hex_color: '#323639', roughness: 0.82, texture_map_url: '', fsd_foil_code: '' },
+  { code: 'GK-A03', name: 'Doğal İtalyan Meşe', series: 'Ahşap Dokulu', finish: 'Senkron Doku', hex_color: '#A57C52', roughness: 0.68, texture_map_url: '', fsd_foil_code: '' },
+  { code: 'GK-A07', name: 'Sıcak Amerikan Ceviz', series: 'Ahşap Dokulu', finish: 'Mat Doku', hex_color: '#5E402D', roughness: 0.66, texture_map_url: '', fsd_foil_code: '' },
+  { code: 'GK-G02', name: 'Parlak Kırık Beyaz', series: 'High Gloss', finish: 'Yüksek Parlak', hex_color: '#FAF8F3', roughness: 0.16, texture_map_url: '', fsd_foil_code: '' }
+];
+
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
+const MAX_MODEL_3D_BYTES = 100 * 1024 * 1024;
 const SETTINGS_KEY = 'product_transform_settings';
 const AI_STUDIO_KEY = 'ai_studio_profiles';
 const EXTENDED_CATALOG_KEY = 'module7_extended_catalog';
@@ -90,11 +113,13 @@ async function readExtendedCatalogStore() {
       product_meta: (d && typeof d.product_meta === 'object' && !Array.isArray(d.product_meta)) ? d.product_meta : {},
       collections: Array.isArray(d?.collections) ? d.collections : [],
       collection_products: Array.isArray(d?.collection_products) ? d.collection_products : [],
+      door_models: Array.isArray(d?.door_models) ? d.door_models : [],
+      foil_swatches: Array.isArray(d?.foil_swatches) ? d.foil_swatches : [],
       media: Array.isArray(d?.media) ? d.media : [],
       marketing_profiles: (d && typeof d.marketing_profiles === 'object' && !Array.isArray(d.marketing_profiles)) ? d.marketing_profiles : {}
     };
   } catch {
-    return { product_meta: {}, collections: [], collection_products: [], media: [], marketing_profiles: {} };
+    return { product_meta: {}, collections: [], collection_products: [], door_models: [], foil_swatches: [], media: [], marketing_profiles: {} };
   }
 }
 
@@ -157,6 +182,13 @@ async function products(req, res) {
         photo_presentations: Array.isArray(meta.photo_presentations) ? meta.photo_presentations : [],
         collection_pieces: Array.isArray(meta.collection_pieces) ? meta.collection_pieces : [],
         collection_ids: linkedCols,
+        target_site: VALID_TARGET_SITES.has(meta.target_site) ? meta.target_site : 'mobilya_web',
+        model_3d_url: meta.model_3d_url || '',
+        model_usdz_url: meta.model_usdz_url || '',
+        angle_images: (meta.angle_images && typeof meta.angle_images === 'object') ? meta.angle_images : {},
+        default_color: meta.default_color || '',
+        default_color_hex: meta.default_color_hex || '',
+        social_auto_publish: meta.social_auto_publish !== false,
         version: Number(p.version || meta.version || 1)
       };
     });
@@ -275,6 +307,13 @@ async function products(req, res) {
       marketing_preferences: (body.marketing_preferences && typeof body.marketing_preferences === 'object') ? body.marketing_preferences : (prevMeta.marketing_preferences || {}),
       photo_presentations: Array.isArray(body.photo_presentations) ? body.photo_presentations : (prevMeta.photo_presentations || []),
       collection_pieces: Array.isArray(body.collection_pieces) ? body.collection_pieces : (prevMeta.collection_pieces || []),
+      target_site: VALID_TARGET_SITES.has(body.target_site) ? body.target_site : (prevMeta.target_site || 'mobilya_web'),
+      model_3d_url: body.model_3d_url !== undefined ? String(body.model_3d_url || '').trim() : (prevMeta.model_3d_url || ''),
+      model_usdz_url: body.model_usdz_url !== undefined ? String(body.model_usdz_url || '').trim() : (prevMeta.model_usdz_url || ''),
+      angle_images: (body.angle_images && typeof body.angle_images === 'object' && !Array.isArray(body.angle_images)) ? body.angle_images : (prevMeta.angle_images || {}),
+      default_color: body.default_color !== undefined ? String(body.default_color || '').trim() : (prevMeta.default_color || ''),
+      default_color_hex: body.default_color_hex !== undefined ? String(body.default_color_hex || '').trim() : (prevMeta.default_color_hex || ''),
+      social_auto_publish: body.social_auto_publish !== undefined ? Boolean(body.social_auto_publish) : (prevMeta.social_auto_publish !== false),
       version: nextVersion,
       updated_at: now
     };
@@ -283,8 +322,11 @@ async function products(req, res) {
     // Eğer kaydedilen kayıt bir Koleksiyon ise ve beraberinde collection_pieces gönderildiyse:
     // Koleksiyon kaydını ve tüm parçalarını tek seferde atomik olarak senkronize et
     if (extMeta.product_type === 'collection') {
+      const existingColIdx = (extStore.collections || []).findIndex(c => c.slug === body.slug);
+      const prevCol = existingColIdx >= 0 ? extStore.collections[existingColIdx] : {};
       const colRecord = {
-        id: body.slug,
+        ...prevCol,
+        id: prevCol.id || body.slug,
         slug: body.slug,
         title: corePayload.title,
         code: body.sku || body.slug.toUpperCase(),
@@ -302,11 +344,15 @@ async function products(req, res) {
         technical_specs: extMeta.technical_specs || {},
         marketing_preferences: extMeta.marketing_preferences || {},
         photo_presentations: extMeta.photo_presentations || [],
-        is_visible: true,
+        target_site: extMeta.target_site || 'mobilya_web',
+        model_3d_url: extMeta.model_3d_url || prevCol.model_3d_url || '',
+        model_usdz_url: extMeta.model_usdz_url || prevCol.model_usdz_url || '',
+        angle_images: extMeta.angle_images || prevCol.angle_images || {},
+        social_auto_publish: extMeta.social_auto_publish !== false,
+        is_visible: prevCol.is_visible !== false,
         version: nextVersion,
         updated_at: now
       };
-      const existingColIdx = (extStore.collections || []).findIndex(c => c.slug === body.slug);
       if (existingColIdx >= 0) extStore.collections[existingColIdx] = colRecord;
       else extStore.collections.push(colRecord);
 
@@ -561,54 +607,308 @@ async function aiProfiles(req, res) {
   return res.status(200).json({ ok: true, profiles: clean, saved: true });
 }
 
-// ── 4. RESİM YÜKLEME ────────────────────────────────────────────────────────
+// ── 4. RESİM & 3D MODEL (.GLB / .GLTF / .USDZ) YÜKLEME ──────────────────────
+function sanitizeMediaFolder(rawFolder) {
+  const segs = String(rawFolder || 'products')
+    .toLowerCase()
+    .split('/')
+    .map(s => s.replace(/[^a-z0-9_-]/g, ''))
+    .filter(Boolean)
+    .slice(0, 4);
+  return segs.length ? segs.join('/') : 'products';
+}
+
+function detectMediaExtAndMime({ mimeType = '', fileName = '', fileExt = '' }) {
+  const rawName = String(fileName || '').toLowerCase().trim();
+  const rawExt = String(fileExt || (rawName.includes('.') ? rawName.split('.').pop() : '')).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const rawMime = String(mimeType || '').toLowerCase().trim();
+
+  if (rawExt === 'glb' || rawMime.includes('gltf-binary')) {
+    return { ext: 'glb', contentType: 'model/gltf-binary', is3d: true };
+  }
+  if (rawExt === 'gltf' || rawMime.includes('gltf+json')) {
+    return { ext: 'gltf', contentType: 'model/gltf+json', is3d: true };
+  }
+  if (rawExt === 'usdz' || rawMime.includes('usdz')) {
+    return { ext: 'usdz', contentType: 'model/vnd.usdz+zip', is3d: true };
+  }
+  if (rawExt === 'webp' || rawMime.includes('webp')) {
+    return { ext: 'webp', contentType: 'image/webp', is3d: false };
+  }
+  if (rawExt === 'png' || rawMime.includes('png')) {
+    return { ext: 'png', contentType: 'image/png', is3d: false };
+  }
+  if (rawExt === 'avif' || rawMime.includes('avif')) {
+    return { ext: 'avif', contentType: 'image/avif', is3d: false };
+  }
+  if (rawExt === 'svg' || rawMime.includes('svg')) {
+    return { ext: 'svg', contentType: 'image/svg+xml', is3d: false };
+  }
+  return { ext: 'jpg', contentType: 'image/jpeg', is3d: false };
+}
+
 async function media(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ ok: false, error: 'Method not allowed.' });
   }
   await authenticateRoles(req, ['admin', 'product_manager', 'content_manager', 'social_media']);
-  const { slug, data_url, mode, mime_type, file_size, folder } = req.body || {};
+  const { slug, data_url, mode, mime_type, file_size, folder, file_name, file_ext } = req.body || {};
   if (!validSlug(slug)) return res.status(400).json({ ok: false, error: 'Geçersiz ürün/medya kodu.' });
   if (!SUPABASE_URL || !SERVICE_KEY) throw error('Storage server configuration is incomplete.', 503);
 
-  const safeFolder = String(folder || 'products').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'products';
+  const safeFolder = sanitizeMediaFolder(folder);
+  const detected = detectMediaExtAndMime({ mimeType: mime_type, fileName: file_name, fileExt: file_ext });
 
-  // Yüksek boyutlu görseller (50 MB'a kadar) için doğrudan Cloudflare R2 imzalı yükleme URL'si üretimi (Vercel 4.5 MB limitini aşar)
+  // Yüksek boyutlu görseller (50 MB) ve 3D modeller (.glb/.gltf/.usdz, 100 MB) için doğrudan Cloudflare R2 imzalı yükleme URL'si üretimi
   if (mode === 'sign') {
-    const rawMime = String(mime_type || 'image/jpeg').toLowerCase().trim();
     const sizeNum = Number(file_size || 0);
-    if (sizeNum > MAX_IMAGE_BYTES) {
-      return res.status(413).json({ ok: false, error: 'Görsel en fazla 50 MB olabilir.' });
+    const maxAllowed = detected.is3d ? MAX_MODEL_3D_BYTES : MAX_IMAGE_BYTES;
+    if (sizeNum > maxAllowed) {
+      return res.status(413).json({
+        ok: false,
+        error: detected.is3d ? '3D model dosyası en fazla 100 MB olabilir.' : 'Görsel en fazla 50 MB olabilir.'
+      });
     }
-    const ext = rawMime.includes('webp') ? 'webp' : rawMime.includes('png') ? 'png' : rawMime.includes('avif') ? 'avif' : rawMime.includes('svg') ? 'svg' : 'jpg';
-    const path = `${safeFolder}/${slug}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+    const path = `${safeFolder}/${slug}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${detected.ext}`;
     const signedUploadUrl = createR2PresignedUrl(path, 'PUT', 3600);
     const publicUrl = getR2PublicUrl(path);
     return res.status(200).json({
       ok: true,
       storage_provider: 'cloudflare_r2',
       path,
+      content_type: detected.contentType,
+      is_3d: detected.is3d,
       signed_upload_url: signedUploadUrl,
       public_url: publicUrl
     });
   }
 
-  if (typeof data_url !== 'string') return res.status(400).json({ ok: false, error: 'Görsel verisi eksik.' });
-  const match = data_url.match(/^data:(image\/(?:png|jpeg|jpg|webp|avif));base64,([A-Za-z0-9+/=\s]+)$/);
-  if (!match) return res.status(400).json({ ok: false, error: 'Yalnızca PNG, JPEG, WebP veya AVIF görselleri kabul edilir.' });
-  const mime = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
-  const bytes = Buffer.from(match[2], 'base64');
-  if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return res.status(413).json({ ok: false, error: 'Görsel en fazla 50 MB olabilir.' });
-  const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : mime === 'image/avif' ? 'avif' : 'png';
-  const path = `${safeFolder}/${slug}-${Date.now()}.${ext}`;
-  const up = await uploadBufferToR2(path, bytes, mime);
-  return res.status(201).json({
-    ok: true,
-    storage_provider: 'cloudflare_r2',
-    path: up.key,
-    public_url: up.publicUrl
-  });
+  if (typeof data_url !== 'string') return res.status(400).json({ ok: false, error: 'Medya verisi eksik.' });
+
+  const imgMatch = data_url.match(/^data:(image\/(?:png|jpeg|jpg|webp|avif));base64,([A-Za-z0-9+/=\s]+)$/);
+  if (imgMatch) {
+    const mime = imgMatch[1] === 'image/jpg' ? 'image/jpeg' : imgMatch[1];
+    const bytes = Buffer.from(imgMatch[2], 'base64');
+    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return res.status(413).json({ ok: false, error: 'Görsel en fazla 50 MB olabilir.' });
+    const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : mime === 'image/avif' ? 'avif' : 'png';
+    const path = `${safeFolder}/${slug}-${Date.now()}.${ext}`;
+    const up = await uploadBufferToR2(path, bytes, mime);
+    return res.status(201).json({
+      ok: true,
+      storage_provider: 'cloudflare_r2',
+      path: up.key,
+      public_url: up.publicUrl
+    });
+  }
+
+  // Küçük 3D dosyaları (.glb/.gltf/.usdz <= 4 MB) için sunucu taraflı base64 fallback desteği
+  const modelMatch = data_url.match(/^data:(?:model\/gltf-binary|model\/gltf\+json|model\/vnd\.usdz\+zip|application\/octet-stream|);base64,([A-Za-z0-9+/=\s]+)$/);
+  if (modelMatch && detected.is3d) {
+    const bytes = Buffer.from(modelMatch[1], 'base64');
+    if (!bytes.length || bytes.length > MAX_MODEL_3D_BYTES) {
+      return res.status(413).json({ ok: false, error: '3D model dosyası geçersiz veya limit aşımı.' });
+    }
+    const path = `${safeFolder}/${slug}-${Date.now()}.${detected.ext}`;
+    const up = await uploadBufferToR2(path, bytes, detected.contentType);
+    return res.status(201).json({
+      ok: true,
+      storage_provider: 'cloudflare_r2',
+      is_3d: true,
+      path: up.key,
+      public_url: up.publicUrl
+    });
+  }
+
+  return res.status(400).json({ ok: false, error: 'Yalnızca PNG, JPEG, WebP, AVIF görselleri veya GLB, GLTF, USDZ 3D modelleri kabul edilir.' });
+}
+
+// ── 4B. MEMBRAN KAPAK MODELLERİ CRUD (2D / 3D + FSD HAZIRLIKLI) ──────────────
+function makeDoorSlug(rawCodeOrTitle) {
+  const trMap = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', Ç: 'c', Ğ: 'g', İ: 'i', Ö: 'o', Ş: 's', Ü: 'u' };
+  const clean = String(rawCodeOrTitle || '')
+    .replace(/[çğıöşüÇĞİÖŞÜ]/g, m => trMap[m] || m)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72);
+  return clean ? `kapak-${clean}` : `kapak-${Date.now()}`;
+}
+
+async function doors(req, res) {
+  if (req.method === 'GET') {
+    const extStore = await readExtendedCatalogStore();
+    const list = (extStore.door_models || [])
+      .map(d => ({
+        ...d,
+        image_2d_url: normalizePublicR2Url(d.image_2d_url || ''),
+        cad_section_url: d.cad_section_url ? normalizePublicR2Url(d.cad_section_url) : '',
+        model_3d_url: d.model_3d_url ? normalizePublicR2Url(d.model_3d_url) : '',
+        model_usdz_url: d.model_usdz_url ? normalizePublicR2Url(d.model_usdz_url) : ''
+      }))
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+    const foilsList = (extStore.foil_swatches || []).length ? extStore.foil_swatches : DEFAULT_FOIL_SWATCHES;
+    return res.status(200).json({ ok: true, doors: list, foils: foilsList });
+  }
+
+  if (!['POST', 'DELETE'].includes(req.method)) {
+    res.setHeader('Allow', 'GET, POST, DELETE');
+    return res.status(405).json({ ok: false, error: 'Method not allowed.' });
+  }
+
+  await authenticateRoles(req, ['admin', 'product_manager', 'content_manager']);
+  const body = req.body || {};
+
+  if (req.method === 'DELETE') {
+    const targetSlug = String(body.slug || '').trim();
+    const targetCode = String(body.code || '').trim().toUpperCase();
+    if (!targetSlug && !targetCode) {
+      return res.status(400).json({ ok: false, error: 'Silinecek kapak kodu veya slug gerekli.' });
+    }
+    const extStore = await readExtendedCatalogStore();
+    extStore.door_models = (extStore.door_models || []).filter(d => {
+      if (targetSlug && d.slug === targetSlug) return false;
+      if (targetCode && String(d.code || '').toUpperCase() === targetCode) return false;
+      return true;
+    });
+    await writeExtendedCatalogStore(extStore);
+    return res.status(200).json({ ok: true, deleted: true, slug: targetSlug || targetCode });
+  }
+
+  // 4 ZORUNLU ALAN DOĞRULAMASI: Katalog Kodu, Ana Görsel, Varsayılan Renk, 3D Model
+  const code = String(body.code || body.sku || '').trim().toUpperCase();
+  const image2d = String(body.image_2d_url || body.ana_resim || '').trim();
+  const defaultColor = String(body.default_color || '').trim();
+  const model3d = String(body.model_3d_url || '').trim();
+
+  if (!code || code.length > 80) {
+    return res.status(400).json({ ok: false, error: 'Kapak Katalog Kodu (SKU) zorunludur.' });
+  }
+  if (!image2d) {
+    return res.status(400).json({ ok: false, error: 'Kapak ana görseli (2D) zorunludur.' });
+  }
+  if (!defaultColor) {
+    return res.status(400).json({ ok: false, error: 'Varsayılan kapak rengi zorunludur.' });
+  }
+  if (!model3d) {
+    return res.status(400).json({ ok: false, error: '3D kapak modeli (.glb / .gltf) zorunludur.' });
+  }
+
+  const extStore = await readExtendedCatalogStore();
+  const existingIdx = (extStore.door_models || []).findIndex(d =>
+    (body.slug && d.slug === String(body.slug).trim()) ||
+    String(d.code || '').toUpperCase() === code
+  );
+  const prev = existingIdx >= 0 ? extStore.door_models[existingIdx] : {};
+  const slug = (body.slug && validSlug(String(body.slug).trim()))
+    ? String(body.slug).trim()
+    : (prev.slug || makeDoorSlug(code));
+
+  const seriesKey = Object.prototype.hasOwnProperty.call(DOOR_SERIES_LABELS, String(body.series || '').toLowerCase())
+    ? String(body.series).toLowerCase()
+    : (prev.series || 'modern');
+  const rawPrice = body.base_m2_price;
+  const parsedPrice = (rawPrice !== '' && rawPrice !== null && rawPrice !== undefined && Number.isFinite(Number(rawPrice)))
+    ? Number(rawPrice)
+    : null;
+  const now = new Date().toISOString();
+
+  const record = {
+    id: prev.id || slug,
+    slug,
+    entity_type: 'door_model',
+    code,
+    sku: code,
+    title: String(body.title || '').trim() || prev.title || code,
+    series: seriesKey,
+    series_label: String(body.series_label || '').trim() || DOOR_SERIES_LABELS[seriesKey] || 'Modern & Düz',
+    image_2d_url: image2d,
+    cad_section_url: body.cad_section_url !== undefined ? String(body.cad_section_url || '').trim() : (prev.cad_section_url || ''),
+    model_3d_url: model3d,
+    model_usdz_url: body.model_usdz_url !== undefined ? String(body.model_usdz_url || '').trim() : (prev.model_usdz_url || ''),
+    default_color: defaultColor,
+    default_color_code: body.default_color_code !== undefined ? String(body.default_color_code || '').trim() : (prev.default_color_code || ''),
+    default_color_hex: /^#[0-9a-f]{3,8}$/i.test(String(body.default_color_hex || '').trim())
+      ? String(body.default_color_hex).trim()
+      : (prev.default_color_hex || '#F4F1EA'),
+    supported_colors: Array.isArray(body.supported_colors)
+      ? body.supported_colors.map(x => String(x || '').trim()).filter(Boolean)
+      : (Array.isArray(prev.supported_colors) ? prev.supported_colors : []),
+    fsd_model_code: body.fsd_model_code !== undefined ? String(body.fsd_model_code || '').trim() : (prev.fsd_model_code || ''),
+    fsd_foil_code: body.fsd_foil_code !== undefined ? String(body.fsd_foil_code || '').trim() : (prev.fsd_foil_code || ''),
+    thickness_mm: body.thickness_mm !== undefined ? String(body.thickness_mm || '').trim() : (prev.thickness_mm || ''),
+    foil_spec: body.foil_spec !== undefined ? String(body.foil_spec || '').trim() : (prev.foil_spec || ''),
+    min_max_mm: body.min_max_mm !== undefined ? String(body.min_max_mm || '').trim() : (prev.min_max_mm || ''),
+    base_m2_price: parsedPrice,
+    description: body.description !== undefined ? String(body.description || '').trim() : (prev.description || ''),
+    promo_quote: body.promo_quote !== undefined ? String(body.promo_quote || '').trim() : (prev.promo_quote || ''),
+    features: Array.isArray(body.features)
+      ? body.features.map(x => String(x || '').trim()).filter(Boolean)
+      : (Array.isArray(prev.features) ? prev.features : []),
+    target_site: VALID_TARGET_SITES.has(body.target_site) ? body.target_site : (prev.target_site || 'kapak_web'),
+    is_visible: body.is_visible !== undefined ? Boolean(body.is_visible) : (prev.is_visible !== false),
+    sort_order: Number.isFinite(Number(body.sort_order)) ? Number(body.sort_order) : Number(prev.sort_order || 0),
+    marketing_preferences: (body.marketing_preferences && typeof body.marketing_preferences === 'object')
+      ? body.marketing_preferences
+      : (prev.marketing_preferences || { camera_style: 'macro_detail', music_style: 'Atmospheric 1', social_auto_publish: true }),
+    social_auto_publish: body.social_auto_publish !== undefined ? Boolean(body.social_auto_publish) : (prev.social_auto_publish !== false),
+    version: Number(prev.version || 0) + 1,
+    created_at: prev.created_at || now,
+    updated_at: now
+  };
+
+  if (existingIdx >= 0) extStore.door_models[existingIdx] = record;
+  else extStore.door_models.unshift(record);
+
+  await writeExtendedCatalogStore(extStore);
+  return res.status(200).json({ ok: true, door: record });
+}
+
+// ── 4C. FOLYO RENK KARTELASI CRUD ────────────────────────────────────────────
+async function foils(req, res) {
+  const extStore = await readExtendedCatalogStore();
+  if (req.method === 'GET') {
+    const list = (extStore.foil_swatches || []).length ? extStore.foil_swatches : DEFAULT_FOIL_SWATCHES;
+    return res.status(200).json({ ok: true, foils: list });
+  }
+  if (!['POST', 'DELETE'].includes(req.method)) {
+    res.setHeader('Allow', 'GET, POST, DELETE');
+    return res.status(405).json({ ok: false, error: 'Method not allowed.' });
+  }
+  await authenticateRoles(req, ['admin', 'product_manager', 'content_manager']);
+  const body = req.body || {};
+  const baseList = (extStore.foil_swatches || []).length ? [...extStore.foil_swatches] : [...DEFAULT_FOIL_SWATCHES];
+
+  if (req.method === 'DELETE') {
+    const code = String(body.code || '').trim().toUpperCase();
+    if (!code) return res.status(400).json({ ok: false, error: 'Folyo kodu gerekli.' });
+    extStore.foil_swatches = baseList.filter(f => String(f.code || '').toUpperCase() !== code);
+    await writeExtendedCatalogStore(extStore);
+    return res.status(200).json({ ok: true, deleted: true, code });
+  }
+
+  const code = String(body.code || '').trim().toUpperCase();
+  const name = String(body.name || '').trim();
+  if (!code || !name) return res.status(400).json({ ok: false, error: 'Folyo kodu ve renk adı zorunludur.' });
+
+  const swatch = {
+    code,
+    name,
+    series: String(body.series || 'Mat / Soft-Touch').trim(),
+    finish: String(body.finish || 'Mat PET').trim(),
+    hex_color: /^#[0-9a-f]{3,8}$/i.test(String(body.hex_color || '').trim()) ? String(body.hex_color).trim() : '#D3C9BD',
+    roughness: Number.isFinite(Number(body.roughness)) ? Math.max(0.05, Math.min(1, Number(body.roughness))) : 0.75,
+    texture_map_url: String(body.texture_map_url || '').trim(),
+    fsd_foil_code: String(body.fsd_foil_code || '').trim()
+  };
+
+  const idx = baseList.findIndex(f => String(f.code || '').toUpperCase() === code);
+  if (idx >= 0) baseList[idx] = { ...baseList[idx], ...swatch };
+  else baseList.push(swatch);
+
+  extStore.foil_swatches = baseList;
+  await writeExtendedCatalogStore(extStore);
+  return res.status(200).json({ ok: true, foil: swatch, foils: baseList });
 }
 
 // ── 5. KOLEKSİYONLAR CRUD (BÖLÜM 4.1 MERKEZİ KOLEKSİYON YÖNETİMİ) ───────────
@@ -1873,25 +2173,39 @@ async function handleB2CPublicCatalog(req, res) {
   const PIECE_SKU_RE = /-(?:P\d+|parca|piece)$/i;
   const prodBySlug = new Map(rawProducts.map(p => [p.slug, p]));
 
+  const siteFilter = String(req.query?.site || 'all').toLowerCase().trim();
+  const matchesSite = (itemTargetSite, defaultSite) => {
+    const t = VALID_TARGET_SITES.has(itemTargetSite) ? itemTargetSite : defaultSite;
+    if (siteFilter === 'mobilya' || siteFilter === 'mobilya_web') return t === 'mobilya_web' || t === 'both';
+    if (siteFilter === 'kapak' || siteFilter === 'kapak_web') return t === 'kapak_web' || t === 'both';
+    return true;
+  };
+
   // Koleksiyonları birleştir
   const colMap = new Map();
   for (const c of (extStore.collections || [])) {
     if (!c?.slug || c.is_visible === false) continue;
+    const meta = extStore.product_meta?.[c.slug] || {};
+    const targetSite = VALID_TARGET_SITES.has(c.target_site) ? c.target_site : (VALID_TARGET_SITES.has(meta.target_site) ? meta.target_site : 'mobilya_web');
+    if (!matchesSite(targetSite, 'mobilya_web')) continue;
+
     const baseProd = prodBySlug.get(c.slug) || {};
     const linkedPieces = (extStore.collection_products || [])
       .filter(cp => cp.collection_id === c.slug || cp.collection_id === c.id)
       .map(cp => {
         const pcProd = prodBySlug.get(cp.product_slug) || {};
+        const pcMeta = extStore.product_meta?.[cp.product_slug] || {};
         return {
           slug: cp.product_slug,
           name: pcProd.title || cp.title || cp.product_slug,
           dimensions: cp.dimensions || pcProd.body || 'Özel Mimari Ölçü',
           material: '1. Sınıf E1 Ahşap Gövde & Mimari İşçilik',
           image_url: normalizePublicR2Url(pcProd.ana_resim || cp.image_url || baseProd.ana_resim || ''),
-          model_3d_url: model3dBySlug.get(cp.product_slug) || null
+          model_3d_url: normalizePublicR2Url(pcMeta.model_3d_url || model3dBySlug.get(cp.product_slug) || '') || null
         };
       });
 
+    const resolvedCol3d = normalizePublicR2Url(c.model_3d_url || meta.model_3d_url || model3dBySlug.get(c.slug) || '') || null;
     colMap.set(c.slug, {
       id: c.slug,
       slug: c.slug,
@@ -1909,7 +2223,11 @@ async function handleB2CPublicCatalog(req, res) {
       ambient_image_url: c.ambient_image_url ? normalizePublicR2Url(c.ambient_image_url) : '',
       sort_order: typeof c.sort_order === 'number' ? c.sort_order : 0,
       hero_image_url: normalizePublicR2Url(c.hero_image || c.hero_image_url || baseProd.ana_resim || ''),
-      model_3d_url: model3dBySlug.get(c.slug) || null,
+      target_site: targetSite,
+      model_3d_url: resolvedCol3d,
+      model_usdz_url: normalizePublicR2Url(c.model_usdz_url || meta.model_usdz_url || '') || null,
+      angle_images: (c.angle_images && typeof c.angle_images === 'object') ? c.angle_images : (meta.angle_images || {}),
+      marketing_preferences: c.marketing_preferences || meta.marketing_preferences || {},
       pieces: linkedPieces
     });
   }
@@ -1920,33 +2238,65 @@ async function handleB2CPublicCatalog(req, res) {
       if (!p?.slug || p.web_gorunur === false) return false;
       if (colMap.has(p.slug)) return false;
       if (PIECE_SLUG_RE.test(p.slug) || (p.sku && PIECE_SKU_RE.test(p.sku))) return false;
-      return true;
+      const meta = extStore.product_meta?.[p.slug] || {};
+      if (meta.product_type === 'door_model') return false;
+      return matchesSite(meta.target_site, 'mobilya_web');
     })
-    .map(p => ({
-      ...p,
-      id: p.slug,
-      title: p.title || p.baslik || p.slug,
-      ana_resim: normalizePublicR2Url(p.ana_resim),
-      model_3d_url: model3dBySlug.get(p.slug) || null
-    }));
+    .map(p => {
+      const meta = extStore.product_meta?.[p.slug] || {};
+      return {
+        ...p,
+        id: p.slug,
+        title: p.title || p.baslik || p.slug,
+        ana_resim: normalizePublicR2Url(p.ana_resim),
+        target_site: VALID_TARGET_SITES.has(meta.target_site) ? meta.target_site : 'mobilya_web',
+        model_3d_url: normalizePublicR2Url(meta.model_3d_url || model3dBySlug.get(p.slug) || '') || null,
+        model_usdz_url: normalizePublicR2Url(meta.model_usdz_url || '') || null,
+        angle_images: (meta.angle_images && typeof meta.angle_images === 'object') ? meta.angle_images : {},
+        marketing_preferences: meta.marketing_preferences || {}
+      };
+    });
+
+  // Membran Kapak Modelleri (2D / 3D + FSD Hazırlıklı)
+  const publicDoors = (extStore.door_models || [])
+    .filter(d => d && d.is_visible !== false && matchesSite(d.target_site, 'kapak_web'))
+    .map(d => ({
+      ...d,
+      id: d.slug,
+      image_2d_url: normalizePublicR2Url(d.image_2d_url || ''),
+      cad_section_url: d.cad_section_url ? normalizePublicR2Url(d.cad_section_url) : '',
+      model_3d_url: d.model_3d_url ? normalizePublicR2Url(d.model_3d_url) : '',
+      model_usdz_url: d.model_usdz_url ? normalizePublicR2Url(d.model_usdz_url) : ''
+    }))
+    .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+
+  const publicFoils = (extStore.foil_swatches || []).length ? extStore.foil_swatches : DEFAULT_FOIL_SWATCHES;
 
   const sortedCollections = Array.from(colMap.values()).sort(
     (a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0)
   );
 
+  const total3dCount = model3dBySlug.size
+    + publicDoors.filter(d => d.model_3d_url).length
+    + sortedCollections.filter(c => c.model_3d_url && !model3dBySlug.has(c.slug)).length
+    + independentProducts.filter(p => p.model_3d_url && !model3dBySlug.has(p.slug)).length;
+
   return res.status(200).json({
     ok: true,
+    site: siteFilter,
     generated_at: new Date().toISOString(),
     storage_provider: 'cloudflare_r2',
     brand: {
       name: cmsMap.genel?.firma?.ad || 'Global Mobilya',
       whatsapp: cmsMap.genel?.iletisim?.whatsapp || '0505 015 1035',
-      website: 'beta.globalkapakmobilya.com'
+      website: siteFilter === 'kapak' ? 'kapak.globalkapakmobilya.com' : 'beta.globalkapakmobilya.com'
     },
     cms: cmsMap,
     collections: sortedCollections,
     products: independentProducts,
-    total_3d_models: model3dBySlug.size
+    doors: publicDoors,
+    foils: publicFoils,
+    total_3d_models: total3dCount
   });
 }
 
@@ -1968,6 +2318,8 @@ export default async function handler(req, res) {
     if (action === 'b2c-public') return await handleB2CPublicCatalog(req, res);
     if (action === 'work-orders') return await handleWorkOrders(req, res);
     if (action === 'products') return await products(req, res);
+    if (action === 'doors' || action === 'door-models') return await doors(req, res);
+    if (action === 'foils' || action === 'foil-swatches') return await foils(req, res);
     if (action === 'settings') return await settings(req, res);
     if (action === 'ai-profiles' || action === 'marketing-profiles') return await aiProfiles(req, res);
     if (action === 'media') return await media(req, res);

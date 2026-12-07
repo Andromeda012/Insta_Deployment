@@ -9,6 +9,7 @@
   <script src="/js/clerk-module-guard.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/site-modal-feedback.js"></script>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
   <style>
     :root {
       --bg: #0A0F1D;
@@ -90,21 +91,72 @@
       margin-bottom: 14px; padding-bottom: 11px; border-bottom: 1px solid var(--card-border);
     }
 
-    /* 2 BİRLEŞTİRİLMİŞ GİRİŞ MODU (KOLEKSİYON+PARÇALAR / BAĞIMSIZ ÜRÜN) */
+    /* 3 BİRLEŞTİRİLMİŞ GİRİŞ MODU (KOLEKSİYON / BAĞIMSIZ ÜRÜN / KAPAK MODELİ) */
     .entity-type-selector {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px;
     }
     .entity-type-btn {
       background: #090e1a; border: 1.5px solid var(--card-border); border-radius: 12px;
-      padding: 12px 10px; text-align: center; cursor: pointer; color: #cbd5e1; transition: all 0.2s;
+      padding: 10px 8px; text-align: center; cursor: pointer; color: #cbd5e1; transition: all 0.2s;
     }
-    .entity-type-btn strong { display: block; font-size: 13px; color: #fff; margin-top: 4px; }
-    .entity-type-btn small { display: block; font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
+    .entity-type-btn strong { display: block; font-size: 12px; color: #fff; margin-top: 4px; }
+    .entity-type-btn small { display: block; font-size: 10px; color: var(--text-muted); margin-top: 2px; line-height: 1.3; }
     .entity-type-btn.active {
       border-color: var(--accent-gold);
       background: linear-gradient(135deg, rgba(212, 175, 55, 0.2), rgba(15, 23, 42, 0.92));
       color: #fde68a;
       box-shadow: 0 4px 16px rgba(212, 175, 55, 0.15);
+    }
+    .entity-type-btn.active-door {
+      border-color: #38bdf8;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(15, 23, 42, 0.95));
+      color: #bae6fd;
+      box-shadow: 0 4px 16px rgba(56, 189, 248, 0.18);
+    }
+
+    .model-preview-box {
+      width: 100%; height: 220px; border-radius: 12px; overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #1e293b, #090e1a);
+      border: 1px solid rgba(56, 189, 248, 0.35); margin-top: 8px; display: none;
+    }
+    .model-preview-box model-viewer { width: 100%; height: 100%; display: block; }
+
+    .opt-accordion {
+      margin-top: 14px; border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px; background: rgba(9, 14, 26, 0.65); overflow: hidden;
+    }
+    .opt-accordion summary {
+      padding: 11px 14px; cursor: pointer; font-size: 12px; font-weight: 800;
+      color: #fde68a; list-style: none; display: flex; align-items: center; justify-content: space-between;
+      user-select: none;
+    }
+    .opt-accordion summary::-webkit-details-marker { display: none; }
+    .opt-accordion-body { padding: 12px 14px 14px; border-top: 1px solid rgba(148, 163, 184, 0.14); }
+
+    .type-door { background: rgba(56, 189, 248, 0.95); color: #090e1a; }
+    .badge-3d-chip {
+      position: absolute; bottom: 8px; left: 8px; background: rgba(14, 165, 233, 0.92);
+      color: #082f49; font-size: 10px; font-weight: 900; padding: 3px 8px; border-radius: 6px;
+      cursor: pointer; border: none;
+    }
+    .badge-site-chip {
+      position: absolute; bottom: 8px; right: 8px; background: rgba(15, 23, 42, 0.88);
+      color: #e2e8f0; font-size: 9.5px; font-weight: 700; padding: 3px 7px; border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+    }
+    .color-dot-inline {
+      width: 11px; height: 11px; border-radius: 50%; display: inline-block;
+      border: 1px solid rgba(255,255,255,0.4); vertical-align: middle; margin-right: 4px;
+    }
+    .m7-modal-backdrop {
+      position: fixed; inset: 0; z-index: 9999; background: rgba(2, 6, 23, 0.82);
+      backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .m7-modal-backdrop.open { display: flex; }
+    .m7-modal-card {
+      background: #111b2e; border: 1px solid rgba(212, 175, 55, 0.35); border-radius: 16px;
+      width: min(760px, 100%); max-height: 90vh; overflow-y: auto; padding: 20px; color: #f8fafc;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
     }
 
     .form-section-tag {
@@ -230,13 +282,14 @@
       <div class="header-icon">🛋️</div>
       <div class="header-title">
         <h1>
-          Modül 7 — Merkezi Koleksiyon & Ürün Yönetimi
-          <span class="header-badge">ÜRÜN KATALOĞU</span>
+          Modül 7 — Merkezi Koleksiyon, Ürün &amp; Kapak Yönetimi
+          <span class="header-badge">ÜRÜN &amp; KAPAK KATALOĞU</span>
         </h1>
-        <p>Koleksiyonları (tüm alt ürünleriyle birlikte) ve bağımsız ürünleri tek merkezden ekleyin, görüntüleyin ve yönetin.</p>
+        <p>Koleksiyonları, bağımsız mobilyaları ve 2D/3D membran kapak modellerini tek merkezden ekleyin ve iki web sitesine dağıtın.</p>
       </div>
     </div>
     <div style="display:flex; gap:10px; flex-wrap:wrap;">
+      <button class="btn btn-primary" onclick="openFoilModal()">🎨 Folyo Kartelası</button>
       <button class="btn btn-gold" onclick="resetFormForNew()">✨ Yeni Kayıt</button>
       <button class="btn btn-outline" onclick="loadCatalogFromSupabase()">🔄 Yenile</button>
     </div>
@@ -244,129 +297,414 @@
 
   <main class="main-grid">
 
-    <!-- SOL SÜTUN: BİRLEŞTİRİLMİŞ KOLEKSİYON (+ ALT ÜRÜNLERİ) & BAĞIMSIZ ÜRÜN FORMU -->
+    <!-- SOL SÜTUN: BİRLEŞTİRİLMİŞ KOLEKSİYON / BAĞIMSIZ ÜRÜN / KAPAK MODELİ FORMU -->
     <section class="panel-card">
       <div class="panel-title">
-        <span id="formModeTitle">➕ Yeni Koleksiyon veya Ürün Girişi</span>
+        <span id="formModeTitle">➕ Yeni Koleksiyon, Ürün veya Kapak Girişi</span>
         <span style="font-size:11px; color:var(--accent-gold); font-weight:800;">MERKEZİ KATALOG</span>
       </div>
 
       <input type="hidden" id="edit_slug" value="">
 
-      <!-- ADIM 1: YALNIZCA 2 GİRİŞ MODU (KOLEKSİYON + PARÇALARI BİRLİKTE / BAĞIMSIZ ÜRÜN) -->
+      <!-- ADIM 1: 3 GİRİŞ MODU (KOLEKSİYON / BAĞIMSIZ ÜRÜN / KAPAK MODELİ) -->
       <div class="entity-type-selector">
         <div class="entity-type-btn active" id="typeBtn_collection" onclick="setEntityCreationType('collection')">
           <div style="font-size:20px;">🏛️</div>
-          <strong>Yeni Koleksiyon (Alt Ürünleriyle)</strong>
-          <small>Koleksiyon ana görseli ve tüm alt ürünleri aynı anda girilir</small>
+          <strong>Koleksiyon</strong>
+          <small>Alt ürünleriyle mobilya serisi</small>
         </div>
         <div class="entity-type-btn" id="typeBtn_independent" onclick="setEntityCreationType('independent')">
           <div style="font-size:20px;">🪑</div>
           <strong>Bağımsız Ürün</strong>
-          <small>Tekil ürün fotoğrafı ve ürün detayları girilir</small>
+          <small>Tekil mobilya modülü</small>
+        </div>
+        <div class="entity-type-btn" id="typeBtn_door_model" onclick="setEntityCreationType('door_model')">
+          <div style="font-size:20px;">🚪</div>
+          <strong>Kapak Modeli</strong>
+          <small>2D/3D membran &amp; FSD</small>
         </div>
       </div>
 
-      <!-- BÖLÜM 1: TEMEL BİLGİLER VE ANA FOTOĞRAF -->
-      <div class="form-section-tag tag-required">
-        <span>1. Temel Bilgiler &amp; Ana Fotoğraf</span>
-        <span id="entityTypeLabelBadge">Koleksiyon + Parçaları</span>
-      </div>
-
-      <div style="display:grid; grid-template-columns: 2fr 1fr; gap:10px;">
-        <div class="form-group">
-          <label id="lblProdTitle">Koleksiyon Adı: <span style="color:#f87171;">*</span></label>
-          <input type="text" id="prod_title" class="form-control" required placeholder="Örn: Viyana Yatak Odası Koleksiyonu">
+      <!-- ══════════════════════════════════════════════════════════════════ -->
+      <!-- A) MOBİLYA FORMU (KOLEKSİYON + BAĞIMSIZ ÜRÜN)                      -->
+      <!-- ══════════════════════════════════════════════════════════════════ -->
+      <div id="furnitureFormSection">
+        <!-- BÖLÜM 1: TEMEL BİLGİLER VE ANA FOTOĞRAF -->
+        <div class="form-section-tag tag-required">
+          <span>1. Temel Bilgiler &amp; Ana Fotoğraf</span>
+          <span id="entityTypeLabelBadge">Koleksiyon + Parçaları</span>
         </div>
-        <div class="form-group">
-          <label>Katalog Kodu (SKU): <span style="color:#f87171;">*</span></label>
-          <input type="text" id="prod_sku" class="form-control" required placeholder="Örn: GM-VIYANA-01">
-        </div>
-      </div>
 
-      <div class="form-group">
-        <label id="lblMainCategory">Koleksiyon Ana Kategorisi: <span style="color:#f87171;">*</span></label>
-        <select id="prod_main_category" class="form-control" required>
-          <option value="Yatak Odası">Yatak Odası</option>
-          <option value="Genç Odası">Genç Odası</option>
-          <option value="Dolap Koleksiyonları">Dolap Koleksiyonları</option>
-          <option value="Kahve Köşesi Koleksiyonları">Kahve Köşesi Koleksiyonları</option>
-        </select>
-      </div>
-
-      <!-- ANA GÖRSEL -->
-      <div style="background:rgba(56,189,248,0.06); border:1px solid rgba(56,189,248,0.25); border-radius:12px; padding:12px; margin-bottom:12px;">
-        <div class="form-group" style="margin-bottom:0;">
-          <label id="lblMainPhoto">Koleksiyon Ana Tanıtım Fotoğrafı (Zorunlu): <span style="color:#f87171;">*</span></label>
-          <div class="dropzone-box" id="mainPhotoDropzone" onclick="document.getElementById('fileInput').click()">
-            <div id="dropzoneText">
-              <div style="font-size:22px; margin-bottom:2px;">📸</div>
-              <strong style="font-size:12px; color:#fde68a;">Ana Fotoğrafı Seçin veya Sürükleyin (Zorunlu)</strong>
-              <p style="font-size:10.5px; color:var(--text-muted);">3'lü Grid Kapak (Vİ-YA-NA) ve ana tanıtım gönderileri için zorunludur</p>
-            </div>
-            <input type="file" id="fileInput" accept="image/*" style="display:none;" onchange="handleFileSelect(event)">
-            <img id="imagePreview" class="dropzone-preview" alt="Önizleme">
+        <div style="display:grid; grid-template-columns: 2fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label id="lblProdTitle">Koleksiyon Adı: <span style="color:#f87171;">*</span></label>
+            <input type="text" id="prod_title" class="form-control" required placeholder="Örn: Bergamo Kahve Köşesi Koleksiyonu">
+          </div>
+          <div class="form-group">
+            <label>Katalog Kodu (SKU): <span style="color:#f87171;">*</span></label>
+            <input type="text" id="prod_sku" class="form-control" required placeholder="Örn: GM-BERGAMO-01">
           </div>
         </div>
-      </div>
 
-      <!-- BÖLÜM 2: ALT ÜRÜNLER / KOLEKSİYON PARÇALARI (KOLEKSİYON SEÇİLİYKEN AÇIK, BAĞIMSIZ ÜRÜNDE GİZLİ) -->
-      <div id="collectionPiecesSection">
-        <div class="form-section-tag tag-pieces">
-          <span>2. Alt Ürünler — Her Alt Ürünün Adı, Ölçüsü ve Görseli Zorunludur <span style="color:#f87171;">*</span></span>
-          <button type="button" class="btn btn-emerald" style="padding:4px 10px; font-size:11px;" onclick="addCollectionPieceRow()">
-            + Alt Ürün Ekle
+        <div class="form-group">
+          <label id="lblMainCategory">Koleksiyon Ana Kategorisi: <span style="color:#f87171;">*</span></label>
+          <select id="prod_main_category" class="form-control" required>
+            <option value="Yatak Odası">Yatak Odası</option>
+            <option value="Genç Odası">Genç Odası</option>
+            <option value="Dolap Koleksiyonları">Dolap Koleksiyonları</option>
+            <option value="Kahve Köşesi Koleksiyonları">Kahve Köşesi Koleksiyonları</option>
+          </select>
+        </div>
+
+        <!-- ANA GÖRSEL -->
+        <div style="background:rgba(56,189,248,0.06); border:1px solid rgba(56,189,248,0.25); border-radius:12px; padding:12px; margin-bottom:12px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label id="lblMainPhoto">Koleksiyon Ana Tanıtım Fotoğrafı (Zorunlu): <span style="color:#f87171;">*</span></label>
+            <div class="dropzone-box" id="mainPhotoDropzone" onclick="document.getElementById('fileInput').click()">
+              <div id="dropzoneText">
+                <div style="font-size:22px; margin-bottom:2px;">📸</div>
+                <strong style="font-size:12px; color:#fde68a;">Ana Fotoğrafı Seçin veya Sürükleyin (Zorunlu)</strong>
+                <p style="font-size:10.5px; color:var(--text-muted);">3'lü Grid Kapak ve ana tanıtım gönderileri için zorunludur</p>
+              </div>
+              <input type="file" id="fileInput" accept="image/*" style="display:none;" onchange="handleFileSelect(event)">
+              <img id="imagePreview" class="dropzone-preview" alt="Önizleme">
+            </div>
+          </div>
+        </div>
+
+        <!-- BÖLÜM 2: ALT ÜRÜNLER / KOLEKSİYON PARÇALARI -->
+        <div id="collectionPiecesSection">
+          <div class="form-section-tag tag-pieces">
+            <span>2. Alt Ürünler — Her Alt Ürünün Adı, Ölçüsü ve Görseli Zorunludur <span style="color:#f87171;">*</span></span>
+            <button type="button" class="btn btn-emerald" style="padding:4px 10px; font-size:11px;" onclick="addCollectionPieceRow()">
+              + Alt Ürün Ekle
+            </button>
+          </div>
+          <p style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">
+            POST 02 (Dijital Ürün Kataloğu) ve POST 01/03 yakın plan geçişleri için her alt ürünün <strong>türü, adı, doğrulanmış ölçüsü ve kendi fotoğrafı</strong> eksiksiz girilmelidir:
+          </p>
+          <div id="collectionPiecesContainer" class="pieces-list"></div>
+        </div>
+
+        <!-- KOLEKSİYONA ÖZEL TANITIM CÜMLESİ / HİKAYESİ -->
+        <div class="form-group" style="background:rgba(212,175,55,0.06); border:1px solid rgba(212,175,55,0.3); border-radius:10px; padding:10px 12px;">
+          <label style="color:#fde68a;">📜 Özel Tanıtım Cümlesi &amp; Tasarım Hikayesi (Zorunlu): <span style="color:#f87171;">*</span></label>
+          <textarea id="prod_promo_quote" class="form-control" required style="min-height:75px; resize:vertical;" placeholder="Koleksiyonunuzu veya ürününüzü anlatan tasarım hikayesini yazın..."></textarea>
+          <small style="color:var(--text-muted); font-size:10.5px; display:block; margin-top:4px;">
+            📌 <strong>POST 03 (Design Story)</strong> ve <strong>POST 01 (Collection Reveal)</strong> kurgularında doğrudan kullanılır. Boş bırakılamaz.
+          </small>
+        </div>
+
+        <div class="form-group" style="background:rgba(56,189,248,0.05); border:1px solid rgba(56,189,248,0.25); border-radius:10px; padding:10px 12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <label style="margin-bottom:0; color:#38bdf8;">🤖 Genel Özellikler (Yapay Zeka Ana Görselden Otomatik Üretir)</label>
+            <span id="aiFeaturesStatusBadge" style="font-size:10.5px; color:#34d399; font-weight:700;">✨ Otomatik Aktif</span>
+          </div>
+          <div id="aiFeaturesPreviewBox" style="font-size:11.5px; color:var(--text-muted); line-height:1.5; background:rgba(15,23,42,0.55); border:1px dashed rgba(148,163,184,0.25); border-radius:8px; padding:8px 10px;">
+            Ana tanıtım fotoğrafı seçildiğinde ve kayıt sırasında yapay zeka görseli inceleyerek ürünün genel özelliklerini otomatik oluşturur.
+          </div>
+          <input type="hidden" id="prod_features" value="">
+        </div>
+
+        <!-- OPSİYONEL: WEB DAĞITIMI, 3D MODEL & SOSYAL MEDYA TERCİHLERİ -->
+        <details class="opt-accordion">
+          <summary>
+            <span>🌐 Web Dağıtımı, 3D Model (.glb) &amp; Sosyal Medya Kamera/Müzik (Opsiyonel)</span>
+            <span style="font-size:10px;color:#94a3b8;">Aç / Kapat ▾</span>
+          </summary>
+          <div class="opt-accordion-body">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div class="form-group">
+                <label>Hedef Web Sitesi</label>
+                <select id="prod_target_site" class="form-control">
+                  <option value="mobilya_web">🛋️ Mobilya Sitesi (beta.globalkapakmobilya.com)</option>
+                  <option value="both">🌐 Her İki Web Sitesi</option>
+                  <option value="kapak_web">🚪 Kapak Sitesi (kapak.globalkapakmobilya.com)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Renk Seçenekleri (Virgülle)</label>
+                <input type="text" id="prod_colors" class="form-control" placeholder="Örn: Doğal Meşe, Sıcak Kaşmir, Antrasit">
+              </div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div class="form-group">
+                <label>Sosyal Medya Kamera Hareketi</label>
+                <select id="prod_camera_style" class="form-control">
+                  <option value="slow_push_in">Yavaş Yaklaşma (Slow Push-In)</option>
+                  <option value="lateral_tracking">Yatay Kaydırma (Lateral Pan)</option>
+                  <option value="macro_detail">Yakın Plan Doku (Macro Detail)</option>
+                  <option value="subtle_orbit">Yörünge Dönüşü (Subtle Orbit)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Fon Müziği Tercihi</label>
+                <select id="prod_music_style" class="form-control">
+                  <option value="Atmospheric 1">Atmospheric 1 (Varsayılan)</option>
+                  <option value="luxury_piano">Luxury Piano</option>
+                  <option value="cinematic_strings">Cinematic Strings</option>
+                  <option value="warm_acoustic">Warm Acoustic</option>
+                  <option value="modern_lofi">Modern Lo-Fi</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>3D Mobilya Modeli (.glb / .gltf — Opsiyonel)</label>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <input type="text" id="prod_3d_url" class="form-control" placeholder="https://cdn.globalkapakmobilya.com/models-3d/..." oninput="previewFurniture3dUrl(this.value)">
+                <button type="button" class="btn btn-outline" style="white-space:nowrap;" onclick="document.getElementById('prod3dFileInput').click()">🧊 .GLB Seç</button>
+                <input type="file" id="prod3dFileInput" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" style="display:none;" onchange="handleFurniture3dFileSelect(event)">
+              </div>
+              <div id="prod3dFileInfo" style="font-size:11px; color:#38bdf8; margin-top:4px;"></div>
+              <div class="model-preview-box" id="prod3dPreviewBox">
+                <model-viewer id="prod3dViewer" camera-controls auto-rotate shadow-intensity="1" exposure="1.05" alt="3D Mobilya Önizleme"></model-viewer>
+              </div>
+            </div>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:#cbd5e1; cursor:pointer;">
+              <input type="checkbox" id="prod_social_auto" checked style="accent-color:#d4af37; width:15px; height:15px;">
+              🤖 Sosyal Medya 3'lü Otomasyon Kuyruğuna Otomatik Dahil Et
+            </label>
+          </div>
+        </details>
+
+        <div style="display:flex; gap:10px; margin-top:16px;">
+          <button class="btn btn-gold" id="btnSaveProduct" style="flex:1; padding:12px;" onclick="saveProductToSupabase()">
+            💾 Koleksiyonu ve Alt Ürünlerini Kaydet
+          </button>
+          <button class="btn btn-outline" id="btnCancelEdit" style="display:none;" onclick="resetFormForNew()">
+            İptal
           </button>
         </div>
-        <p style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">
-          POST 02 (Dijital Ürün Kataloğu) ve POST 01/03 yakın plan geçişleri için her alt ürünün <strong>türü, adı, doğrulanmış ölçüsü ve kendi fotoğrafı</strong> eksiksiz girilmelidir:
-        </p>
-        <div id="collectionPiecesContainer" class="pieces-list"></div>
       </div>
 
-      <!-- KOLEKSİYONA ÖZEL TANITIM CÜMLESİ / HİKAYESİ (POST 03 DESIGN STORY & POST 01 REVEAL İÇİN ZORUNLU) -->
-      <div class="form-group" style="background:rgba(212,175,55,0.06); border:1px solid rgba(212,175,55,0.3); border-radius:10px; padding:10px 12px;">
-        <label style="color:#fde68a;">📜 Özel Tanıtım Cümlesi &amp; Tasarım Hikayesi (Zorunlu): <span style="color:#f87171;">*</span></label>
-        <textarea id="prod_promo_quote" class="form-control" required style="min-height:75px; resize:vertical;" placeholder="Koleksiyonunuzu veya ürününüzü anlatan tasarım hikayesini yazın (Örn: Zarafet, sadece bir stil değil; bir duruştur)..."></textarea>
-        <small style="color:var(--text-muted); font-size:10.5px; display:block; margin-top:4px;">
-          📌 <strong>POST 03 (Design Story)</strong> ve <strong>POST 01 (Collection Reveal)</strong> kurgularında doğrudan kullanılır. Boş bırakılamaz.
-        </small>
-      </div>
-
-      <div class="form-group" style="background:rgba(56,189,248,0.05); border:1px solid rgba(56,189,248,0.25); border-radius:10px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <label style="margin-bottom:0; color:#38bdf8;">🤖 Genel Özellikler (Yapay Zeka Ana Görselden Otomatik Üretir)</label>
-          <span id="aiFeaturesStatusBadge" style="font-size:10.5px; color:#34d399; font-weight:700;">✨ Otomatik Aktif</span>
+      <!-- ══════════════════════════════════════════════════════════════════ -->
+      <!-- B) MEMBRAN KAPAK MODELİ FORMU (4 ZORUNLU ALAN + OPSİYONEL DETAY)   -->
+      <!-- ══════════════════════════════════════════════════════════════════ -->
+      <div id="doorModelFormSection" style="display:none;">
+        <div class="form-section-tag tag-required">
+          <span>1. Zorunlu Kapak Bilgileri (Hızlı Kayıt — Yalnızca 4 Alan Zorunlu)</span>
+          <span>🚪 Kapak + 3D</span>
         </div>
-        <div id="aiFeaturesPreviewBox" style="font-size:11.5px; color:var(--text-muted); line-height:1.5; background:rgba(15,23,42,0.55); border:1px dashed rgba(148,163,184,0.25); border-radius:8px; padding:8px 10px;">
-          Ana tanıtım fotoğrafı seçildiğinde ve kayıt sırasında yapay zeka görseli inceleyerek ürünün genel özelliklerini otomatik oluşturur.
-        </div>
-        <input type="hidden" id="prod_features" value="">
-      </div>
 
-      <div style="display:flex; gap:10px; margin-top:16px;">
-        <button class="btn btn-gold" id="btnSaveProduct" style="flex:1; padding:12px;" onclick="saveProductToSupabase()">
-          💾 Koleksiyonu ve Alt Ürünlerini Kaydet
-        </button>
-        <button class="btn btn-outline" id="btnCancelEdit" style="display:none;" onclick="resetFormForNew()">
-          İptal
-        </button>
+        <div style="display:grid; grid-template-columns: 1fr 1.4fr; gap:10px;">
+          <div class="form-group">
+            <label>Katalog Kodu (SKU) <span style="color:#f87171;">*</span></label>
+            <input type="text" id="door_code" class="form-control" placeholder="Örn: GK-101">
+          </div>
+          <div class="form-group">
+            <label>Varsayılan Renk / Folyo <span style="color:#f87171;">*</span></label>
+            <select id="door_foil_preset" class="form-control" onchange="applyDoorFoilPreset(this.value)" style="margin-bottom:6px;">
+              <option value="">— Folyo Kartelasından Hızlı Seç veya Aşağıya Yaz —</option>
+            </select>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input type="color" id="door_default_color_hex" value="#F4F1EA" title="Varsayılan Renk Önizleme Tonu" style="width:38px; height:36px; border:1px solid var(--card-border); border-radius:8px; background:#090e1a; cursor:pointer; padding:2px;">
+              <input type="text" id="door_default_color" class="form-control" placeholder="Örn: Saf İpek Beyaz (GK-M01)">
+            </div>
+            <input type="hidden" id="door_default_color_code" value="">
+          </div>
+        </div>
+
+        <!-- ZORUNLU 2D KAPAK GÖRSELİ -->
+        <div style="background:rgba(56,189,248,0.06); border:1px solid rgba(56,189,248,0.28); border-radius:12px; padding:12px; margin-bottom:12px;">
+          <label style="display:block; font-size:11px; font-weight:700; color:#bae6fd; margin-bottom:6px; text-transform:uppercase;">
+            📸 Ana Kapak Görseli (2D Fotoğraf) <span style="color:#f87171;">*</span>
+          </label>
+          <div class="dropzone-box" id="doorImgDropzone" onclick="document.getElementById('doorImgFileInput').click()">
+            <div id="doorImgDropText">
+              <div style="font-size:22px; margin-bottom:2px;">🚪</div>
+              <strong style="font-size:12px; color:#fde68a;">Kapak 2D Görselini Seçin (Zorunlu)</strong>
+              <p style="font-size:10.5px; color:var(--text-muted);">PNG, JPG veya WebP • Cloudflare R2 CDN'e otomatik yüklenir</p>
+            </div>
+            <input type="file" id="doorImgFileInput" accept="image/*" style="display:none;" onchange="handleDoorImgFileSelect(event)">
+            <img id="doorImgPreview" class="dropzone-preview" alt="Kapak 2D Önizleme">
+          </div>
+          <input type="text" id="door_img_url" class="form-control" style="margin-top:8px; font-size:11.5px;" placeholder="veya doğrudan görsel URL yapıştırın (https://cdn.globalkapakmobilya.com/...)" oninput="handleDoorImgUrlInput(this.value)">
+        </div>
+
+        <!-- ZORUNLU 3D MODEL (.GLB / .GLTF) + CANLI 360° ÖNİZLEME -->
+        <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.3); border-radius:12px; padding:12px; margin-bottom:12px;">
+          <label style="display:block; font-size:11px; font-weight:700; color:#6ee7b7; margin-bottom:6px; text-transform:uppercase;">
+            🧊 3D Kapak Modeli (.GLB / .GLTF) <span style="color:#f87171;">*</span>
+          </label>
+          <div class="dropzone-box" style="border-color:rgba(16,185,129,0.45);" onclick="document.getElementById('door3dFileInput').click()">
+            <div id="door3dDropText">
+              <div style="font-size:22px; margin-bottom:2px;">🧊</div>
+              <strong style="font-size:12px; color:#6ee7b7;">3D Kapak Dosyasını (.glb / .gltf) Seçin (Zorunlu)</strong>
+              <p style="font-size:10.5px; color:var(--text-muted);">100 MB'a kadar doğrudan R2 imzalı yükleme + anında 360° canlı önizleme</p>
+            </div>
+            <input type="file" id="door3dFileInput" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" style="display:none;" onchange="handleDoor3dFileSelect(event)">
+          </div>
+          <div id="door3dFileInfo" style="font-size:11.5px; color:#6ee7b7; font-weight:700; margin-top:6px;"></div>
+          <input type="text" id="door_3d_url" class="form-control" style="margin-top:6px; font-size:11.5px;" placeholder="veya hazır 3D .glb URL yapıştırın (https://cdn.globalkapakmobilya.com/models-3d/...)" oninput="handleDoor3dUrlInput(this.value)">
+          <div class="model-preview-box" id="door3dPreviewBox">
+            <model-viewer id="door3dViewer" camera-controls auto-rotate shadow-intensity="1" exposure="1.08" alt="3D Kapak Canlı Önizleme"></model-viewer>
+          </div>
+        </div>
+
+        <!-- OPSİYONEL KAPAK, FSD, CAD, WEB DAĞITIM & SOSYAL MEDYA DETAYLARI -->
+        <details class="opt-accordion">
+          <summary>
+            <span>⚙️ Diğer Kapak Detayları, FSD Kodları, CAD Kesit &amp; Dağıtım (Opsiyonel — Zorunlu Değil)</span>
+            <span style="font-size:10px;color:#94a3b8;">Aç / Kapat ▾</span>
+          </summary>
+          <div class="opt-accordion-body">
+            <div style="display:grid; grid-template-columns:1.3fr 1fr; gap:10px;">
+              <div class="form-group">
+                <label>Kapak Model Adı (Opsiyonel)</label>
+                <input type="text" id="door_title" class="form-control" placeholder="Boş bırakırsanız Katalog Kodu kullanılır">
+              </div>
+              <div class="form-group">
+                <label>Kapak Serisi</label>
+                <select id="door_series" class="form-control">
+                  <option value="modern">Modern &amp; Düz</option>
+                  <option value="klasik">Klasik &amp; Çerçeveli</option>
+                  <option value="country">Country &amp; Camlı</option>
+                  <option value="derzli">Derzli &amp; Panel</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div class="form-group">
+                <label>FSD Yazılım Model Kodu</label>
+                <input type="text" id="door_fsd_code" class="form-control" placeholder="Örn: FSD-MDL-101">
+              </div>
+              <div class="form-group">
+                <label>FSD Folyo Kodu</label>
+                <input type="text" id="door_fsd_foil_code" class="form-control" placeholder="Örn: FSD-FLY-M01">
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div class="form-group">
+                <label>Gövde Kalınlığı</label>
+                <input type="text" id="door_thickness" class="form-control" placeholder="Örn: 18 mm E1 MDF / 22 mm MDF">
+              </div>
+              <div class="form-group">
+                <label>Folyo / Yüzey Standardı</label>
+                <input type="text" id="door_foil_spec" class="form-control" placeholder="Örn: 0.35 mm Soft-Touch PVC / PET">
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1.4fr 0.8fr; gap:10px;">
+              <div class="form-group">
+                <label>Min / Max Üretim Ölçüsü (mm)</label>
+                <input type="text" id="door_min_max" class="form-control" placeholder="Örn: 140×140 mm — 2400×1100 mm">
+              </div>
+              <div class="form-group">
+                <label>Baz m² Fiyatı (₺)</label>
+                <input type="number" step="0.01" id="door_m2_price" class="form-control" placeholder="Opsiyonel">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>Desteklenen Diğer Folyo Renkleri (Virgülle)</label>
+              <input type="text" id="door_supported_colors" class="form-control" placeholder="Örn: Sıcak Kaşmir, Adaçayı Yeşili, Antrasit Füme, Doğal İtalyan Meşe">
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div class="form-group">
+                <label>CNC Profil Kesit / CAD Görseli</label>
+                <div style="display:flex; gap:6px;">
+                  <input type="text" id="door_cad_url" class="form-control" placeholder="Opsiyonel URL veya yükle">
+                  <button type="button" class="btn btn-outline" style="padding:6px 10px;" onclick="document.getElementById('doorCadFileInput').click()">📐</button>
+                  <input type="file" id="doorCadFileInput" accept="image/*" style="display:none;" onchange="handleDoorCadFileSelect(event)">
+                </div>
+              </div>
+              <div class="form-group">
+                <label>iOS AR Dosyası (.usdz)</label>
+                <div style="display:flex; gap:6px;">
+                  <input type="text" id="door_usdz_url" class="form-control" placeholder="Opsiyonel .usdz URL">
+                  <button type="button" class="btn btn-outline" style="padding:6px 10px;" onclick="document.getElementById('doorUsdzFileInput').click()">📱</button>
+                  <input type="file" id="doorUsdzFileInput" accept=".usdz,model/vnd.usdz+zip" style="display:none;" onchange="handleDoorUsdzFileSelect(event)">
+                </div>
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1.4fr 0.6fr; gap:10px;">
+              <div class="form-group">
+                <label>Hedef Web Sitesi</label>
+                <select id="door_target_site" class="form-control">
+                  <option value="kapak_web">🚪 Kapak Sitesi (kapak.globalkapakmobilya.com)</option>
+                  <option value="both">🌐 Her İki Web Sitesi</option>
+                  <option value="mobilya_web">🛋️ Mobilya Sitesi (beta.globalkapakmobilya.com)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Sıralama</label>
+                <input type="number" id="door_sort_order" class="form-control" value="0">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>Kısa Teknik Açıklama</label>
+              <textarea id="door_desc" class="form-control" placeholder="Örn: Sıfır radyüs modern köşe dönüşü ve pürüzsüz mat yüzeyiyle..."></textarea>
+            </div>
+            <div class="form-group">
+              <label>Sosyal Medya Tasarım Hikayesi / Tanıtım Cümlesi</label>
+              <textarea id="door_promo_quote" class="form-control" placeholder="Reels / Carousel için tasarım hikayesi (opsiyonel)"></textarea>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div class="form-group">
+                <label>Sosyal Medya Kamera Hareketi</label>
+                <select id="door_camera_style" class="form-control">
+                  <option value="macro_detail">Yakın Plan Profil &amp; Derz (Macro Detail)</option>
+                  <option value="subtle_orbit">3D Yörünge Dönüşü (Subtle Orbit)</option>
+                  <option value="slow_push_in">Yavaş Yaklaşma (Slow Push-In)</option>
+                  <option value="lateral_tracking">Yatay Kaydırma (Lateral Pan)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Fon Müziği Tercihi</label>
+                <select id="door_music_style" class="form-control">
+                  <option value="Atmospheric 1">Atmospheric 1 (Varsayılan)</option>
+                  <option value="luxury_piano">Luxury Piano</option>
+                  <option value="cinematic_strings">Cinematic Strings</option>
+                  <option value="warm_acoustic">Warm Acoustic</option>
+                  <option value="modern_lofi">Modern Lo-Fi</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="display:flex; gap:16px; flex-wrap:wrap; margin-top:4px;">
+              <label style="display:flex; align-items:center; gap:7px; font-size:12px; color:#cbd5e1; cursor:pointer;">
+                <input type="checkbox" id="door_visible" checked style="accent-color:#38bdf8; width:15px; height:15px;">
+                🌐 Canlı Sitede Göster
+              </label>
+              <label style="display:flex; align-items:center; gap:7px; font-size:12px; color:#cbd5e1; cursor:pointer;">
+                <input type="checkbox" id="door_social_auto" checked style="accent-color:#d4af37; width:15px; height:15px;">
+                🤖 Sosyal Medya Otomasyonuna Dahil Et
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <div style="display:flex; gap:10px; margin-top:16px;">
+          <button class="btn btn-primary" id="btnSaveDoor" style="flex:1; padding:12px; font-size:13px;" onclick="saveDoorToSupabase()">
+            💾 Kapak Modelini Kaydet (2D + 3D)
+          </button>
+          <button class="btn btn-outline" id="btnCancelDoorEdit" style="display:none;" onclick="resetFormForNew()">
+            İptal
+          </button>
+        </div>
       </div>
     </section>
 
-    <!-- SAĞ SÜTUN: MERKEZİ KOLEKSİYONLAR (PARÇALARIYLA) VE BAĞIMSIZ ÜRÜNLER LİSTESİ -->
+    <!-- SAĞ SÜTUN: MERKEZİ KOLEKSİYONLAR, BAĞIMSIZ ÜRÜNLER VE KAPAK MODELLERİ LİSTESİ -->
     <section class="panel-card">
       <div class="panel-title">
-        <span>🗂️ Kayıtlı Koleksiyonlar & Bağımsız Ürünler (<span id="catalogCountBadge">0</span>)</span>
-        <span style="font-size:11px; color:var(--text-muted);" id="kpiSummaryText">0 Koleksiyon • 0 Ürün</span>
+        <span>🗂️ Kayıtlı Koleksiyonlar, Ürünler &amp; Kapak Modelleri (<span id="catalogCountBadge">0</span>)</span>
+        <span style="font-size:11px; color:var(--text-muted);" id="kpiSummaryText">0 Koleksiyon • 0 Bağımsız • 0 Kapak</span>
       </div>
 
       <div class="filter-bar">
-        <input type="text" id="searchInput" class="form-control" style="flex:1; min-width:180px;" placeholder="Koleksiyon, parça veya SKU ara..." oninput="filterCatalog()">
-        <select id="filterType" class="form-control" style="width:200px;" onchange="filterCatalog()">
-          <option value="ALL">Tüm Kayıtlar (Koleksiyon + Bağımsız)</option>
+        <input type="text" id="searchInput" class="form-control" style="flex:1; min-width:170px;" placeholder="Koleksiyon, ürün, kapak kodu veya FSD ara..." oninput="filterCatalog()">
+        <select id="filterType" class="form-control" style="width:210px;" onchange="filterCatalog()">
+          <option value="ALL">Tüm Kayıtlar (Mobilya + Kapak)</option>
           <option value="collection">🏛️ Yalnızca Koleksiyonlar</option>
           <option value="independent">🪑 Yalnızca Bağımsız Ürünler</option>
+          <option value="door_model">🚪 Yalnızca Kapak Modelleri</option>
         </select>
         <select id="filterCategory" class="form-control" style="width:170px;" onchange="filterCatalog()">
           <option value="ALL">Tüm Kategoriler</option>
@@ -377,12 +715,56 @@
         <div class="empty-state-box">
           <div style="font-size:32px;">🛋️</div>
           <h3>Katalog Yükleniyor...</h3>
-          <p>Koleksiyonlar ve ürünler getiriliyor.</p>
+          <p>Koleksiyonlar, bağımsız ürünler ve kapak modelleri getiriliyor.</p>
         </div>
       </div>
     </section>
 
   </main>
+
+  <!-- 3D MODEL CANLI İNCELEME MODALI -->
+  <div class="m7-modal-backdrop" id="preview3dModal" onclick="if(event.target===this) close3dModal()">
+    <div class="m7-modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <div>
+          <strong id="preview3dModalTitle" style="font-size:16px; color:#fff;">3D Model Önizleme</strong>
+          <div id="preview3dModalSub" style="font-size:11.5px; color:#94a3b8;">Fare ile sürükleyip 360° döndürebilir, tekerlekle yakınlaşabilirsiniz.</div>
+        </div>
+        <button class="btn btn-outline" onclick="close3dModal()">✕ Kapat</button>
+      </div>
+      <div style="width:100%; height:440px; border-radius:12px; overflow:hidden; background:radial-gradient(circle at 50% 35%, #1e293b, #090e1a); border:1px solid rgba(56,189,248,0.35);">
+        <model-viewer id="modal3dViewer" camera-controls auto-rotate ar shadow-intensity="1" exposure="1.08" style="width:100%;height:100%;display:block;"></model-viewer>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOLYO RENK KARTELASI YÖNETİM MODALI -->
+  <div class="m7-modal-backdrop" id="foilCatalogModal" onclick="if(event.target===this) closeFoilModal()">
+    <div class="m7-modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <div>
+          <strong style="font-size:16px; color:#fde68a;">🎨 PVC / PET Folyo Renk Kartelası Yönetimi</strong>
+          <div style="font-size:11.5px; color:#94a3b8;">Kapak girişinde varsayılan renk olarak seçilebilen ve Kapak Web Sitesi ile paylaşılan ortak kartela.</div>
+        </div>
+        <button class="btn btn-outline" onclick="closeFoilModal()">✕ Kapat</button>
+      </div>
+
+      <div style="background:#090e1a; border:1px solid var(--card-border); border-radius:12px; padding:12px; margin-bottom:14px;">
+        <div style="display:grid; grid-template-columns:0.8fr 1.3fr 1fr 0.8fr 0.5fr; gap:8px; align-items:end;">
+          <div class="form-group" style="margin-bottom:0;"><label>Folyo Kodu *</label><input type="text" id="nf_code" class="form-control" placeholder="GK-M30"></div>
+          <div class="form-group" style="margin-bottom:0;"><label>Renk Adı *</label><input type="text" id="nf_name" class="form-control" placeholder="Örn: Mat Antrasit"></div>
+          <div class="form-group" style="margin-bottom:0;"><label>Yüzey / Seri</label><input type="text" id="nf_finish" class="form-control" placeholder="Mat PET"></div>
+          <div class="form-group" style="margin-bottom:0;"><label>FSD Kodu</label><input type="text" id="nf_fsd" class="form-control" placeholder="Opsiyonel"></div>
+          <div class="form-group" style="margin-bottom:0;"><label>Ton</label><input type="color" id="nf_hex" value="#D3C9BD" style="width:100%; height:36px; border:1px solid var(--card-border); border-radius:8px; background:#090e1a; cursor:pointer;"></div>
+        </div>
+        <div style="margin-top:10px; display:flex; justify-content:flex-end;">
+          <button type="button" class="btn btn-gold" onclick="saveNewFoilSwatch()">+ Kartelaya Ekle / Güncelle</button>
+        </div>
+      </div>
+
+      <div id="foilModalList" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px;"></div>
+    </div>
+  </div>
 
   <script>
     const SUPABASE_URL = 'https://vrfujrpsjzqjthaqdalx.supabase.co';
@@ -446,12 +828,34 @@
       });
     }
 
+    const DOOR_SERIES_CATEGORIES = [
+      'Modern & Düz',
+      'Klasik & Çerçeveli',
+      'Country & Camlı',
+      'Derzli & Panel'
+    ];
+
+    const TARGET_SITE_LABELS = {
+      mobilya_web: '🛋️ beta.globalkapakmobilya.com',
+      kapak_web: '🚪 kapak.globalkapakmobilya.com',
+      both: '🌐 Çift Site'
+    };
+
     let sb = createModule7AuthClient();
     let accessToken = null;
     let catalogItems = [];
     let cachedCollections = [];
+    let cachedDoors = [];
+    let cachedFoils = [];
     let currentEntityCreationType = 'collection';
     let currentImageBase64 = '';
+    let furniture3dFileObj = null;
+    let furniture3dObjectUrl = '';
+    let doorImageFileData = '';
+    let door3dFileObj = null;
+    let door3dObjectUrl = '';
+    let doorCadFileData = '';
+    let doorUsdzFileObj = null;
     let pieceRowsState = [];
 
     function escapeHtml(str) {
@@ -598,11 +1002,25 @@
       return result;
     }
 
-    // 2 GİRİŞ MODU SEÇİCİ (KOLEKSİYON+PARÇALAR VEYA BAĞIMSIZ ÜRÜN)
+    // 3 GİRİŞ MODU SEÇİCİ (KOLEKSİYON / BAĞIMSIZ ÜRÜN / KAPAK MODELİ)
     function setEntityCreationType(type, selectedCategory = null) {
-      currentEntityCreationType = type === 'independent' ? 'independent' : 'collection';
+      currentEntityCreationType = ['independent', 'door_model'].includes(type) ? type : 'collection';
       document.getElementById('typeBtn_collection').classList.toggle('active', currentEntityCreationType === 'collection');
       document.getElementById('typeBtn_independent').classList.toggle('active', currentEntityCreationType === 'independent');
+      const doorBtn = document.getElementById('typeBtn_door_model');
+      if (doorBtn) {
+        doorBtn.classList.toggle('active-door', currentEntityCreationType === 'door_model');
+      }
+
+      const furnSec = document.getElementById('furnitureFormSection');
+      const doorSec = document.getElementById('doorModelFormSection');
+      if (furnSec) furnSec.style.display = currentEntityCreationType === 'door_model' ? 'none' : 'block';
+      if (doorSec) doorSec.style.display = currentEntityCreationType === 'door_model' ? 'block' : 'none';
+
+      if (currentEntityCreationType === 'door_model') {
+        populateDoorFoilDropdown();
+        return;
+      }
 
       const piecesSection = document.getElementById('collectionPiecesSection');
       const badge = document.getElementById('entityTypeLabelBadge');
@@ -631,6 +1049,29 @@
         lblMainPhoto.textContent = 'Ürün Ana Fotoğrafı:';
         btnSave.textContent = '💾 Bağımsız Ürünü Kaydet';
       }
+    }
+
+    function populateDoorFoilDropdown() {
+      const sel = document.getElementById('door_foil_preset');
+      if (!sel) return;
+      const currentVal = sel.value;
+      sel.innerHTML = '<option value="">— Folyo Kartelasından Hızlı Seç veya Aşağıya Yaz —</option>' +
+        cachedFoils.map(f => `<option value="${escapeHtml(f.code)}">${escapeHtml(f.code)} — ${escapeHtml(f.name)} (${escapeHtml(f.finish || f.series || 'Mat')})</option>`).join('');
+      if (currentVal) sel.value = currentVal;
+    }
+
+    function applyDoorFoilPreset(code) {
+      if (!code) return;
+      const found = cachedFoils.find(f => String(f.code || '').toUpperCase() === String(code).toUpperCase());
+      if (!found) return;
+      const nameEl = document.getElementById('door_default_color');
+      const codeEl = document.getElementById('door_default_color_code');
+      const hexEl = document.getElementById('door_default_color_hex');
+      const fsdFoilEl = document.getElementById('door_fsd_foil_code');
+      if (nameEl) nameEl.value = `${found.name} (${found.code})`;
+      if (codeEl) codeEl.value = found.code;
+      if (hexEl && found.hex_color) hexEl.value = found.hex_color;
+      if (fsdFoilEl && found.fsd_foil_code && !fsdFoilEl.value.trim()) fsdFoilEl.value = found.fsd_foil_code;
     }
 
     function initDefaultCollectionPieceRows() {
@@ -732,14 +1173,18 @@
 
     async function loadCatalogFromSupabase() {
       try {
-        const [prodRes, colRes] = await Promise.all([
+        const [prodRes, colRes, doorRes] = await Promise.all([
           module7Api('/api/module7?action=products').catch(() => ({ products: [] })),
-          module7Api('/api/module7?action=collections').catch(() => ({ collections: [] }))
+          module7Api('/api/module7?action=collections').catch(() => ({ collections: [] })),
+          module7Api('/api/module7?action=doors').catch(() => ({ doors: [], foils: [] }))
         ]);
 
         catalogItems = Array.isArray(prodRes.products) ? prodRes.products : [];
         cachedCollections = Array.isArray(colRes.collections) ? colRes.collections : [];
+        cachedDoors = Array.isArray(doorRes.doors) ? doorRes.doors : [];
+        cachedFoils = Array.isArray(doorRes.foils) ? doorRes.foils : [];
 
+        populateDoorFoilDropdown();
         populateCategoryFilter(catalogItems, cachedCollections);
         renderUnifiedCatalog();
       } catch (err) {
@@ -750,7 +1195,8 @@
     function populateCategoryFilter() {
       const cats = Array.from(new Set([
         ...COLLECTION_MAIN_CATEGORIES,
-        ...INDEPENDENT_MAIN_CATEGORIES
+        ...INDEPENDENT_MAIN_CATEGORIES,
+        ...DOOR_SERIES_CATEGORIES
       ]));
       const sel = document.getElementById('filterCategory');
       if (sel) {
@@ -760,24 +1206,49 @@
     }
 
     function getUnifiedDisplayList() {
-      // Koleksiyonları (parçalarıyla birlikte) ve bağımsız ürünleri tek bir birleşik listede topla
       const colSlugs = new Set(cachedCollections.map(c => c.slug));
       const unified = [];
 
-      // 1. Koleksiyonlar
+      // 1. Kapak Modelleri (en üstte kolay görünür veya sıralı)
+      cachedDoors.forEach(d => {
+        unified.push({
+          entityType: 'door_model',
+          isCollection: false,
+          isDoor: true,
+          slug: d.slug,
+          title: d.title || d.code,
+          sku: d.code || d.sku || d.slug.toUpperCase(),
+          kategori: d.series_label || 'Modern & Düz',
+          series: d.series || 'modern',
+          ana_resim: d.image_2d_url || '',
+          kisa_aciklama: d.description || d.promo_quote || `${d.thickness_mm || '18 mm E1 MDF'} • ${d.foil_spec || 'Membran Kapak'}`,
+          default_color: d.default_color || '',
+          default_color_hex: d.default_color_hex || '#F4F1EA',
+          fsd_model_code: d.fsd_model_code || '',
+          model_3d_url: d.model_3d_url || '',
+          target_site: d.target_site || 'kapak_web',
+          is_visible: d.is_visible !== false,
+          rawDoor: d,
+          renkler: [d.default_color, ...(Array.isArray(d.supported_colors) ? d.supported_colors : [])].filter(Boolean),
+          parts: []
+        });
+      });
+
+      // 2. Koleksiyonlar
       cachedCollections.forEach(c => {
         const matchingProd = catalogItems.find(p => p.slug === c.slug) || {};
         const parts = Array.isArray(c.parts) && c.parts.length
           ? c.parts
           : (Array.isArray(matchingProd.collection_pieces) ? matchingProd.collection_pieces : []);
 
-        // Hayalet koleksiyon koruması: Katalogda üst ürünü olmayan ve görseli bulunmayan öksüz kayıtları gösterme
         if (!matchingProd.slug && !c.hero_image && !c.hero_image_url) {
           return;
         }
 
         unified.push({
+          entityType: 'collection',
           isCollection: true,
+          isDoor: false,
           slug: c.slug,
           title: c.title || c.name || matchingProd.title || c.slug,
           sku: c.code || matchingProd.sku || c.slug.toUpperCase(),
@@ -791,14 +1262,20 @@
           ozellikler: Array.isArray(c.features) && c.features.length ? c.features : (matchingProd.ozellikler || []),
           materials: Array.isArray(c.materials) ? c.materials : (matchingProd.materials || []),
           olculer: c.dimensions?.raw || matchingProd.body || '',
+          target_site: c.target_site || matchingProd.target_site || 'mobilya_web',
+          model_3d_url: c.model_3d_url || matchingProd.model_3d_url || '',
+          marketing_preferences: c.marketing_preferences || matchingProd.marketing_preferences || {},
+          social_auto_publish: c.social_auto_publish !== false,
           parts
         });
       });
 
-      // 2. Koleksiyon tablosunda henüz olmayan ama product_type === 'collection' olan kayıtlar
+      // 3. Koleksiyon tablosunda henüz olmayan ama product_type === 'collection' olan kayıtlar
       catalogItems.filter(p => p.product_type === 'collection' && !colSlugs.has(p.slug)).forEach(p => {
         unified.push({
+          entityType: 'collection',
           isCollection: true,
+          isDoor: false,
           slug: p.slug,
           title: p.title,
           sku: p.sku || p.slug.toUpperCase(),
@@ -809,14 +1286,20 @@
           ozellikler: Array.isArray(p.ozellikler) ? p.ozellikler : [],
           materials: Array.isArray(p.materials) ? p.materials : [],
           olculer: p.body || '',
+          target_site: p.target_site || 'mobilya_web',
+          model_3d_url: p.model_3d_url || '',
+          marketing_preferences: p.marketing_preferences || {},
+          social_auto_publish: p.social_auto_publish !== false,
           parts: Array.isArray(p.collection_pieces) ? p.collection_pieces : []
         });
       });
 
-      // 3. Bağımsız ürünler (koleksiyon parçaları koleksiyon kartının içinde gösterildiği için ayrı kart olarak kalabalık yapmaz)
-      catalogItems.filter(p => p.product_type !== 'collection' && p.product_type !== 'collection_piece' && !colSlugs.has(p.slug)).forEach(p => {
+      // 4. Bağımsız ürünler
+      catalogItems.filter(p => p.product_type !== 'collection' && p.product_type !== 'collection_piece' && p.product_type !== 'door_model' && !colSlugs.has(p.slug)).forEach(p => {
         unified.push({
+          entityType: 'independent',
           isCollection: false,
+          isDoor: false,
           slug: p.slug,
           title: p.title,
           sku: p.sku || p.slug.slice(0, 8).toUpperCase(),
@@ -827,6 +1310,10 @@
           ozellikler: Array.isArray(p.ozellikler) ? p.ozellikler : [],
           materials: Array.isArray(p.materials) ? p.materials : [],
           olculer: p.body || '',
+          target_site: p.target_site || 'mobilya_web',
+          model_3d_url: p.model_3d_url || '',
+          marketing_preferences: p.marketing_preferences || {},
+          social_auto_publish: p.social_auto_publish !== false,
           parts: []
         });
       });
@@ -840,19 +1327,19 @@
       const tFilter = document.getElementById('filterType')?.value || 'ALL';
       const catFilter = document.getElementById('filterCategory')?.value || 'ALL';
 
-      const colCount = allUnified.filter(x => x.isCollection).length;
-      const indCount = allUnified.filter(x => !x.isCollection).length;
+      const colCount = allUnified.filter(x => x.entityType === 'collection').length;
+      const indCount = allUnified.filter(x => x.entityType === 'independent').length;
+      const doorCount = allUnified.filter(x => x.entityType === 'door_model').length;
       document.getElementById('catalogCountBadge').textContent = allUnified.length;
-      document.getElementById('kpiSummaryText').textContent = `${colCount} Koleksiyon • ${indCount} Bağımsız Ürün`;
+      document.getElementById('kpiSummaryText').textContent = `${colCount} Koleksiyon • ${indCount} Bağımsız • ${doorCount} Kapak`;
 
       const filtered = allUnified.filter(item => {
         const matchesQ = !q ||
           (item.title && item.title.toLowerCase().includes(q)) ||
           (item.sku && item.sku.toLowerCase().includes(q)) ||
-          (item.kategori && item.kategori.toLowerCase().includes(q));
-        const matchesType = tFilter === 'ALL' ||
-          (tFilter === 'collection' && item.isCollection) ||
-          (tFilter === 'independent' && !item.isCollection);
+          (item.kategori && item.kategori.toLowerCase().includes(q)) ||
+          (item.fsd_model_code && item.fsd_model_code.toLowerCase().includes(q));
+        const matchesType = tFilter === 'ALL' || item.entityType === tFilter;
         const matchesCat = catFilter === 'ALL' || item.kategori === catFilter;
         return matchesQ && matchesType && matchesCat;
       });
@@ -863,7 +1350,7 @@
           <div class="empty-state-box">
             <div style="font-size:34px;">🛋️</div>
             <h3>Kayıt Bulunamadı</h3>
-            <p>Sol taraftaki formdan yeni bir koleksiyon (tüm alt ürünleriyle birlikte) veya bağımsız ürün ekleyebilirsiniz.</p>
+            <p>Sol taraftaki formdan yeni bir koleksiyon, bağımsız mobilya veya 2D/3D kapak modeli ekleyebilirsiniz.</p>
           </div>`;
         return;
       }
@@ -872,29 +1359,43 @@
         const imgUrl = item.ana_resim
           ? (item.ana_resim.startsWith('http') || item.ana_resim.startsWith('data:')
               ? item.ana_resim
-              : `https://globalmobilyaweb.vercel.app${item.ana_resim.startsWith('/') ? '' : '/'}${item.ana_resim}`)
-          : 'https://globalmobilyaweb.vercel.app/resim/logo.png';
+              : `https://beta.globalkapakmobilya.com${item.ana_resim.startsWith('/') ? '' : '/'}${item.ana_resim}`)
+          : 'https://beta.globalkapakmobilya.com/resim/logo.png';
 
         const parts = Array.isArray(item.parts) ? item.parts : [];
+        const typeBadgeClass = item.isDoor ? 'type-door' : (item.isCollection ? 'type-collection' : 'type-independent');
+        const typeBadgeLabel = item.isDoor
+          ? '🚪 KAPAK MODELİ'
+          : (item.isCollection ? `🏛️ KOLEKSİYON (${parts.length} PARÇA)` : '🪑 BAĞIMSIZ ÜRÜN');
+        const siteShort = item.target_site === 'kapak_web' ? '🚪 kapak' : (item.target_site === 'both' ? '🌐 Çift Site' : '🛋️ beta');
 
         return `
           <div class="prod-card">
             <div class="prod-thumb-wrap">
               <span class="prod-sku-tag">${escapeHtml(item.sku)}</span>
-              <span class="prod-type-badge ${item.isCollection ? 'type-collection' : 'type-independent'}">
-                ${item.isCollection ? `🏛️ KOLEKSİYON (${parts.length} ALT ÜRÜN)` : '🪑 BAĞIMSIZ ÜRÜN'}
-              </span>
-              <img class="prod-thumb" src="${escapeHtml(imgUrl)}" onerror="this.src='https://globalmobilyaweb.vercel.app/resim/logo.png'" alt="${escapeHtml(item.title)}">
+              <span class="prod-type-badge ${typeBadgeClass}">${typeBadgeLabel}</span>
+              ${item.model_3d_url ? `<button type="button" class="badge-3d-chip" onclick="open3dModal('${escapeHtml(item.model_3d_url)}','${escapeHtml(item.sku)} — ${escapeHtml(item.title)}')">🧊 3D İncele</button>` : ''}
+              <span class="badge-site-chip">${siteShort}</span>
+              <img class="prod-thumb" src="${escapeHtml(imgUrl)}" onerror="this.src='https://beta.globalkapakmobilya.com/resim/logo.png'" alt="${escapeHtml(item.title)}">
             </div>
             <div class="prod-body">
-              <div class="prod-cat">${escapeHtml(item.kategori)}</div>
+              <div class="prod-cat">${escapeHtml(item.kategori)}${item.fsd_model_code ? ` · <span style="color:#38bdf8;">FSD: ${escapeHtml(item.fsd_model_code)}</span>` : ''}</div>
               <div class="prod-title">${escapeHtml(item.title)}</div>
               <div class="prod-desc">${escapeHtml(item.kisa_aciklama || 'Açıklama girilmemiş.')}</div>
-              ${(item.renkler || []).length ? `
+              ${item.isDoor ? `
+                <div class="prod-colors-row">
+                  <span class="color-chip" style="border:1px solid rgba(56,189,248,0.35); color:#e0f2fe;">
+                    <span class="color-dot-inline" style="background:${escapeHtml(item.default_color_hex || '#F4F1EA')};"></span>
+                    Varsayılan: ${escapeHtml(item.default_color)}
+                  </span>
+                  ${item.rawDoor?.thickness_mm ? `<span class="color-chip">📏 ${escapeHtml(item.rawDoor.thickness_mm)}</span>` : ''}
+                  ${item.is_visible === false ? `<span class="color-chip" style="color:#fca5a5;">⏸️ Gizli</span>` : ''}
+                </div>
+              ` : ((item.renkler || []).length ? `
                 <div class="prod-colors-row">
                   ${(item.renkler || []).slice(0, 4).map(c => `<span class="color-chip">🎨 ${escapeHtml(c)}</span>`).join('')}
                 </div>
-              ` : ''}
+              ` : '')}
               ${item.isCollection ? `
                 <div class="linked-pieces-box">
                   <strong style="color:#38bdf8; display:block; margin-bottom:4px;">🧩 Alt Ürünler (${parts.length}):</strong>
@@ -909,8 +1410,13 @@
                 </div>
               ` : ''}
               <div class="prod-actions">
-                <button class="prod-btn" onclick="editUnifiedEntity('${escapeHtml(item.slug)}', ${item.isCollection})">✏️ Düzenle</button>
-                <button class="prod-btn prod-btn-delete" onclick="deleteUnifiedEntity('${escapeHtml(item.slug)}', '${escapeHtml(item.title)}', ${item.isCollection})">🗑️ Sil</button>
+                ${item.isDoor ? `
+                  <button class="prod-btn" onclick="editDoorEntity('${escapeHtml(item.slug)}')">✏️ Düzenle</button>
+                  <button class="prod-btn prod-btn-delete" onclick="deleteDoorEntity('${escapeHtml(item.slug)}', '${escapeHtml(item.sku)}')">🗑️ Sil</button>
+                ` : `
+                  <button class="prod-btn" onclick="editUnifiedEntity('${escapeHtml(item.slug)}', ${item.isCollection})">✏️ Düzenle</button>
+                  <button class="prod-btn prod-btn-delete" onclick="deleteUnifiedEntity('${escapeHtml(item.slug)}', '${escapeHtml(item.title)}', ${item.isCollection})">🗑️ Sil</button>
+                `}
               </div>
             </div>
           </div>`;
@@ -952,7 +1458,7 @@
       document.getElementById('dropzoneText').style.display = 'none';
     }
 
-    async function uploadImageIfNeeded(slugPrefix, imgDataOrUrl) {
+    async function uploadImageIfNeeded(slugPrefix, imgDataOrUrl, folder = 'products') {
       if (!imgDataOrUrl) return '';
       if (imgDataOrUrl.startsWith('data:image')) {
         const blobRes = await fetch(imgDataOrUrl);
@@ -962,12 +1468,12 @@
           throw new Error('Görsel boyutu en fazla 50 MB olabilir.');
         }
 
-        // Doğrudan Supabase Storage İmzalı Yükleme (50 MB'a kadar destekler, Vercel 4.5 MB limitine takılmaz)
         const signRes = await module7Api('/api/module7?action=media', {
           method: 'POST',
           body: JSON.stringify({
             mode: 'sign',
             slug: slugPrefix,
+            folder,
             mime_type: blob.type || 'image/jpeg',
             file_size: blob.size
           })
@@ -977,7 +1483,7 @@
           try {
             const putRes = await fetch(signRes.signed_upload_url, {
               method: 'PUT',
-              headers: { 'Content-Type': blob.type || 'image/jpeg' },
+              headers: { 'Content-Type': signRes.content_type || blob.type || 'image/jpeg' },
               body: blob
             });
             if (putRes.ok) {
@@ -990,11 +1496,459 @@
 
         const uploaded = await module7Api('/api/module7?action=media', {
           method: 'POST',
-          body: JSON.stringify({ slug: slugPrefix, data_url: imgDataOrUrl })
+          body: JSON.stringify({ slug: slugPrefix, folder, data_url: imgDataOrUrl })
         });
         return uploaded.public_url;
       }
       return imgDataOrUrl;
+    }
+
+    function readFileAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(new Error('Dosya okunamadı.'));
+        r.readAsDataURL(file);
+      });
+    }
+
+    async function upload3dFileToR2(slugPrefix, file, folder = 'models-3d/doors') {
+      if (!file) return '';
+      const maxBytes = 100 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        throw new Error('3D model dosyası en fazla 100 MB olabilir.');
+      }
+      const ext = (file.name.split('.').pop() || 'glb').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const signRes = await module7Api('/api/module7?action=media', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'sign',
+          slug: slugPrefix,
+          folder,
+          file_name: file.name,
+          file_ext: ext,
+          mime_type: file.type || 'model/gltf-binary',
+          file_size: file.size
+        })
+      });
+
+      if (signRes && signRes.signed_upload_url) {
+        try {
+          const putRes = await fetch(signRes.signed_upload_url, {
+            method: 'PUT',
+            headers: { 'Content-Type': signRes.content_type || 'model/gltf-binary' },
+            body: file
+          });
+          if (putRes.ok) {
+            return signRes.public_url;
+          }
+        } catch (_) {
+          // Küçük dosyalarda sunucu taraflı fallback'e geç
+        }
+      }
+
+      if (file.size <= 4.2 * 1024 * 1024) {
+        const dataUrl = await readFileAsDataUrl(file);
+        const uploaded = await module7Api('/api/module7?action=media', {
+          method: 'POST',
+          body: JSON.stringify({
+            slug: slugPrefix,
+            folder,
+            file_name: file.name,
+            file_ext: ext,
+            data_url: dataUrl
+          })
+        });
+        return uploaded.public_url;
+      }
+
+      throw new Error('3D model doğrudan R2 yüklemesi tamamlanamadı (R2 CORS veya ağ bağlantısını kontrol edin, ya da dosyayı 4 MB altına Draco ile sıkıştırın).');
+    }
+
+    // ── KAPAK MODELİ DOSYA & CANLI 3D ÖNİZLEME YARDIMCILARI ──────────────────
+    function handleDoorImgFileSelect(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        doorImageFileData = e.target.result;
+        const prev = document.getElementById('doorImgPreview');
+        if (prev) { prev.src = doorImageFileData; prev.style.display = 'block'; }
+        const txt = document.getElementById('doorImgDropText');
+        if (txt) txt.style.display = 'none';
+        const urlEl = document.getElementById('door_img_url');
+        if (urlEl) urlEl.value = '';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function handleDoorImgUrlInput(val) {
+      val = (val || '').trim();
+      doorImageFileData = val;
+      const prev = document.getElementById('doorImgPreview');
+      const txt = document.getElementById('doorImgDropText');
+      if (val && prev) {
+        prev.src = val;
+        prev.style.display = 'block';
+        if (txt) txt.style.display = 'none';
+      } else if (prev) {
+        prev.style.display = 'none';
+        if (txt) txt.style.display = 'block';
+      }
+    }
+
+    function showDoor3dPreview(src, labelText = '') {
+      const box = document.getElementById('door3dPreviewBox');
+      const viewer = document.getElementById('door3dViewer');
+      const info = document.getElementById('door3dFileInfo');
+      if (info && labelText) info.textContent = labelText;
+      if (src && box && viewer) {
+        viewer.setAttribute('src', src);
+        box.style.display = 'block';
+      } else if (box) {
+        box.style.display = 'none';
+      }
+    }
+
+    function handleDoor3dFileSelect(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      door3dFileObj = file;
+      if (door3dObjectUrl) {
+        try { URL.revokeObjectURL(door3dObjectUrl); } catch (_) {}
+      }
+      door3dObjectUrl = URL.createObjectURL(file);
+      const mb = (file.size / (1024 * 1024)).toFixed(2);
+      const urlEl = document.getElementById('door_3d_url');
+      if (urlEl) urlEl.value = '';
+      showDoor3dPreview(door3dObjectUrl, `✅ Seçili 3D Dosya: ${file.name} (${mb} MB) — Kaydedince R2 CDN'e yüklenecek`);
+    }
+
+    function handleDoor3dUrlInput(val) {
+      val = (val || '').trim();
+      if (val) {
+        door3dFileObj = null;
+        showDoor3dPreview(val, '✅ Hazır 3D Model URL bağlı');
+      } else if (!door3dFileObj) {
+        showDoor3dPreview('', '');
+      }
+    }
+
+    function handleDoorCadFileSelect(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        doorCadFileData = e.target.result;
+        const inp = document.getElementById('door_cad_url');
+        if (inp) inp.value = `[Yüklenecek Dosya: ${file.name}]`;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function handleDoorUsdzFileSelect(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      doorUsdzFileObj = file;
+      const inp = document.getElementById('door_usdz_url');
+      if (inp) inp.value = `[Yüklenecek USDZ: ${file.name}]`;
+    }
+
+    function handleFurniture3dFileSelect(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      furniture3dFileObj = file;
+      if (furniture3dObjectUrl) {
+        try { URL.revokeObjectURL(furniture3dObjectUrl); } catch (_) {}
+      }
+      furniture3dObjectUrl = URL.createObjectURL(file);
+      const mb = (file.size / (1024 * 1024)).toFixed(2);
+      const info = document.getElementById('prod3dFileInfo');
+      if (info) info.textContent = `✅ Seçili 3D Dosya: ${file.name} (${mb} MB)`;
+      const box = document.getElementById('prod3dPreviewBox');
+      const viewer = document.getElementById('prod3dViewer');
+      if (box && viewer) {
+        viewer.setAttribute('src', furniture3dObjectUrl);
+        box.style.display = 'block';
+      }
+    }
+
+    function previewFurniture3dUrl(val) {
+      val = (val || '').trim();
+      const box = document.getElementById('prod3dPreviewBox');
+      const viewer = document.getElementById('prod3dViewer');
+      if (val && box && viewer) {
+        furniture3dFileObj = null;
+        viewer.setAttribute('src', val);
+        box.style.display = 'block';
+      } else if (box && !furniture3dFileObj) {
+        box.style.display = 'none';
+      }
+    }
+
+    function open3dModal(url, title) {
+      const modal = document.getElementById('preview3dModal');
+      const viewer = document.getElementById('modal3dViewer');
+      const titleEl = document.getElementById('preview3dModalTitle');
+      if (!modal || !viewer) return;
+      if (titleEl) titleEl.textContent = title || '3D Model Önizleme';
+      viewer.setAttribute('src', url);
+      modal.classList.add('open');
+    }
+
+    function close3dModal() {
+      const modal = document.getElementById('preview3dModal');
+      const viewer = document.getElementById('modal3dViewer');
+      if (modal) modal.classList.remove('open');
+      if (viewer) viewer.removeAttribute('src');
+    }
+
+    // ── FOLYO KARTELASI MODALI ────────────────────────────────────────────────
+    function openFoilModal() {
+      renderFoilModalList();
+      document.getElementById('foilCatalogModal')?.classList.add('open');
+    }
+
+    function closeFoilModal() {
+      document.getElementById('foilCatalogModal')?.classList.remove('open');
+    }
+
+    function renderFoilModalList() {
+      const host = document.getElementById('foilModalList');
+      if (!host) return;
+      host.innerHTML = cachedFoils.map(f => `
+        <div style="background:#090e1a; border:1px solid var(--card-border); border-radius:10px; padding:10px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <div style="width:32px; height:32px; border-radius:8px; background:${escapeHtml(f.hex_color || '#D3C9BD')}; border:1px solid rgba(255,255,255,0.25); flex-shrink:0;"></div>
+            <div>
+              <div style="font-size:12px; font-weight:800; color:#fff;">${escapeHtml(f.name)}</div>
+              <div style="font-size:10.5px; color:#94a3b8;">${escapeHtml(f.code)} · ${escapeHtml(f.finish || f.series || '')}${f.fsd_foil_code ? ` · FSD: ${escapeHtml(f.fsd_foil_code)}` : ''}</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-danger" style="padding:4px 8px; font-size:10.5px;" onclick="deleteFoilSwatch('${escapeHtml(f.code)}')">🗑️</button>
+        </div>
+      `).join('') || '<div style="color:#94a3b8; font-size:12px;">Kayıtlı folyo rengi yok.</div>';
+    }
+
+    async function saveNewFoilSwatch() {
+      const code = (document.getElementById('nf_code')?.value || '').trim().toUpperCase();
+      const name = (document.getElementById('nf_name')?.value || '').trim();
+      const finish = (document.getElementById('nf_finish')?.value || '').trim() || 'Mat PET';
+      const fsd_foil_code = (document.getElementById('nf_fsd')?.value || '').trim();
+      const hex_color = document.getElementById('nf_hex')?.value || '#D3C9BD';
+      if (!code || !name) {
+        showCustomToast('⚠️ Folyo Kodu ve Renk Adı zorunludur.', 'warning');
+        return;
+      }
+      try {
+        const res = await module7Api('/api/module7?action=foils', {
+          method: 'POST',
+          body: JSON.stringify({ code, name, finish, series: finish, hex_color, fsd_foil_code })
+        });
+        cachedFoils = Array.isArray(res.foils) ? res.foils : cachedFoils;
+        document.getElementById('nf_code').value = '';
+        document.getElementById('nf_name').value = '';
+        document.getElementById('nf_fsd').value = '';
+        renderFoilModalList();
+        populateDoorFoilDropdown();
+        showCustomToast(`✅ "${name}" (${code}) folyo kartelasına eklendi.`, 'success');
+      } catch (err) {
+        showCustomToast(`❌ Folyo kaydedilemedi: ${err.message}`, 'error');
+      }
+    }
+
+    async function deleteFoilSwatch(code) {
+      try {
+        await module7Api('/api/module7?action=foils', {
+          method: 'DELETE',
+          body: JSON.stringify({ code })
+        });
+        cachedFoils = cachedFoils.filter(f => String(f.code || '').toUpperCase() !== String(code).toUpperCase());
+        renderFoilModalList();
+        populateDoorFoilDropdown();
+        showCustomToast(`"${code}" folyo karteladan silindi.`, 'success');
+      } catch (err) {
+        showCustomToast(`❌ Silinemedi: ${err.message}`, 'error');
+      }
+    }
+
+    // ── KAPAK MODELİ KAYIT / DÜZENLEME / SİLME ───────────────────────────────
+    async function saveDoorToSupabase() {
+      const btn = document.getElementById('btnSaveDoor');
+      const editSlug = (document.getElementById('edit_slug')?.value || '').trim();
+      const code = (document.getElementById('door_code')?.value || '').trim().toUpperCase();
+      const defaultColor = (document.getElementById('door_default_color')?.value || '').trim();
+      const defaultColorCode = (document.getElementById('door_default_color_code')?.value || '').trim();
+      const defaultColorHex = document.getElementById('door_default_color_hex')?.value || '#F4F1EA';
+      const rawImg = doorImageFileData || (document.getElementById('door_img_url')?.value || '').trim();
+      const raw3dUrl = (document.getElementById('door_3d_url')?.value || '').trim();
+
+      // 4 ZORUNLU ALAN KONTROLÜ
+      if (!code) {
+        showCustomToast('⚠️ Lütfen Katalog Kodu (SKU) alanını doldurun (Zorunlu).', 'warning');
+        document.getElementById('door_code')?.focus();
+        return;
+      }
+      if (!defaultColor) {
+        showCustomToast('⚠️ Lütfen Varsayılan Renk alanını seçin veya yazın (Zorunlu).', 'warning');
+        document.getElementById('door_default_color')?.focus();
+        return;
+      }
+      if (!rawImg) {
+        showCustomToast('⚠️ Lütfen Ana Kapak Görselini (2D) yükleyin veya URL girin (Zorunlu).', 'warning');
+        return;
+      }
+      if (!door3dFileObj && !raw3dUrl) {
+        showCustomToast('⚠️ Lütfen 3D Kapak Modelini (.glb / .gltf) yükleyin veya URL girin (Zorunlu).', 'warning');
+        return;
+      }
+
+      btn.disabled = true;
+      const slugBase = editSlug || ('kapak-' + slugify(code));
+
+      try {
+        btn.textContent = '⏳ 2D Kapak Görseli R2 CDN\'e Yükleniyor...';
+        const image_2d_url = await uploadImageIfNeeded(slugBase, rawImg, 'doors');
+
+        let model_3d_url = raw3dUrl;
+        if (door3dFileObj) {
+          btn.textContent = '⏳ 3D Kapak Modeli (.glb) R2 CDN\'e Yükleniyor...';
+          model_3d_url = await upload3dFileToR2(slugBase, door3dFileObj, 'models-3d/doors');
+        }
+
+        let cad_section_url = (document.getElementById('door_cad_url')?.value || '').trim();
+        if (doorCadFileData && doorCadFileData.startsWith('data:image')) {
+          btn.textContent = '⏳ CAD Kesit Görseli Yükleniyor...';
+          cad_section_url = await uploadImageIfNeeded(`${slugBase}-cad`, doorCadFileData, 'doors/cad');
+        } else if (cad_section_url.startsWith('[Yüklenecek')) {
+          cad_section_url = '';
+        }
+
+        let model_usdz_url = (document.getElementById('door_usdz_url')?.value || '').trim();
+        if (doorUsdzFileObj) {
+          btn.textContent = '⏳ iOS AR (.usdz) Modeli Yükleniyor...';
+          model_usdz_url = await upload3dFileToR2(`${slugBase}-ar`, doorUsdzFileObj, 'models-3d/doors');
+        } else if (model_usdz_url.startsWith('[Yüklenecek')) {
+          model_usdz_url = '';
+        }
+
+        btn.textContent = '⏳ Kapak Modeli Katalog Veritabanına Kaydediliyor...';
+        const supportedColorsRaw = (document.getElementById('door_supported_colors')?.value || '').trim();
+        const supported_colors = supportedColorsRaw
+          ? supportedColorsRaw.split(',').map(x => x.trim()).filter(Boolean)
+          : [];
+        const rawPrice = (document.getElementById('door_m2_price')?.value || '').trim();
+
+        const payload = {
+          slug: editSlug || undefined,
+          code,
+          title: (document.getElementById('door_title')?.value || '').trim() || code,
+          series: document.getElementById('door_series')?.value || 'modern',
+          image_2d_url,
+          model_3d_url,
+          cad_section_url,
+          model_usdz_url,
+          default_color: defaultColor,
+          default_color_code: defaultColorCode,
+          default_color_hex: defaultColorHex,
+          supported_colors,
+          fsd_model_code: (document.getElementById('door_fsd_code')?.value || '').trim(),
+          fsd_foil_code: (document.getElementById('door_fsd_foil_code')?.value || '').trim(),
+          thickness_mm: (document.getElementById('door_thickness')?.value || '').trim(),
+          foil_spec: (document.getElementById('door_foil_spec')?.value || '').trim(),
+          min_max_mm: (document.getElementById('door_min_max')?.value || '').trim(),
+          base_m2_price: rawPrice !== '' ? Number(rawPrice) : null,
+          description: (document.getElementById('door_desc')?.value || '').trim(),
+          promo_quote: (document.getElementById('door_promo_quote')?.value || '').trim(),
+          target_site: document.getElementById('door_target_site')?.value || 'kapak_web',
+          sort_order: Number(document.getElementById('door_sort_order')?.value || 0),
+          is_visible: Boolean(document.getElementById('door_visible')?.checked),
+          social_auto_publish: Boolean(document.getElementById('door_social_auto')?.checked),
+          marketing_preferences: {
+            camera_style: document.getElementById('door_camera_style')?.value || 'macro_detail',
+            music_style: document.getElementById('door_music_style')?.value || 'Atmospheric 1',
+            social_auto_publish: Boolean(document.getElementById('door_social_auto')?.checked)
+          }
+        };
+
+        await module7Api('/api/module7?action=doors', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+
+        showCustomToast(`✅ "${code}" kapak modeli (2D + 3D) başarıyla kaydedildi!`, 'success');
+        resetFormForNew('door_model');
+        await loadCatalogFromSupabase();
+      } catch (err) {
+        showCustomToast(`❌ Kapak Kayıt Hatası: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = document.getElementById('edit_slug')?.value ? '💾 Kapak Değişikliklerini Güncelle' : '💾 Kapak Modelini Kaydet (2D + 3D)';
+      }
+    }
+
+    function editDoorEntity(slug) {
+      const d = cachedDoors.find(x => x.slug === slug);
+      if (!d) return;
+      setEntityCreationType('door_model');
+      document.getElementById('edit_slug').value = d.slug;
+      document.getElementById('door_code').value = d.code || '';
+      document.getElementById('door_default_color').value = d.default_color || '';
+      document.getElementById('door_default_color_code').value = d.default_color_code || '';
+      document.getElementById('door_default_color_hex').value = d.default_color_hex || '#F4F1EA';
+      document.getElementById('door_title').value = d.title || '';
+      document.getElementById('door_series').value = d.series || 'modern';
+      document.getElementById('door_fsd_code').value = d.fsd_model_code || '';
+      document.getElementById('door_fsd_foil_code').value = d.fsd_foil_code || '';
+      document.getElementById('door_thickness').value = d.thickness_mm || '';
+      document.getElementById('door_foil_spec').value = d.foil_spec || '';
+      document.getElementById('door_min_max').value = d.min_max_mm || '';
+      document.getElementById('door_m2_price').value = d.base_m2_price ?? '';
+      document.getElementById('door_supported_colors').value = Array.isArray(d.supported_colors) ? d.supported_colors.join(', ') : '';
+      document.getElementById('door_cad_url').value = d.cad_section_url || '';
+      document.getElementById('door_usdz_url').value = d.model_usdz_url || '';
+      document.getElementById('door_target_site').value = d.target_site || 'kapak_web';
+      document.getElementById('door_sort_order').value = d.sort_order ?? 0;
+      document.getElementById('door_desc').value = d.description || '';
+      document.getElementById('door_promo_quote').value = d.promo_quote || '';
+      document.getElementById('door_visible').checked = d.is_visible !== false;
+      document.getElementById('door_social_auto').checked = d.social_auto_publish !== false;
+      if (d.marketing_preferences?.camera_style) document.getElementById('door_camera_style').value = d.marketing_preferences.camera_style;
+      if (d.marketing_preferences?.music_style) document.getElementById('door_music_style').value = d.marketing_preferences.music_style;
+
+      doorImageFileData = d.image_2d_url || '';
+      document.getElementById('door_img_url').value = d.image_2d_url || '';
+      handleDoorImgUrlInput(d.image_2d_url || '');
+
+      door3dFileObj = null;
+      document.getElementById('door_3d_url').value = d.model_3d_url || '';
+      handleDoor3dUrlInput(d.model_3d_url || '');
+
+      document.getElementById('formModeTitle').textContent = `✏️ Kapak Düzenle: ${d.code}`;
+      document.getElementById('btnSaveDoor').textContent = '💾 Kapak Değişikliklerini Güncelle';
+      document.getElementById('btnCancelDoorEdit').style.display = 'inline-flex';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function deleteDoorEntity(slug, code) {
+      const ok = await showCustomModalConfirm({
+        title: 'Kapak Modelini Sil',
+        message: `"${code}" kapak modelini katalogdan silmek istediğinize emin misiniz?`,
+        confirmText: 'Evet, Sil',
+        cancelText: 'Vazgeç',
+        type: 'delete'
+      });
+      if (!ok) return;
+      try {
+        await module7Api('/api/module7?action=doors', {
+          method: 'DELETE',
+          body: JSON.stringify({ slug, code })
+        });
+        showCustomToast(`"${code}" kapak modeli silindi.`, 'success');
+        await loadCatalogFromSupabase();
+      } catch (err) {
+        showCustomToast(`Silme hatası: ${err.message}`, 'error');
+      }
     }
 
     // BİRLEŞTİRİLMİŞ KAYIT (KOLEKSİYON + ALT ÜRÜNLERİ VEYA BAĞIMSIZ ÜRÜN)
@@ -1107,6 +2061,20 @@
           }
         }
 
+        let model_3d_url = (document.getElementById('prod_3d_url')?.value || '').trim();
+        if (furniture3dFileObj) {
+          btn.textContent = '⏳ 3D Mobilya Modeli (.glb) R2 CDN\'e Yükleniyor...';
+          model_3d_url = await upload3dFileToR2(slug, furniture3dFileObj, 'models-3d/furniture');
+        }
+
+        const target_site = document.getElementById('prod_target_site')?.value || 'mobilya_web';
+        const social_auto_publish = Boolean(document.getElementById('prod_social_auto')?.checked !== false);
+        const marketing_preferences = {
+          camera_style: document.getElementById('prod_camera_style')?.value || 'slow_push_in',
+          music_style: document.getElementById('prod_music_style')?.value || 'Atmospheric 1',
+          social_auto_publish
+        };
+
         const finalDescription = promoQuote || shortDesc || `${title} (${mainCategory})`;
         const payload = {
           slug,
@@ -1124,6 +2092,10 @@
           intro_story_text: promoQuote,
           materials,
           collection_pieces: uploadedPieces,
+          target_site,
+          model_3d_url,
+          marketing_preferences,
+          social_auto_publish,
           updated_at: new Date().toISOString()
         };
 
@@ -1164,6 +2136,20 @@
       if (document.getElementById('prod_colors')) document.getElementById('prod_colors').value = Array.isArray(item.renkler) ? item.renkler.join(', ') : '';
       renderAiFeaturesPreview(Array.isArray(item.ozellikler) ? item.ozellikler : []);
       if (document.getElementById('prod_dimensions')) document.getElementById('prod_dimensions').value = item.olculer || '';
+      if (document.getElementById('prod_target_site')) document.getElementById('prod_target_site').value = item.target_site || 'mobilya_web';
+      if (document.getElementById('prod_3d_url')) {
+        document.getElementById('prod_3d_url').value = item.model_3d_url || '';
+        previewFurniture3dUrl(item.model_3d_url || '');
+      }
+      if (document.getElementById('prod_camera_style') && item.marketing_preferences?.camera_style) {
+        document.getElementById('prod_camera_style').value = item.marketing_preferences.camera_style;
+      }
+      if (document.getElementById('prod_music_style') && item.marketing_preferences?.music_style) {
+        document.getElementById('prod_music_style').value = item.marketing_preferences.music_style;
+      }
+      if (document.getElementById('prod_social_auto')) {
+        document.getElementById('prod_social_auto').checked = item.social_auto_publish !== false;
+      }
 
       if (item.ana_resim) {
         currentImageBase64 = item.ana_resim;
@@ -1231,13 +2217,20 @@
       }
     }
 
-    function resetFormForNew() {
+    function resetFormForNew(keepType = null) {
       document.getElementById('edit_slug').value = '';
       document.getElementById('prod_title').value = '';
       document.getElementById('prod_sku').value = '';
       if (document.getElementById('prod_short_desc')) document.getElementById('prod_short_desc').value = '';
       if (document.getElementById('prod_promo_quote')) document.getElementById('prod_promo_quote').value = '';
       if (document.getElementById('prod_colors')) document.getElementById('prod_colors').value = '';
+      if (document.getElementById('prod_target_site')) document.getElementById('prod_target_site').value = 'mobilya_web';
+      if (document.getElementById('prod_3d_url')) document.getElementById('prod_3d_url').value = '';
+      if (document.getElementById('prod3dFileInput')) document.getElementById('prod3dFileInput').value = '';
+      if (document.getElementById('prod3dFileInfo')) document.getElementById('prod3dFileInfo').textContent = '';
+      if (document.getElementById('prod3dPreviewBox')) document.getElementById('prod3dPreviewBox').style.display = 'none';
+      if (document.getElementById('prod_social_auto')) document.getElementById('prod_social_auto').checked = true;
+      furniture3dFileObj = null;
       renderAiFeaturesPreview([]);
       if (document.getElementById('prod_dimensions')) document.getElementById('prod_dimensions').value = '';
       const urlInput = document.getElementById('prod_image_url');
@@ -1246,10 +2239,41 @@
       currentImageBase64 = '';
       document.getElementById('imagePreview').style.display = 'none';
       document.getElementById('dropzoneText').style.display = 'block';
-      document.getElementById('formModeTitle').textContent = '➕ Yeni Koleksiyon veya Ürün Girişi';
+
+      // Kapak formu temizliği
+      ['door_code', 'door_default_color', 'door_default_color_code', 'door_img_url', 'door_3d_url',
+       'door_title', 'door_fsd_code', 'door_fsd_foil_code', 'door_thickness', 'door_foil_spec',
+       'door_min_max', 'door_m2_price', 'door_supported_colors', 'door_cad_url', 'door_usdz_url',
+       'door_desc', 'door_promo_quote'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      if (document.getElementById('door_foil_preset')) document.getElementById('door_foil_preset').value = '';
+      if (document.getElementById('door_default_color_hex')) document.getElementById('door_default_color_hex').value = '#F4F1EA';
+      if (document.getElementById('door_series')) document.getElementById('door_series').value = 'modern';
+      if (document.getElementById('door_target_site')) document.getElementById('door_target_site').value = 'kapak_web';
+      if (document.getElementById('door_sort_order')) document.getElementById('door_sort_order').value = '0';
+      if (document.getElementById('door_visible')) document.getElementById('door_visible').checked = true;
+      if (document.getElementById('door_social_auto')) document.getElementById('door_social_auto').checked = true;
+      ['doorImgFileInput', 'door3dFileInput', 'doorCadFileInput', 'doorUsdzFileInput'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      doorImageFileData = '';
+      door3dFileObj = null;
+      doorCadFileData = '';
+      doorUsdzFileObj = null;
+      if (document.getElementById('doorImgPreview')) document.getElementById('doorImgPreview').style.display = 'none';
+      if (document.getElementById('doorImgDropText')) document.getElementById('doorImgDropText').style.display = 'block';
+      if (document.getElementById('door3dFileInfo')) document.getElementById('door3dFileInfo').textContent = '';
+      if (document.getElementById('door3dPreviewBox')) document.getElementById('door3dPreviewBox').style.display = 'none';
+      if (document.getElementById('btnSaveDoor')) document.getElementById('btnSaveDoor').textContent = '💾 Kapak Modelini Kaydet (2D + 3D)';
+      if (document.getElementById('btnCancelDoorEdit')) document.getElementById('btnCancelDoorEdit').style.display = 'none';
+
+      document.getElementById('formModeTitle').textContent = '➕ Yeni Koleksiyon, Ürün veya Kapak Girişi';
       document.getElementById('btnCancelEdit').style.display = 'none';
       initDefaultCollectionPieceRows();
-      setEntityCreationType(currentEntityCreationType);
+      setEntityCreationType(keepType || currentEntityCreationType);
     }
 
     function slugify(text) {
