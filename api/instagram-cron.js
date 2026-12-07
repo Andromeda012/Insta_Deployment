@@ -28,6 +28,11 @@ import {
   syncSocialPublishRegistry,
   resolveInstagramAccountProfile
 } from './_lib/social-publish-registry.js';
+import {
+  isInstagramGridTask,
+  resolveGridPostKey,
+  publishInstagramGridSimultaneously
+} from '../Sunucu/publisher/lib/ig-grid-publisher.js';
 import { captureSentryException } from './_lib/observability.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://vrfujrpsjzqjthaqdalx.supabase.co').replace(/\/+$/, '');
@@ -314,6 +319,142 @@ export default async function handler(req, res) {
         });
       }
 
+      // ── 3'LÜ GRID KOLEKSİYON: ÜÇ GÖNDERİYİ AYNI ANDA (POST03 → POST02 → POST01) YAYINLA ──
+      if (isInstagramGridTask(dueTask) && dueTask.product_slug) {
+        const gridRes = await sbRequest(
+          `/rest/v1/social_publish_queue?platform=eq.instagram&product_slug=eq.${encodeURIComponent(dueTask.product_slug)}&status=eq.pending&scheduled_for=lte.${encodeURIComponent(nowIso)}&limit=6`
+        );
+        const gridRows = (gridRes.ok && Array.isArray(gridRes.data) ? gridRes.data : []).filter(isInstagramGridTask);
+        const byPostKey = new Map();
+        for (const row of gridRows) {
+          const pk = resolveGridPostKey(row);
+          if (pk && !byPostKey.has(pk)) byPostKey.set(pk, row);
+        }
+
+        if (byPostKey.size === 3) {
+          const orderedRows = ['post03', 'post02', 'post01'].map(k => byPostKey.get(k));
+          const resolvedPosts = [];
+          for (const r of orderedRows) {
+            const pk = resolveGridPostKey(r);
+            let mUrl = r.media_url;
+            let cap = r.caption;
+            let tags = r.hashtags;
+            if (typeof mUrl === 'string' && mUrl.startsWith('auto_render_3post:')) {
+              const cached = await resolveCached3PostMedia(dueTask.product_slug, pk);
+              if (!cached?.post) {
+                await enqueueRenderRequest(dueTask.product_slug, 'due_grid_waiting_render');
+                return res.status(200).json({
+                  ok: true,
+                  deferred_for_render: true,
+                  product_slug: dueTask.product_slug,
+                  message: `3'lü grid render çıktısı bekleniyor (${dueTask.product_slug}:${pk}).`
+                });
+              }
+              mUrl = cached.post.mediaUrlWithCover || cached.post.mediaUrl || cached.post.videoUrl;
+              if (!cap) cap = cached.post.caption;
+              if (!tags) tags = cached.post.hashtags;
+            }
+            resolvedPosts.push({ key: pk, row: r, contentType: r.content_type, mediaUrl: mUrl, caption: cap, hashtags: tags });
+          }
+
+          const lockIds = orderedRows.map(r => r.id).join(',');
+          const lockAll = await sbRequest(`/rest/v1/social_publish_queue?id=in.(${lockIds})&status=eq.pending`, {
+            method: 'PATCH',
+            headers: { Prefer: 'return=representation' },
+            body: JSON.stringify({ status: 'processing', updated_at: nowIso })
+          });
+          if (!lockAll.ok || !Array.isArray(lockAll.data) || lockAll.data.length < 3) {
+            // Kısmi kilitlendiyse kilidi geri bırak
+            await sbRequest(`/rest/v1/social_publish_queue?id=in.(${lockIds})&status=eq.processing`, {
+              method: 'PATCH',
+              headers: { Prefer: 'return=minimal' },
+              body: JSON.stringify({ status: 'pending', updated_at: new Date().toISOString() })
+            }).catch(() => {});
+            return res.status(200).json({ ok: true, skipped: true, reason: 'GRID_LOCK_CONTENTION', product_slug: dueTask.product_slug });
+          }
+
+          const gridOut = await publishInstagramGridSimultaneously({
+            posts: resolvedPosts,
+            igUserId,
+            igAccessToken,
+            processingTimeoutMs: 42000,
+            publishGapMs: 2500
+          });
+
+          const doneIso = new Date().toISOString();
+          if (!Array.isArray(state.scheduled_posts)) state.scheduled_posts = [];
+
+          for (const item of resolvedPosts) {
+            const rOut = gridOut.results?.[item.key] || {};
+            if (rOut.ok) {
+              await sbRequest(`/rest/v1/social_publish_queue?id=eq.${item.row.id}`, {
+                method: 'PATCH',
+                headers: { Prefer: 'return=minimal' },
+                body: JSON.stringify({
+                  status: 'published',
+                  media_url: item.mediaUrl,
+                  platform_post_id: String(rOut.postId),
+                  platform_response: rOut.raw || {},
+                  published_at: rOut.publishedAt || doneIso,
+                  updated_at: doneIso
+                })
+              });
+              state.scheduled_posts.unshift({
+                queue_task_id: item.row.id,
+                queue_idempotency_key: item.row.idempotency_key,
+                media_type: item.contentType,
+                slot_type: item.row.slot_label,
+                title: item.row.product_slug,
+                product_slug: item.row.product_slug,
+                caption: item.caption,
+                hashtags: item.hashtags,
+                media_url: item.mediaUrl,
+                scheduled_for: item.row.scheduled_for,
+                status: 'published',
+                platform_post_id: String(rOut.postId),
+                published_at: rOut.publishedAt || doneIso
+              });
+            } else {
+              // Hiçbiri yayınlanmadan işlem zaman aşımına uğradıysa VPS worker'ın tamamlaması için 'pending'e döndür
+              const isTimeoutOnly = gridOut.publishedCount === 0 && /zaman aşımı/i.test(String(rOut.error || ''));
+              await sbRequest(`/rest/v1/social_publish_queue?id=eq.${item.row.id}`, {
+                method: 'PATCH',
+                headers: { Prefer: 'return=minimal' },
+                body: JSON.stringify({
+                  status: isTimeoutOnly ? 'pending' : 'failed',
+                  error_message: rOut.error || 'Grid yayın hatası',
+                  updated_at: doneIso
+                })
+              }).catch(() => {});
+            }
+          }
+
+          if (gridOut.ok) {
+            state.scheduled_posts = state.scheduled_posts.slice(0, 80);
+            await saveInstaState(state, stateKey);
+            const marked = await markCatalogItemPublished(dueTask.product_slug, {
+              platform: 'instagram',
+              queueTaskId: dueTask.id
+            });
+            return res.status(200).json({
+              ok: true,
+              published_grid: true,
+              simultaneous: true,
+              product_slug: dueTask.product_slug,
+              results: gridOut.results,
+              registry_summary: marked?.summary || null
+            });
+          }
+
+          return res.status(gridOut.publishedCount === 0 ? 200 : 500).json({
+            ok: gridOut.publishedCount === 0,
+            deferred_to_worker: gridOut.publishedCount === 0,
+            product_slug: dueTask.product_slug,
+            results: gridOut.results
+          });
+        }
+      }
+
       // Görevi processing durumuna al (mükerrer çalışmayı önle)
       const lockRes = await sbRequest(`/rest/v1/social_publish_queue?id=eq.${dueTask.id}&status=eq.pending`, {
         method: 'PATCH',
@@ -475,16 +616,15 @@ export default async function handler(req, res) {
     const pickedSlug = selection.item.slug;
     const publishFormat = selection.item.publish_format || (selection.item.entity_type === 'collection' ? 'three_post_grid' : 'single_reel');
     const t0 = slots[0]?.time || '10:00';
-    const t1 = slots[1]?.time || '14:30';
-    const t2 = slots[2]?.time || '20:00';
 
-    // Eğer ilk slot saati bugün 15 dakikadan fazla geçtiyse otomatik olarak ertesi günün 10:00/14:30/20:00 döngüsüne planla
+    // Eğer günlük tek yayın saati bugün 15 dakikadan fazla geçtiyse otomatik olarak ertesi günün slotuna planla
     const [h0, m0] = t0.split(':').map(Number);
     const [ch, cm] = currentHHMM.split(':').map(Number);
     const passedToday = (ch * 60 + cm) > (h0 * 60 + m0 + 15);
     const targetDateStr = passedToday
       ? new Date(new Date(`${todayStr}T12:00:00+03:00`).getTime() + 86400000).toISOString().slice(0, 10)
       : todayStr;
+    const simultaneousScheduledIso = new Date(`${targetDateStr}T${t0}:00+03:00`).toISOString();
 
     const cached3 = publishFormat === 'three_post_grid' ? await resolveCached3PostMedia(pickedSlug, 'post03') : null;
 
@@ -493,28 +633,26 @@ export default async function handler(req, res) {
       const hasCached = Boolean(c.post01 && c.post02 && c.post03);
       const baseTitle = selection.item.title || c.title || pickedSlug;
 
+      // 3 gönderinin tamamı AYNI SAATE planlanır; profil ızgarası için sıra POST03 → POST02 → POST01'dir.
       const tripletDefs = [
         {
           postKey: 'post03',
           contentType: 'REELS',
-          slotLabel: `${t0}_IG_1_MO`,
-          time: t0,
+          slotLabel: `${t0}_IG_GRID_POST03`,
           post: c.post03 || null,
           fallbackCaption: `✨ ${baseTitle} — Tasarım Hikayesi & Mimari Çizgiler.\n\nDetaylı bilgi ve özel ölçü talepleriniz için WhatsApp hattımızdan ulaşabilirsiniz.`
         },
         {
           postKey: 'post02',
           contentType: 'CAROUSEL',
-          slotLabel: `${t1}_IG_2_GA`,
-          time: t1,
+          slotLabel: `${t0}_IG_GRID_POST02`,
           post: c.post02 || null,
           fallbackCaption: `📐 ${baseTitle} — Teknik Modül & Ölçü Dağılımı.\n\nTüm modül detayları için görselleri kaydırın.`
         },
         {
           postKey: 'post01',
           contentType: 'REELS',
-          slotLabel: `${t2}_IG_3_BER`,
-          time: t2,
+          slotLabel: `${t0}_IG_GRID_POST01`,
           post: c.post01 || null,
           fallbackCaption: `🏡 ${baseTitle} — Özel Ölçü & Koleksiyon Sunumu.\n\nGlobal Kapak Mobilya | İstanbul`
         }
@@ -535,7 +673,7 @@ export default async function handler(req, res) {
         target_link: null,
         status: 'pending',
         idempotency_key: `instagram_${pickedSlug}_3grid_${td.postKey}_${targetDateStr}`.toLowerCase(),
-        scheduled_for: new Date(`${targetDateStr}T${td.time}:00+03:00`).toISOString()
+        scheduled_for: simultaneousScheduledIso
       }));
 
       const insRes = await sbRequest('/rest/v1/social_publish_queue?on_conflict=idempotency_key', {
@@ -548,11 +686,12 @@ export default async function handler(req, res) {
         ok: true,
         account_profile: accountProfile,
         publish_format: 'three_post_grid',
+        simultaneous: true,
         queued_triplet: true,
         render_status: hasCached ? 'cached_ready' : 'auto_render_pending',
         product_slug: pickedSlug,
         inserted_count: Array.isArray(insRes.data) ? insRes.data.length : 0,
-        scheduled_date: targetDateStr
+        scheduled_for: simultaneousScheduledIso
       });
     }
 

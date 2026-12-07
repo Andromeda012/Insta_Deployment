@@ -42,6 +42,11 @@ const { fetchWithTimeout } = httpClient;
 
 import { startAutonomousScheduler, fetchProductsCatalog, fetchSiteSetting } from './scheduler.js';
 import { buildCatalogEntities, produceCollectionThreePostCampaign } from './collection-format-engine.js';
+import {
+  isInstagramGridTask,
+  resolveGridPostKey,
+  publishInstagramGridSimultaneously
+} from './lib/ig-grid-publisher.js';
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -1109,6 +1114,142 @@ async function claimDirectYouTubeTaskIfReady() {
   }
 }
 
+async function executeInstagramGridBatch(claimedTask) {
+  const { task_id, product_slug } = claimedTask;
+  const igUserId = process.env.META_IG_USER_ID;
+  const igAccessToken = process.env.META_IG_ACCESS_TOKEN;
+  if (!igUserId || !igAccessToken) {
+    throw new Error('Meta Instagram ortam değişkenleri (META_IG_USER_ID, META_IG_ACCESS_TOKEN) eksik!');
+  }
+
+  // Kardeş 3'lü grid görevlerini (pending veya az önce kilitlenmiş) çek
+  const nowIso = new Date().toISOString();
+  const { data: siblingRows } = await supabase
+    .from('social_publish_queue')
+    .select('id, platform, content_type, slot_label, product_slug, media_url, caption, hashtags, idempotency_key, scheduled_for, status')
+    .eq('platform', 'instagram')
+    .eq('product_slug', product_slug)
+    .in('status', ['pending', 'processing'])
+    .lte('scheduled_for', nowIso)
+    .limit(6);
+
+  const byKey = new Map();
+  const claimedKey = resolveGridPostKey(claimedTask);
+  if (claimedKey) {
+    byKey.set(claimedKey, { ...claimedTask, id: claimedTask.task_id });
+  }
+  for (const row of (siblingRows || [])) {
+    if (!isInstagramGridTask(row)) continue;
+    const pk = resolveGridPostKey(row);
+    if (pk && !byKey.has(pk)) byKey.set(pk, row);
+  }
+
+  // Eğer 3'lü set eksikse tekil görev olarak normal akışa düş
+  if (byKey.size < 3) {
+    return null;
+  }
+
+  const orderedRows = ['post03', 'post02', 'post01'].map(k => byKey.get(k));
+  const siblingIds = orderedRows.filter(r => r.id !== task_id && r.status === 'pending').map(r => r.id);
+  const lockedUntil = new Date(Date.now() + 360 * 1000).toISOString();
+  await heartbeatLockExtension(task_id, 360);
+  if (siblingIds.length > 0) {
+    await supabase
+      .from('social_publish_queue')
+      .update({ status: 'processing', worker_id: WORKER_ID, locked_until: lockedUntil, updated_at: nowIso })
+      .in('id', siblingIds)
+      .eq('status', 'pending');
+  }
+
+  // Render gerekliyse tek seferde üret
+  let campaign = null;
+  const needsRender = orderedRows.some(r => String(r.media_url || '').startsWith('auto_render_3post:'));
+  if (needsRender) {
+    const [prods, extStore, aiProfiles] = await Promise.all([
+      fetchProductsCatalog(supabase),
+      fetchSiteSetting(supabase, 'module7_extended_catalog'),
+      fetchSiteSetting(supabase, 'ai_studio_profiles')
+    ]);
+    const entities = buildCatalogEntities(prods || [], extStore || {}, aiProfiles || {});
+    const entity = entities.find(e => e.slug === product_slug);
+    if (!entity) throw new Error(`Katalogda "${product_slug}" koleksiyonu bulunamadı.`);
+    campaign = await produceCollectionThreePostCampaign({ supabase, entity, log: console.log });
+  }
+
+  const posts = orderedRows.map(r => {
+    const pk = resolveGridPostKey(r);
+    const chosen = campaign?.[pk];
+    return {
+      key: pk,
+      row: r,
+      contentType: r.content_type,
+      mediaUrl: chosen ? (chosen.mediaUrlWithCover || chosen.mediaUrl || chosen.videoUrl) : r.media_url,
+      caption: r.caption || chosen?.caption || '',
+      hashtags: r.hashtags || chosen?.hashtags || ''
+    };
+  });
+
+  if (DRY_RUN) {
+    console.log(`[DRY-RUN] Eş zamanlı 3'lü IG grid simüle edildi: ${product_slug} (POST03 → POST02 → POST01)`);
+    for (const p of posts) {
+      if (p.row.id === task_id) continue;
+      await supabase.from('social_publish_queue').update({
+        status: 'dry_run_completed',
+        platform_post_id: `SIMULATED_IG_GRID_${p.key}_${Date.now()}`,
+        updated_at: new Date().toISOString()
+      }).eq('id', p.row.id);
+    }
+    return {
+      handledGrid: true,
+      status: 'dry_run_completed',
+      platformPostId: `SIMULATED_IG_GRID_${claimedKey}_${Date.now()}`,
+      rawResponse: { mode: 'DRY_RUN_SIMULATION', simultaneous: true }
+    };
+  }
+
+  const gridOut = await publishInstagramGridSimultaneously({
+    posts,
+    igUserId,
+    igAccessToken,
+    log: console.log,
+    processingTimeoutMs: 240000,
+    publishGapMs: 3000
+  });
+
+  const doneIso = new Date().toISOString();
+  for (const p of posts) {
+    const rOut = gridOut.results?.[p.key] || {};
+    if (p.row.id === task_id) continue;
+    await supabase.from('social_publish_queue').update({
+      status: rOut.ok ? 'published' : 'failed',
+      media_url: p.mediaUrl,
+      platform_post_id: rOut.postId ? String(rOut.postId) : null,
+      platform_response: rOut.raw || null,
+      error_message: rOut.ok ? null : (rOut.error || 'Grid yayın hatası'),
+      published_at: rOut.ok ? (rOut.publishedAt || doneIso) : null,
+      worker_id: null,
+      locked_until: null,
+      updated_at: doneIso
+    }).eq('id', p.row.id);
+
+    const siblingTaskObj = { ...p.row, task_id: p.row.id };
+    await syncAdminPanelStatus(siblingTaskObj, rOut.ok ? 'published' : 'failed', rOut.postId, rOut.error);
+    if (rOut.ok) await syncInstagramPublishedTracker(siblingTaskObj, rOut.postId);
+  }
+
+  const claimedOut = gridOut.results?.[claimedKey] || {};
+  if (!gridOut.ok && !claimedOut.ok) {
+    throw new Error(claimedOut.error || '3\'lü grid eş zamanlı yayın başarısız.');
+  }
+  return {
+    handledGrid: true,
+    status: claimedOut.ok ? 'published' : 'failed',
+    platformPostId: claimedOut.postId || null,
+    rawResponse: claimedOut.raw || null,
+    errorMessage: claimedOut.ok ? null : (claimedOut.error || null)
+  };
+}
+
 async function pollQueueCycle() {
   if (isShuttingDown || isTaskRunning) return;
 
@@ -1145,7 +1286,8 @@ async function pollQueueCycle() {
     const checkInId = await sendWorkerCronCheckIn(botSlug, 'in_progress');
 
     try {
-      const result = await executePublish(task);
+      const gridResult = isInstagramGridTask(task) ? await executeInstagramGridBatch(task) : null;
+      const result = gridResult || await executePublish(task);
       await sendWorkerCronCheckIn(botSlug, 'ok', { checkInId, durationSeconds: (Date.now() - taskStartMs) / 1000 });
 
       // Görev Sonucunu Kaydet
