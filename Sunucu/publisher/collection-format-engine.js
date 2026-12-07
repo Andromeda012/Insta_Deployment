@@ -1429,11 +1429,20 @@ const CATEGORY_TAGS = {
 function slugTag(s) {
   return '#' + String(s || '').toLocaleLowerCase('tr-TR').replace(/[^a-zçğıöşü0-9]+/g, '');
 }
-export function buildHashtags(entity, platform) {
+export function buildHashtags(entity, platform, aiPlan = null) {
   const cat = String(entity.category || '').toLocaleLowerCase('tr-TR');
-  const tags = [slugTag(BRAND.name), '#novafurniture', '#novahome'];
+  const tags = [slugTag(BRAND.name), '#novafurniture', '#thenovafurniture', '#globalkapakmobilya'];
   if (entity.kind === 'collection') tags.push(slugTag(entity.title) + 'koleksiyonu');
   else tags.push(slugTag(entity.title));
+
+  // Tek seferlik Gemini Vision görsel analizinden gelen bu koleksiyona özel hashtagleri öncelikle harmanla
+  if (Array.isArray(aiPlan?.hashtags) && aiPlan.hashtags.length > 0) {
+    for (const rawTag of aiPlan.hashtags) {
+      const t = String(rawTag || '').trim().toLocaleLowerCase('tr-TR');
+      if (t.startsWith('#') && t.length > 2) tags.push(t);
+    }
+  }
+
   for (const [k, list] of Object.entries(CATEGORY_TAGS)) if (cat.includes(k)) tags.push(...list);
   tags.push('#mobilya', '#evdekorasyonu', '#içmimari', '#dekorasyon', '#furniture', '#interiordesign', '#luxuryfurniture');
   if (platform === 'youtube') tags.unshift('#Shorts');
@@ -1686,7 +1695,7 @@ export async function resolveCollectionHeroFocalPlan(entity, heroBuf = null, {
   if (!skipRemoteCache && plan.source !== 'fallback_heuristic') {
     await writeFocalCacheEntry(supabase, hashKey, plan);
   }
-  log(`[AI Odak] "${entity?.title || 'Koleksiyon'}" -> düzen=${plan.layoutType} (${plan.unitCount} ünite), kural=${plan.focusRule}, odakX=${plan.focusXNorm}, leftCrop=${plan.leftCropPx}px, kaynak=${plan.source}`);
+  log(`[AI Odak] "${entity?.title || 'Koleksiyon'}" -> düzen=${plan.layoutType} (${plan.unitCount} ünite), kural=${plan.focusRule}, odakX=${plan.focusXNorm}, leftCrop=${plan.leftCropPx}px, detay=${plan.details?.length || 0}, hashtag=${plan.hashtags?.length || 0}, kaynak=${plan.source}`);
   return { ...plan, cached: false };
 }
 
@@ -2000,7 +2009,7 @@ export async function renderTriptychCovers(entity) {
  * Slayt 2..N: Her bir alt ürünün kendi doğrulanmış fotoğrafı, türü/adı ve doğrulanmış ölçüleri
  * Son Slayt: Koleksiyon Genel Özellikleri & İletişim Kartı
  */
-export async function renderCollectionPost02Breakdown(entity, triptych = null) {
+export async function renderCollectionPost02Breakdown(entity, triptych = null, focalPlan = null) {
   const sharp = await getSharp();
   const slides = [];
 
@@ -2032,24 +2041,27 @@ export async function renderCollectionPost02Breakdown(entity, triptych = null) {
     slides.push(await pieceSlide(entity, pieces[i], i + 1, maxPieceSlides));
   }
 
-  // Son Slayt: Koleksiyon Genel Özellikleri & İletişim Özeti (eğer 10 slayt sınırını aşmıyorsa)
-  if (slides.length < 10 && entity.features && entity.features.length > 0) {
+  // Son Slayt: Koleksiyon Görsel Detayları & Kalite Standartları (Gemini Vision görsel analizi öncelikli)
+  const summaryFeatures = (Array.isArray(focalPlan?.details) && focalPlan.details.length >= 3)
+    ? focalPlan.details.slice(0, 5)
+    : (entity.features || []).slice(0, 5);
+  if (slides.length < 10 && summaryFeatures.length > 0) {
     const W = CAROUSEL_W, H = CAROUSEL_H;
     const baseImg = await sharp(heroBuf).rotate().resize(W, H, { fit: 'cover', position: 'centre' }).blur(18).modulate({ brightness: 0.35 }).toBuffer();
     let body = '';
     body += textEl({ x: 64, y: 92, text: BRAND.name, size: 24, weight: 700, spacing: 7 });
     body += `<rect x="64" y="220" width="${W - 128}" height="${H - 420}" rx="22" fill="rgba(15,23,42,0.86)" stroke="${BRAND.gold}" stroke-width="2" stroke-opacity="0.65"/>`;
-    body += textEl({ x: W / 2, y: 310, text: 'GENEL ÖZELLİKLER & KALİTE STANDARTLARI', size: 26, weight: 700, fill: BRAND.gold, anchor: 'middle', spacing: 5 });
+    body += textEl({ x: W / 2, y: 310, text: 'MİMARİ DETAYLAR & TASARIM ÖZELLİKLERİ', size: 26, weight: 700, fill: BRAND.gold, anchor: 'middle', spacing: 5 });
     body += textEl({ x: W / 2, y: 370, text: trUpper(entity.title), size: 46, font: TITLE_FONT, weight: 700, fill: '#fff', anchor: 'middle', spacing: 3 });
     body += `<rect x="${W / 2 - 70}" y="400" width="140" height="3" fill="${BRAND.gold}"/>`;
 
     let fy = 480;
-    for (const feat of entity.features.slice(0, 5)) {
+    for (const feat of summaryFeatures) {
       for (const ln of wrapText(`✦  ${feat}`, 44, 2)) {
-        body += textEl({ x: 110, y: fy, text: ln, size: 32, weight: 600, fill: '#f8fafc' });
-        fy += 48;
+        body += textEl({ x: 110, y: fy, text: ln, size: 30, weight: 600, fill: '#f8fafc' });
+        fy += 46;
       }
-      fy += 18;
+      fy += 16;
     }
 
     body += textEl({ x: W / 2, y: H - 120, text: `WhatsApp Sipariş & Bilgi: ${BRAND.whatsapp}`, size: 30, weight: 700, fill: BRAND.gold, anchor: 'middle', spacing: 3 });
@@ -2139,8 +2151,16 @@ function splitPromoTextIntoThreeParts(entity) {
   ];
 }
 
-function buildFeatureCalloutItems(entity) {
-  const feats = Array.isArray(entity.features) ? entity.features.filter(Boolean) : [];
+function buildFeatureCalloutItems(entity, focalPlan = null) {
+  // Tek seferlik Gemini Vision görsel analizinden bu koleksiyona özel 3 callout geldiyse doğrudan kullan
+  if (Array.isArray(focalPlan?.videoCallouts) && focalPlan.videoCallouts.length === 3) {
+    return focalPlan.videoCallouts.map(c => ({
+      title: trUpper(clean(c.title)).slice(0, 28),
+      detail: clean(c.detail).slice(0, 40)
+    }));
+  }
+  const aiDetails = Array.isArray(focalPlan?.details) && focalPlan.details.length >= 3 ? focalPlan.details : [];
+  const feats = aiDetails.length ? aiDetails : (Array.isArray(entity.features) ? entity.features.filter(Boolean) : []);
   const defaults = [
     { title: 'SICAK LED AYDINLATMA', detail: 'Temperli Cam Vitrin & Entegre LED' },
     { title: 'GENİŞ BARİSTA TEZGÂHI', detail: 'Kahve Makinesi & Ekipman Alanı' },
@@ -2148,7 +2168,7 @@ function buildFeatureCalloutItems(entity) {
   ];
   return [0, 1, 2].map(i => {
     const f = clean(feats[i] || '');
-    if (!f || /bergamo/i.test(entity.slug || '')) return defaults[i];
+    if (!f || (!aiDetails.length && /bergamo/i.test(entity.slug || ''))) return defaults[i];
     const parts = f.split(/[:–—-]/).map(x => x.trim()).filter(Boolean);
     if (parts.length >= 2) {
       return {
@@ -2416,7 +2436,7 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
   const studioDir = path.join(path.dirname(resolveMusicLibraryDir()), 'studio');
   const studioFiles = ['clean_p1_9x16.jpg', 'wide_p2_9x16.jpg', 'wide_p3_9x16.jpg'];
   const isBergamo = /bergamo/i.test(entity.slug || entity.title || '');
-  const featCallouts = buildFeatureCalloutItems(entity);
+  const featCallouts = buildFeatureCalloutItems(entity, plan);
 
   const layoutTemplates = [
     {
@@ -2875,7 +2895,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
     const totalFrames = Math.round(duration * FPS);
     const fadeOutStart = duration - 0.85;
     const fadeOutDur = 0.70;
-    const featItems = buildFeatureCalloutItems(entity);
+    const featItems = buildFeatureCalloutItems(entity, plan);
 
     const defaultCallouts = [
       {
@@ -3180,22 +3200,29 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
  * - Post 02 (PRODUCT BREAKDOWN): Alt ürünleri ve doğrulanmış ölçülerini katalog düzeninde listeler.
  * - Post 03 (DESIGN STORY): Tasarım hikayesini, malzeme/doku uyumunu ve yaşam alanı atmosferini anlatır.
  */
-export function buildCollectionPostCaption(entity, postIndex = 1, platform = 'instagram') {
+export function buildCollectionPostCaption(entity, postIndex = 1, platform = 'instagram', focalPlan = null) {
   const name = trUpper(entity.title);
-  const cat = entity.category ? ` | ${entity.category}` : '';
-  const splitInfo = splitCollectionNameIntoThree(entity.title);
   const story = clean(entity.promoQuote || entity.shortDescription || '');
   const cta = `📩 Fiyat ve sipariş bilgisi için DM'den ulaşabilir veya WhatsApp hattımızdan yazabilirsiniz: ${BRAND.whatsapp}`;
+  // Tek seferlik Gemini Vision görsel analizinden gelen bu fotoğrafa özel 4-5 madde (yoksa Modül 7 özellikleri)
+  const visualDetails = (Array.isArray(focalPlan?.details) && focalPlan.details.length >= 3)
+    ? focalPlan.details.slice(0, 5)
+    : (Array.isArray(entity.features) ? entity.features.slice(0, 5) : []);
 
   if (postIndex === 1) {
     // POST 01 — ÜRÜN & ÖLÇÜ TANITIMI
     const lines = [
       `✨ ${name}`,
       '',
-      story || `${entity.title}, çağdaş çizgileri ve özenli işçiliğiyle yaşam alanınıza prestijli bir kimlik kazandırıyor.`,
-      '',
-      cta
+      story || `${entity.title}, çağdaş çizgileri ve özenli işçiliğiyle yaşam alanınıza prestijli bir kimlik kazandırıyor.`
     ];
+    if (visualDetails.length) {
+      lines.push('', 'Öne Çıkan Tasarım Detayları:');
+      for (const d of visualDetails) {
+        lines.push(`✦ ${d}`);
+      }
+    }
+    lines.push('', cta);
     return lines.join('\n');
   }
 
@@ -3203,17 +3230,21 @@ export function buildCollectionPostCaption(entity, postIndex = 1, platform = 'in
     // POST 02 — ÜRÜN DETAYLARI & ÖLÇÜLER
     const lines = [
       `📐 ${name}`,
-      '',
-      `${entity.title} ölçü ve tasarım bilgileri:`,
       ''
     ];
-    for (const p of (entity.pieces || [])) {
-      const d = detailLines(p.dimensions, 1)[0] || p.dimensions || '';
-      lines.push(`▫️ ${p.title}${d ? ' — ' + d : ''}`);
+    if (story) {
+      lines.push(story, '');
     }
-    if (entity.features && entity.features.length) {
+    if (entity.pieces && entity.pieces.length) {
+      lines.push(`${entity.title} ölçü ve modül bilgileri:`, '');
+      for (const p of entity.pieces) {
+        const d = detailLines(p.dimensions, 1)[0] || p.dimensions || '';
+        lines.push(`▫️ ${p.title}${d ? ' — ' + d : ''}`);
+      }
+    }
+    if (visualDetails.length) {
       lines.push('', 'Öne Çıkan Özellikler:');
-      for (const f of entity.features.slice(0, 4)) {
+      for (const f of visualDetails) {
         lines.push(`• ${f}`);
       }
     }
@@ -3221,16 +3252,16 @@ export function buildCollectionPostCaption(entity, postIndex = 1, platform = 'in
     return lines.join('\n');
   }
 
-  // POST 03 — KOLEKSİYON TANITIMI
+  // POST 03 — KOLEKSİYON TANITIMI (Üstte koleksiyonun kendi tanıtım yazısı + hemen altında görsele özel 4-5 AI detayı)
   const lines = [
     `🕯️ ${name}`,
     '',
     story || `Mekanda dinginlik, doku uyumu ve fonksiyonel estetik bir arada.`,
     ''
   ];
-  if (entity.features && entity.features.length) {
+  if (visualDetails.length) {
     lines.push('Mimari & Tasarım Detayları:');
-    for (const f of entity.features.slice(0, 4)) {
+    for (const f of visualDetails) {
       lines.push(`✦ ${f}`);
     }
     lines.push('');
@@ -3248,8 +3279,8 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
   await syncMusicLibraryToSupabase(supabase, log);
 
   // Önbellek anahtarı ön-eki `${slug}:three_post_v3:` korunur (cron & publisher tam uyumlu);
-  // imza sürümü AI Vision odak motoru için v4 olarak yükseltilir.
-  const sig = entitySignature(entity, 'three_post_campaign_v4_ai_focal');
+  // imza sürümü tek-çağrılık AI Vision (odak + görsele özel detaylar + hashtag) için v5 olarak yükseltilir.
+  const sig = entitySignature(entity, 'three_post_campaign_v5_ai_singlecall');
   const cacheKey = `${entity.slug}:three_post_v3:${sig}`;
   const cache = await readCache(supabase);
   if (cache[cacheKey] && cache[cacheKey].post01 && cache[cacheKey].post02 && cache[cacheKey].post03) {
@@ -3257,9 +3288,9 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
   }
 
   const folder = `${RENDER_FOLDER}/${entity.slug}/grid3-${sig}`;
-  log(`[3'lü Koleksiyon Motoru] "${entity.title}" (${entity.slug}) için AI Odaklı 3'lü Grid Kampanyası hazırlanıyor (Müzik Tercihi: ${entity.prefs?.music || 'auto'})...`);
+  log(`[3'lü Koleksiyon Motoru] "${entity.title}" (${entity.slug}) için Tek-Çağrılık AI Odaklı 3'lü Grid Kampanyası hazırlanıyor (Müzik Tercihi: ${entity.prefs?.music || 'auto'})...`);
 
-  // 0. AI Vision Kamera Odak & Düzen Planı (1'li / 2'li / 3'lü otomatik tespiti — tek sefer hesaplanır)
+  // 0. Tek Seferlik Gemini Vision Çağrısı: Kamera Odak/Zoom + Görsele Özel 4-5 Detay + Callout Etiketleri + Hashtagler
   const heroBuf = await loadImage(entity.heroUrl);
   const focalPlan = await resolveCollectionHeroFocalPlan(entity, heroBuf, { supabase, log });
 
@@ -3272,7 +3303,7 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
   const coverRight9x16Url = await uploadFile(supabase, `${folder}/cover-post03-right-9x16.jpg`, triptych.right9x16, 'image/jpeg');
 
   // 2. POST 02 — PRODUCT BREAKDOWN (Carousel)
-  const breakdownSlides = await renderCollectionPost02Breakdown(entity, triptych);
+  const breakdownSlides = await renderCollectionPost02Breakdown(entity, triptych, focalPlan);
   const post02SlideUrls = [];
   for (let i = 0; i < breakdownSlides.length; i++) {
     const sUrl = await uploadFile(supabase, `${folder}/post02-slide-${i + 1}.jpg`, breakdownSlides[i], 'image/jpeg');
@@ -3299,7 +3330,7 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
     try { fs.rmSync(post03Video.workDir, { recursive: true, force: true }); } catch (_) {}
   }
 
-  const hashtags = buildHashtags(entity, 'instagram');
+  const hashtags = buildHashtags(entity, 'instagram', focalPlan);
   const result = {
     slug: entity.slug,
     title: entity.title,
@@ -3315,6 +3346,10 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
       leftCropPx: focalPlan.leftCropPx,
       centerY: focalPlan.centerY,
       source: focalPlan.source,
+      model: focalPlan.model || null,
+      details: focalPlan.details || [],
+      videoCallouts: focalPlan.videoCallouts || [],
+      hashtags: focalPlan.hashtags || [],
       reason: focalPlan.reason
     } : null,
     covers: {
@@ -3333,7 +3368,7 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
       mediaUrlWithCover: `${post01VideoUrl}#cover=${encodeURIComponent(coverLeft9x16Url)}`,
       duration: post01Video.duration,
       musicKey: post01Video.musicKey,
-      caption: buildCollectionPostCaption(entity, 1, 'instagram'),
+      caption: buildCollectionPostCaption(entity, 1, 'instagram', focalPlan),
       hashtags
     },
     post02: {
@@ -3344,7 +3379,7 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
       mediaUrl: JSON.stringify(post02SlideUrls),
       coverUrl: coverCenter4x5Url,
       slideCount: post02SlideUrls.length,
-      caption: buildCollectionPostCaption(entity, 2, 'instagram'),
+      caption: buildCollectionPostCaption(entity, 2, 'instagram', focalPlan),
       hashtags
     },
     post03: {
@@ -3356,7 +3391,7 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
       mediaUrlWithCover: `${post03VideoUrl}#cover=${encodeURIComponent(coverRight9x16Url)}`,
       duration: post03Video.duration,
       musicKey: post03Video.musicKey,
-      caption: buildCollectionPostCaption(entity, 3, 'instagram'),
+      caption: buildCollectionPostCaption(entity, 3, 'instagram', focalPlan),
       hashtags
     }
   };

@@ -12,7 +12,7 @@
 
 import crypto from 'node:crypto';
 
-export const AI_FOCAL_VERSION = 'ai_focal_v1';
+export const AI_FOCAL_VERSION = 'ai_focal_v2';
 export const AI_FOCAL_CACHE_KEY = 'module2_ai_focal_cache';
 
 const MASTER_W = 3840;
@@ -157,13 +157,72 @@ function normalizeDetailPoints(rawPoints) {
   return out;
 }
 
+function sanitizeDetailsList(rawDetails) {
+  if (!Array.isArray(rawDetails)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawDetails) {
+    const cleaned = String(item || '')
+      .replace(/^[\s•✦▫️\-–—*\d.)]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length < 16 || cleaned.length > 165) continue;
+    // Görselden uydurulmuş fiyat, indirim, ölçü (cm/mm) veya link içeren maddeleri ele
+    if (/(?:₺|\bTL\b|fiyat|indirim|kampanya|garanti|https?:|#|\b\d+\s*(?:cm|mm|mt)\b)/i.test(cleaned)) continue;
+    const key = cleaned.toLocaleLowerCase('tr-TR');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+function sanitizeVideoCallouts(rawCallouts) {
+  if (!Array.isArray(rawCallouts) || rawCallouts.length < 3) return [];
+  const out = [];
+  for (let i = 0; i < 3; i++) {
+    const c = rawCallouts[i];
+    if (!c || typeof c !== 'object') return [];
+    const title = String(c.title || '').replace(/\s+/g, ' ').trim().toLocaleUpperCase('tr-TR').slice(0, 26);
+    const detail = String(c.detail || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (title.length < 4 || detail.length < 6) return [];
+    if (/(?:₺|\bTL\b|fiyat|indirim|https?:|#|\b\d+\s*(?:cm|mm)\b)/i.test(`${title} ${detail}`)) return [];
+    out.push({ title, detail });
+  }
+  return out;
+}
+
+function sanitizeHashtagsList(rawTags) {
+  if (!Array.isArray(rawTags)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of rawTags) {
+    const base = String(raw || '')
+      .trim()
+      .replace(/^#+/, '')
+      .replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ]+/g, '')
+      .toLocaleLowerCase('tr-TR');
+    if (base.length < 3 || base.length > 34) continue;
+    const tag = `#${base}`;
+    if (seen.has(tag)) continue;
+    seen.add(tag);
+    out.push(tag);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 /**
- * Doğrulanmış ünite listesi + isteğe bağlı AI detay noktalarından eksiksiz
- * kamera odak, kırpma, pan ve Sahne 4 callout planı üretir.
+ * Doğrulanmış ünite listesi + isteğe bağlı AI detay noktaları, 4-5 görsel özellik maddesi,
+ * video callout etiketleri ve hashtaglerden eksiksiz plan üretir.
  */
 export function buildGeometricFocalPlan({
   units: rawUnits = [],
   detailPoints: rawDetailPoints = [],
+  details: rawDetails = [],
+  videoCallouts: rawVideoCallouts = [],
+  hashtags: rawHashtags = [],
   source = 'fallback_heuristic',
   model = null,
   notes = '',
@@ -356,6 +415,10 @@ export function buildGeometricFocalPlan({
         ? `3 bağımsız ünite tespit edildi. Kamera merkezdeki 2. üniteye (x=${focusXNorm}) kilitlendi.`
         : `${units.length} ünite tespit edildi. Kamera merkeze en yakın #${focusedUnitIndex + 1} üniteye (x=${focusXNorm}) kilitlendi.`;
 
+  const details = sanitizeDetailsList(rawDetails);
+  const videoCallouts = sanitizeVideoCallouts(rawVideoCallouts);
+  const hashtags = sanitizeHashtagsList(rawHashtags);
+
   return {
     version: AI_FOCAL_VERSION,
     source,
@@ -374,6 +437,9 @@ export function buildGeometricFocalPlan({
     cropNormRange: { x1: round3(cropX1Norm), x2: round3(cropX2Norm) },
     pan,
     callouts,
+    details,
+    videoCallouts,
+    hashtags,
     reason: notes ? `${defaultReason} (${String(notes).slice(0, 160)})` : defaultReason
   };
 }
@@ -449,22 +515,27 @@ export async function analyzeHeroWithGeminiVision({
   if (!imageBase64) throw new Error('imageBase64 zorunludur.');
 
   const prompt = [
-    'You are an architectural interior-photography computer-vision analyzer for a luxury furniture brand.',
+    'You are an architectural interior-photography computer-vision & luxury furniture copy analyzer for a Turkish furniture brand.',
     `Collection title: "${title || 'Furniture Collection'}", category: "${category || 'Furniture'}".`,
-    'Detect ONLY the main showcased furniture cabinet/wardrobe/coffee-bar/dresser/console UNITS that belong to the furniture collection.',
-    'STRICT EXCLUSIONS: Do NOT include cafe tables, dining chairs, bar stools, armchairs, sofas, rugs, windows, plants, framed wall art, pendant lamps, or background stone archways.',
-    'UNIT COUNTING RULE:',
-    '- Count as SEPARATE units ONLY when there is a visible open physical gap (empty wall, archway, doorway, or open floor space) separating freestanding modules (e.g., 3 freestanding cabinets = 3 units; 2 freestanding cabinets separated by an archway or wall = 2 units).',
-    '- If side vitrine towers and a central counter/cabinet are physically joined flush together with NO gap between them (one continuous connected furniture piece), return ONE single bounding box covering the whole connected unit (layout_type = "single").',
-    'COORDINATE FORMAT: Use integer coordinates 0 to 1000 as [ymin, xmin, ymax, xmax] where 0=top/left and 1000=bottom/right.',
-    'Sort units strictly from LEFT to RIGHT by xmin.',
-    'Also identify 3 representative visual detail points [y, x] (0..1000) strictly INSIDE the TARGET unit:',
-    '- If 2 units: TARGET unit is the LEFT unit (index 0).',
-    '- If 3 units: TARGET unit is the CENTER unit (index 1).',
-    '- If 1 unit: TARGET unit is that single unit (index 0).',
-    'The 3 detail points should correspond to (1) upper glass/LED/crown detail, (2) middle countertop/handle/niche detail, (3) lower cabinet door/drawer detail on the TARGET unit.',
-    'Respond ONLY with strict JSON matching this schema:',
-    '{"layout_type":"single|double|triple|multi","units":[{"label":"short Turkish name","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"notes":"1 short Turkish sentence"}'
+    'Perform TWO jobs in ONE single JSON output based STRICTLY on what is visibly shown in THIS specific photo:',
+    '',
+    'JOB 1 — FURNITURE UNIT DETECTION & CAMERA ZOOM POINTS:',
+    '- Detect ONLY the main showcased furniture cabinet/wardrobe/coffee-bar/dresser/console UNITS that belong to the furniture collection.',
+    '- STRICT EXCLUSIONS: Do NOT include cafe tables, dining chairs, bar stools, armchairs, sofas, rugs, windows, plants, framed wall art, pendant lamps, or background stone archways.',
+    '- UNIT COUNTING RULE:',
+    '  * Count as SEPARATE units ONLY when there is a visible open physical gap (empty wall, archway, doorway, or open floor space) separating freestanding modules (e.g., 3 freestanding cabinets = 3 units; 2 freestanding cabinets separated by an archway or wall = 2 units).',
+    '  * If side vitrine towers and a central counter/cabinet are physically joined flush together with NO gap between them (one continuous connected furniture piece), return ONE single bounding box covering the whole connected unit (layout_type = "single").',
+    '- COORDINATE FORMAT: Integer coordinates 0..1000 as [ymin, xmin, ymax, xmax] (0=top/left, 1000=bottom/right). Sort units strictly LEFT to RIGHT by xmin.',
+    '- Identify 3 visual zoom/detail points [y, x] (0..1000) strictly INSIDE the TARGET unit (2 units -> LEFT unit index 0; 3 units -> CENTER unit index 1; 1 unit -> single unit index 0): (1) upper detail, (2) middle detail, (3) lower detail.',
+    '',
+    'JOB 2 — PHOTO-SPECIFIC SOCIAL MEDIA DETAILS, CALLOUT LABELS & HASHTAGS (TURKISH):',
+    '- "details": Write 4 or 5 concise, elegant Turkish bullet points (each 45-120 chars, NO bullet symbol, NO emojis, NO hashtags) describing ONLY the visible design details unique to THIS exact furniture photo (e.g., exact door profile/grooves, glass frame color/arch shape, interior warm LED lighting if visible, handle style/metal finish, wood countertop texture, color palette, modular structure). Make every bullet specific to THIS photo so two different coffee bars never get identical generic bullets.',
+    '- STRICT HONESTY RULE: NEVER invent numeric dimensions (cm/mm), prices, discounts, warranty, or invisible hardware specs.',
+    '- "video_callouts": Write 3 ultra-short Turkish callout pairs matching the 3 detail_points (upper, middle, lower) on the target unit: each {"title":"MAX 24 CHARS UPPERCASE","detail":"max 38 chars concise description"}.',
+    '- "hashtags": Generate 8 to 11 relevant Turkish social media hashtags (starting with #, lowercase, no spaces) tailored specifically to THIS furniture design, style, color, and category (do not repeat brand names; brand tags are merged in code).',
+    '',
+    'Respond ONLY with strict JSON matching this exact schema:',
+    '{"layout_type":"single|double|triple|multi","units":[{"label":"short Turkish name","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"details":["detail 1","detail 2","detail 3","detail 4","detail 5"],"video_callouts":[{"title":"UPPER TITLE","detail":"short detail"},{"title":"MIDDLE TITLE","detail":"short detail"},{"title":"LOWER TITLE","detail":"short detail"}],"hashtags":["#tag1","#tag2"],"notes":"1 short Turkish sentence"}'
   ].join('\n');
 
   const discovered = await discoverActiveGeminiFlashModels(key);
@@ -484,8 +555,8 @@ export async function analyzeHeroWithGeminiVision({
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const generationConfig = {
-        temperature: 0.1,
-        maxOutputTokens: 1600,
+        temperature: 0.25,
+        maxOutputTokens: 2400,
         responseMimeType: 'application/json'
       };
       // Sadece gemini-2.5 serisinde thinkingBudget=0 uygula; 3.x serisinde varsayılan şemayı koru
@@ -540,6 +611,9 @@ export async function analyzeHeroWithGeminiVision({
       return buildGeometricFocalPlan({
         units: Array.isArray(parsed.units) ? parsed.units : [],
         detailPoints: Array.isArray(parsed.detail_points) ? parsed.detail_points : [],
+        details: Array.isArray(parsed.details) ? parsed.details : [],
+        videoCallouts: Array.isArray(parsed.video_callouts) ? parsed.video_callouts : [],
+        hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags : [],
         source: 'gemini_vision',
         model: activeModel,
         notes: parsed.notes || '',
