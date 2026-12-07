@@ -1431,7 +1431,8 @@ function slugTag(s) {
 }
 export function buildHashtags(entity, platform, aiPlan = null) {
   const cat = String(entity.category || '').toLocaleLowerCase('tr-TR');
-  const tags = [slugTag(BRAND.name), '#novafurniture', '#thenovafurniture', '#globalkapakmobilya'];
+  const brandTag = '#' + String(BRAND.name || 'novafurniture').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const tags = [brandTag, '#novafurniture', '#thenovafurniture', '#globalkapakmobilya'];
   if (entity.kind === 'collection') tags.push(slugTag(entity.title) + 'koleksiyonu');
   else tags.push(slugTag(entity.title));
 

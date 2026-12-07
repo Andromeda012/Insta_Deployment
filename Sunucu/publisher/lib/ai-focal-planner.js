@@ -542,89 +542,93 @@ export async function analyzeHeroWithGeminiVision({
   const candidateModels = [...new Set([
     ...(model ? [model] : []),
     'gemini-flash-lite-latest',
-    'gemini-2.5-flash-lite',
+    'gemini-3.5-flash-lite',
     ...discovered,
     'gemini-flash-latest'
-  ])].slice(0, 5);
+  ])].filter(m => m !== 'gemini-2.5-flash-lite' && m !== 'gemini-2.5-flash').slice(0, 5);
 
   const attemptLogs = [];
   let lastErr = null;
-  for (const activeModel of candidateModels) {
-    const tStart = Date.now();
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const generationConfig = {
-        temperature: 0.25,
-        maxOutputTokens: 2400,
-        responseMimeType: 'application/json'
-      };
-      // Sadece gemini-2.5 serisinde thinkingBudget=0 uygula; 3.x serisinde varsayılan şemayı koru
-      if (/gemini-2\.5/i.test(activeModel)) {
-        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  for (let mIdx = 0; mIdx < candidateModels.length; mIdx++) {
+    const activeModel = candidateModels[mIdx];
+    // 503/429 geçici yoğunluklarda ilk iki model için 1 kez kısa bekleme ile yeniden dene
+    const maxRetries = mIdx < 2 ? 2 : 1;
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      if (attempt > 0) {
+        await new Promise(r => setTimeout(r, 1500 * attempt));
       }
+      const tStart = Date.now();
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const generationConfig = {
+          temperature: 0.25,
+          maxOutputTokens: 2400,
+          responseMimeType: 'application/json'
+        };
 
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(activeModel)}:generateContent`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': key
-        },
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { inline_data: { mime_type: mimeType, data: imageBase64 } },
-              { text: prompt }
-            ]
-          }],
-          generationConfig
-        }),
-        signal: ctrl.signal
-      });
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(activeModel)}:generateContent`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': key
+          },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { inline_data: { mime_type: mimeType, data: imageBase64 } },
+                { text: prompt }
+              ]
+            }],
+            generationConfig
+          }),
+          signal: ctrl.signal
+        });
 
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        const msg = `${activeModel} HTTP ${res.status} (${Date.now() - tStart}ms): ${errText.slice(0, 140)}`;
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          const msg = `${activeModel} HTTP ${res.status} (${Date.now() - tStart}ms): ${errText.slice(0, 140)}`;
+          attemptLogs.push(msg);
+          lastErr = new Error(attemptLogs.join(' | '));
+          if (res.status === 503 || res.status === 429) continue; // kısa bekleme + yeniden dene
+          break; // 404/400 → sonraki modele geç
+        }
+
+        const data = await res.json();
+        const rawText = (data?.candidates?.[0]?.content?.parts || [])
+          .filter(p => !p.thought)
+          .map(p => p.text || '')
+          .join('\n')
+          .trim();
+
+        if (!rawText) {
+          const msg = `${activeModel} boş yanıt (${Date.now() - tStart}ms)`;
+          attemptLogs.push(msg);
+          lastErr = new Error(attemptLogs.join(' | '));
+          break;
+        }
+
+        const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+        const parsed = JSON.parse(cleanedJson);
+
+        return buildGeometricFocalPlan({
+          units: Array.isArray(parsed.units) ? parsed.units : [],
+          detailPoints: Array.isArray(parsed.detail_points) ? parsed.detail_points : [],
+          details: Array.isArray(parsed.details) ? parsed.details : [],
+          videoCallouts: Array.isArray(parsed.video_callouts) ? parsed.video_callouts : [],
+          hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags : [],
+          source: 'gemini_vision',
+          model: activeModel,
+          notes: parsed.notes || '',
+          pieceCountHint
+        });
+      } catch (err) {
+        const msg = `${activeModel} err (${Date.now() - tStart}ms): ${err.message}`;
         attemptLogs.push(msg);
-        lastErr = new Error(msg);
-        if (res.status === 404 || res.status === 400 || res.status === 429) continue;
-        throw lastErr;
+        lastErr = new Error(attemptLogs.join(' | '));
+      } finally {
+        clearTimeout(timer);
       }
-
-      const data = await res.json();
-      const rawText = (data?.candidates?.[0]?.content?.parts || [])
-        .filter(p => !p.thought)
-        .map(p => p.text || '')
-        .join('\n')
-        .trim();
-
-      if (!rawText) {
-        const msg = `${activeModel} boş yanıt (${Date.now() - tStart}ms)`;
-        attemptLogs.push(msg);
-        lastErr = new Error(msg);
-        continue;
-      }
-
-      const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-      const parsed = JSON.parse(cleanedJson);
-
-      return buildGeometricFocalPlan({
-        units: Array.isArray(parsed.units) ? parsed.units : [],
-        detailPoints: Array.isArray(parsed.detail_points) ? parsed.detail_points : [],
-        details: Array.isArray(parsed.details) ? parsed.details : [],
-        videoCallouts: Array.isArray(parsed.video_callouts) ? parsed.video_callouts : [],
-        hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags : [],
-        source: 'gemini_vision',
-        model: activeModel,
-        notes: parsed.notes || '',
-        pieceCountHint
-      });
-    } catch (err) {
-      const msg = `${activeModel} err (${Date.now() - tStart}ms): ${err.message}`;
-      attemptLogs.push(msg);
-      lastErr = new Error(attemptLogs.join(' | '));
-    } finally {
-      clearTimeout(timer);
     }
   }
 
