@@ -517,9 +517,15 @@
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
       <div>
         <h2 id="boxEditorTitle" style="margin:0;font-size:16px;">🎯 Kırpma &amp; Zoom Kutuları</h2>
-        <div style="font-size:12px;color:var(--muted);">Yukarıdan hedef parçayı seçip görsel üzerinde farenizle dikdörtgen çizin.</div>
+        <div id="boxEditorHint" style="font-size:12px;color:var(--muted);">Yukarıdan hedef parçayı seçip görsel üzerinde farenizle dikdörtgen çizin.</div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <div id="zoomScaleGroup" style="display:none;align-items:center;gap:4px;">
+          <span style="font-size:11px;color:var(--muted);margin-right:2px;">Yakınlık:</span>
+          <button type="button" class="btn btn-secondary btn-sm zoom-scale-btn" data-scale="0.40" onclick="setEditorZoomScale(0.40)">Yakın (%40)</button>
+          <button type="button" class="btn btn-secondary btn-sm zoom-scale-btn" data-scale="0.50" onclick="setEditorZoomScale(0.50)">Dengeli (%50)</button>
+          <button type="button" class="btn btn-secondary btn-sm zoom-scale-btn" data-scale="0.62" onclick="setEditorZoomScale(0.62)">Geniş (%62)</button>
+        </div>
         <button type="button" class="btn btn-secondary btn-sm" id="btnHingeToggle" style="display:none;border-color:#facc15;color:#fde047;" onclick="toggleEditorHingeSide()">◧ Menteşe: Sol</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnBoxAutoAi" onclick="autoFillEditorBoxes()">✨ AI ile Öner</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnBoxAddProd" style="display:none;" onclick="addSceneProductSlot()">+ Ürün Kutusu</button>
@@ -528,6 +534,7 @@
       </div>
     </div>
     <div class="box-slots-bar" id="boxSlotsBar"></div>
+    <div class="box-slots-bar" id="sceneNamesBar" style="display:none;gap:8px;align-items:center;"></div>
     <div class="box-canvas-stage">
       <canvas id="boxEditorCanvas"></canvas>
     </div>
@@ -1143,6 +1150,18 @@ async function cutoutWithContext(fullImg, box, label, solidInterior = false) {
 
 const BOX_COLORS = ['#38bdf8', '#22c55e', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6'];
 
+function computeCenterZoomBox(cx, cy, scale = 0.50) {
+  const s = Math.max(0.25, Math.min(0.85, Number(scale) || 0.50));
+  const span = Math.round(s * 1000);
+  const xmin = Math.max(0, Math.min(1000 - span, Math.round(cx - span / 2)));
+  const ymin = Math.max(0, Math.min(1000 - span, Math.round(cy - span / 2)));
+  return [ymin, xmin, ymin + span, xmin + span];
+}
+
+function escapeEditorAttr(v) {
+  return String(v || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 function drawBoxEditorCanvas() {
   const canvas = document.getElementById('boxEditorCanvas');
   if (!canvas || !_boxEditorState?.img) return;
@@ -1182,10 +1201,24 @@ function drawBoxEditorCanvas() {
       ctx.moveTo(hx, y);
       ctx.lineTo(hx, y + h);
       ctx.stroke();
+    } else if (slot.kind === 'zoom') {
+      const [cy, cx] = Array.isArray(slot.center) ? slot.center : [(ymin + ymax) / 2, (xmin + xmax) / 2];
+      const px = (cx / 1000) * canvas.width;
+      const py = (cy / 1000) * canvas.height;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(px - 14, py); ctx.lineTo(px + 14, py);
+      ctx.moveTo(px, py - 14); ctx.lineTo(px, py + 14);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
     }
 
     ctx.font = 'bold 12px "Plus Jakarta Sans", sans-serif';
-    const tag = `${slot.label}${isSel ? ' (Seçili)' : ''}`;
+    const tag = `${(slot.label || '').trim() || 'Ürün'}${isSel ? ' (Seçili)' : ''}`;
     const tw = ctx.measureText(tag).width + 12;
     const ty = Math.max(20, y);
     ctx.fillStyle = color;
@@ -1201,8 +1234,10 @@ function renderBoxEditorSlots() {
   bar.innerHTML = _boxEditorState.slots.map((s, idx) => {
     const c = BOX_COLORS[idx % BOX_COLORS.length];
     const has = Array.isArray(s.box_2d) ? ' ✓' : '';
-    return `<button type="button" class="box-slot-pill ${idx === _boxEditorState.activeIdx ? 'active' : ''}" onclick="selectBoxEditorSlot(${idx})"><span style="width:9px;height:9px;border-radius:50%;background:${c};display:inline-block;"></span>${s.label}${has}</button>`;
+    const displayLabel = escapeEditorAttr((s.label || '').trim() || 'Ana Ürün');
+    return `<button type="button" id="boxSlotPill_${idx}" class="box-slot-pill ${idx === _boxEditorState.activeIdx ? 'active' : ''}" onclick="selectBoxEditorSlot(${idx})"><span style="width:9px;height:9px;border-radius:50%;background:${c};display:inline-block;"></span><span class="slot-label">${displayLabel}${has}</span></button>`;
   }).join('');
+
   const hBtn = document.getElementById('btnHingeToggle');
   const active = _boxEditorState.slots[_boxEditorState.activeIdx];
   if (hBtn) {
@@ -1214,7 +1249,82 @@ function renderBoxEditorSlots() {
       hBtn.style.display = 'none';
     }
   }
+
+  const zGroup = document.getElementById('zoomScaleGroup');
+  if (zGroup) {
+    const showZoomScale = _boxEditorState.mode === 'zoom' && active?.kind === 'zoom';
+    zGroup.style.display = showZoomScale ? 'inline-flex' : 'none';
+    const curScale = _boxEditorState.zoomScale || 0.50;
+    zGroup.querySelectorAll('.zoom-scale-btn').forEach(btn => {
+      const match = Math.abs(parseFloat(btn.dataset.scale || '0.5') - curScale) < 0.02;
+      btn.classList.toggle('btn-primary', match);
+      btn.classList.toggle('btn-secondary', !match);
+    });
+  }
+
+  const hintEl = document.getElementById('boxEditorHint');
+  if (hintEl) {
+    if (_boxEditorState.mode === 'scene') {
+      hintEl.textContent = 'Sol/Sağ dekor ve kesilecek ürünü dikdörtgenle çizin; sahne ürününün dosya adını aşağıya yazın.';
+    } else if (active?.kind === 'zoom') {
+      hintEl.textContent = 'Yakınlaştırmak istediğiniz noktanın MERKEZİNE tıklayın — kamera tüm görsellerle birebir oranda yakınlaştırır.';
+    } else {
+      hintEl.textContent = 'Yalnızca açılacak kapak/çekmece kapağını sıkıca çizin (üstteki çekmece varsa dahil etmeyin) ve menteşe kenarını seçin.';
+    }
+  }
+
+  const namesBar = document.getElementById('sceneNamesBar');
+  if (namesBar) {
+    if (_boxEditorState.mode === 'scene') {
+      const prodSlots = _boxEditorState.slots
+        .map((s, idx) => ({ s, idx }))
+        .filter(item => item.s.kind === 'product');
+      namesBar.style.display = 'flex';
+      namesBar.innerHTML = prodSlots.map(({ s, idx }, pIdx) => {
+        const c = BOX_COLORS[idx % BOX_COLORS.length];
+        return `<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);background:rgba(255,255,255,0.04);padding:5px 9px;border-radius:8px;border:1px solid var(--border);"><span style="width:8px;height:8px;border-radius:50%;background:${c};display:inline-block;"></span><span style="color:var(--muted);">Ürün ${pIdx + 1} Adı:</span><input type="text" value="${escapeEditorAttr(s.label)}" placeholder="Örn: Lahey Kahve Köşesi" oninput="renameSceneSlot(${idx}, this.value)" style="background:#0b0e14;color:var(--text);border:1px solid rgba(255,255,255,0.16);border-radius:6px;padding:4px 8px;font-size:12px;width:190px;" />${prodSlots.length > 1 ? `<button type="button" onclick="removeSceneProductSlot(${idx})" title="Bu ürün kutusunu sil" style="background:none;border:none;color:#f87171;cursor:pointer;font-size:13px;padding:0 2px;">✕</button>` : ''}</label>`;
+      }).join('');
+    } else {
+      namesBar.style.display = 'none';
+      namesBar.innerHTML = '';
+    }
+  }
 }
+
+window.setEditorZoomScale = function (scale) {
+  if (!_boxEditorState) return;
+  _boxEditorState.zoomScale = Math.max(0.25, Math.min(0.85, Number(scale) || 0.50));
+  _boxEditorState.slots.forEach(s => {
+    if (s.kind === 'zoom' && Array.isArray(s.box_2d)) {
+      const c = Array.isArray(s.center) ? s.center : [(s.box_2d[0] + s.box_2d[2]) / 2, (s.box_2d[1] + s.box_2d[3]) / 2];
+      s.center = c;
+      s.box_2d = computeCenterZoomBox(c[1], c[0], _boxEditorState.zoomScale);
+    }
+  });
+  renderBoxEditorSlots();
+  drawBoxEditorCanvas();
+};
+
+window.renameSceneSlot = function (idx, val) {
+  if (!_boxEditorState?.slots[idx]) return;
+  _boxEditorState.slots[idx].label = val;
+  const span = document.querySelector(`#boxSlotPill_${idx} .slot-label`);
+  if (span) {
+    const has = Array.isArray(_boxEditorState.slots[idx].box_2d) ? ' ✓' : '';
+    span.textContent = `${String(val || '').trim() || 'Ana Ürün'}${has}`;
+  }
+  drawBoxEditorCanvas();
+};
+
+window.removeSceneProductSlot = function (idx) {
+  if (!_boxEditorState || _boxEditorState.mode !== 'scene') return;
+  const prodCount = _boxEditorState.slots.filter(s => s.kind === 'product').length;
+  if (prodCount <= 1) return;
+  _boxEditorState.slots.splice(idx, 1);
+  _boxEditorState.activeIdx = Math.max(0, Math.min(_boxEditorState.activeIdx, _boxEditorState.slots.length - 1));
+  renderBoxEditorSlots();
+  drawBoxEditorCanvas();
+};
 
 window.toggleEditorHingeSide = function () {
   if (!_boxEditorState) return;
@@ -1233,7 +1343,10 @@ window.selectBoxEditorSlot = function (idx) {
 window.clearActiveEditorSlot = function () {
   if (!_boxEditorState) return;
   const slot = _boxEditorState.slots[_boxEditorState.activeIdx];
-  if (slot) slot.box_2d = null;
+  if (slot) {
+    slot.box_2d = null;
+    slot.center = null;
+  }
   renderBoxEditorSlots();
   drawBoxEditorCanvas();
 };
@@ -1256,31 +1369,48 @@ window.autoFillEditorBoxes = async function () {
   try {
     if (_boxEditorState.mode === 'scene') {
       const mainType = document.getElementById('packType')?.value || 'kahve_kosesi';
+      const existingProdLabels = _boxEditorState.slots
+        .filter(s => s.kind === 'product')
+        .map(s => String(s.label || '').trim());
       const data = await callModule9Api('detect-scene', 'POST', {
         imageBase64: masterInfo.apiDataUrl,
         packType: mainType,
         packName: document.getElementById('packName')?.value || '',
-        pieceCountHint: Math.max(1, subPieces.length || 2)
+        pieceCountHint: Math.max(1, existingProdLabels.length || 1)
       });
       const nextSlots = [
         { key: 'left_decor', kind: 'left_decor', label: 'Sol Dekor', box_2d: data.left_decor?.box_2d || null },
         { key: 'right_decor', kind: 'right_decor', label: 'Sağ Dekor', box_2d: data.right_decor?.box_2d || null }
       ];
       (data.products || []).forEach((p, idx) => {
-        nextSlots.push({ key: `product_${idx + 1}`, kind: 'product', label: p.label || `Sahne Ürünü ${idx + 1}`, box_2d: p.box_2d || null });
+        const prevName = existingProdLabels[idx];
+        const useLabel = (prevName && !/^Sahne Ürünü \d+$/.test(prevName) && prevName !== 'Ana Ürün')
+          ? prevName
+          : (p.label || (idx === 0 ? 'Ana Ürün' : `Sahne Ürünü ${idx + 1}`));
+        nextSlots.push({ key: `product_${idx + 1}`, kind: 'product', label: useLabel, box_2d: p.box_2d || null });
       });
       _boxEditorState.slots = nextSlots;
       _boxEditorState.activeIdx = Math.min(_boxEditorState.activeIdx, nextSlots.length - 1);
     } else {
       const p = _boxEditorState.piece;
       const effType = _boxEditorState.effType;
+      const zScale = _boxEditorState.zoomScale || 0.50;
       for (const s of _boxEditorState.slots) {
         const res = await callModule9Api('detect-macro', 'POST', {
           imageBase64: p.apiDataUrl,
           viewKey: s.key,
           pieceType: effType
         });
-        if (Array.isArray(res.box_2d)) s.box_2d = res.box_2d;
+        if (Array.isArray(res.box_2d)) {
+          if (s.kind === 'zoom') {
+            const cy = Math.round((res.box_2d[0] + res.box_2d[2]) / 2);
+            const cx = Math.round((res.box_2d[1] + res.box_2d[3]) / 2);
+            s.center = [cy, cx];
+            s.box_2d = computeCenterZoomBox(cx, cy, zScale);
+          } else {
+            s.box_2d = res.box_2d;
+          }
+        }
       }
     }
     renderBoxEditorSlots();
@@ -1296,7 +1426,8 @@ window.autoFillEditorBoxes = async function () {
 window.openSceneBoxEditor = function () {
   if (!masterInfo?.fullImg) return alert('Önce ana tanıtım görselini yükleyin.');
   const existing = masterCustomBoxes;
-  const prodCount = Math.max(1, existing?.products?.length || subPieces.length || 2);
+  const prodCount = existing?.products?.length ? existing.products.length : 1;
+  const defaultPackName = document.getElementById('packName')?.value?.trim() || '';
   const slots = [
     { key: 'left_decor', kind: 'left_decor', label: 'Sol Dekor', box_2d: existing?.left_decor?.box_2d || null },
     { key: 'right_decor', kind: 'right_decor', label: 'Sağ Dekor', box_2d: existing?.right_decor?.box_2d || null }
@@ -1305,11 +1436,11 @@ window.openSceneBoxEditor = function () {
     slots.push({
       key: `product_${i + 1}`,
       kind: 'product',
-      label: existing?.products?.[i]?.label || subPieces[i]?.name || `Sahne Ürünü ${i + 1}`,
+      label: existing?.products?.[i]?.label || (i === 0 && defaultPackName ? defaultPackName : (prodCount === 1 ? 'Ana Ürün' : `Sahne Ürünü ${i + 1}`)),
       box_2d: existing?.products?.[i]?.box_2d || null
     });
   }
-  _boxEditorState = { mode: 'scene', img: masterInfo.fullImg, slots, activeIdx: 2 };
+  _boxEditorState = { mode: 'scene', img: masterInfo.fullImg, slots, activeIdx: 2, zoomScale: 0.50 };
   document.getElementById('boxEditorTitle').textContent = '🎯 Ana Sahne Kırpma Kutuları (Sol/Sağ Dekor & Ürünler)';
   document.getElementById('btnBoxAddProd').style.display = 'inline-flex';
   renderBoxEditorSlots();
@@ -1324,14 +1455,25 @@ window.openPieceZoomEditor = function (pieceId) {
   const effType = piece.subType === 'inherit' ? mainType : piece.subType;
   const editorViews = getViewsForType(effType).filter(v => ZOOM_VIEW_KEYS.has(v.key) || v.key === 'kapak_acik' || v.key === 'cekmece_acik');
   if (!editorViews.length) return;
-  const slots = editorViews.map(v => ({
-    key: v.key,
-    kind: (v.key === 'kapak_acik' || v.key === 'cekmece_acik') ? 'door' : 'zoom',
-    label: v.key === 'kapak_acik' ? 'Açılacak Kapak Sınırı' : (v.key === 'cekmece_acik' ? 'Açılacak Çekmece Sınırı' : v.label),
-    box_2d: piece.customZoomBoxes?.[v.key] || null
-  }));
-  _boxEditorState = { mode: 'zoom', piece, effType, img: piece.fullImg, slots, activeIdx: 0, hingeSide: piece.hingeSide || 'left' };
-  document.getElementById('boxEditorTitle').textContent = `🎯 Kapak/Çekmece Sınırı & Zoom — ${piece.name}`;
+  const zoomScale = piece.zoomScale || 0.50;
+  const slots = editorViews.map(v => {
+    const isDoor = v.key === 'kapak_acik' || v.key === 'cekmece_acik';
+    const rawBox = piece.customZoomBoxes?.[v.key] || null;
+    const savedCenter = piece.customZoomCenters?.[v.key]
+      || (!isDoor && Array.isArray(rawBox) ? [Math.round((rawBox[0] + rawBox[2]) / 2), Math.round((rawBox[1] + rawBox[3]) / 2)] : null);
+    const box_2d = (!isDoor && Array.isArray(savedCenter))
+      ? computeCenterZoomBox(savedCenter[1], savedCenter[0], zoomScale)
+      : rawBox;
+    return {
+      key: v.key,
+      kind: isDoor ? 'door' : 'zoom',
+      label: v.key === 'kapak_acik' ? 'Açılacak Kapak Sınırı' : (v.key === 'cekmece_acik' ? 'Açılacak Çekmece Sınırı' : v.label),
+      box_2d,
+      center: savedCenter
+    };
+  });
+  _boxEditorState = { mode: 'zoom', piece, effType, img: piece.fullImg, slots, activeIdx: 0, hingeSide: piece.hingeSide || 'left', zoomScale };
+  document.getElementById('boxEditorTitle').textContent = `🎯 Kapak/Çekmece Sınırı & Merkez Zoom — ${piece.name}`;
   document.getElementById('btnBoxAddProd').style.display = 'none';
   renderBoxEditorSlots();
   drawBoxEditorCanvas();
@@ -1345,7 +1487,11 @@ window.saveBoxEditor = function () {
     const right = _boxEditorState.slots.find(s => s.kind === 'right_decor' && Array.isArray(s.box_2d));
     const prods = _boxEditorState.slots
       .filter(s => s.kind === 'product' && Array.isArray(s.box_2d))
-      .map((s, idx) => ({ index: idx + 1, label: s.label, box_2d: s.box_2d }));
+      .map((s, idx) => ({
+        index: idx + 1,
+        label: String(s.label || '').trim() || (idx === 0 ? 'Ana Ürün' : `Sahne Ürünü ${idx + 1}`),
+        box_2d: s.box_2d
+      }));
     masterCustomBoxes = (left || right || prods.length)
       ? {
           left_decor: left ? { label: 'Sol Dekor', box_2d: left.box_2d } : null,
@@ -1356,10 +1502,16 @@ window.saveBoxEditor = function () {
     updateMasterBoxUi();
   } else if (_boxEditorState.mode === 'zoom' && _boxEditorState.piece) {
     const map = {};
+    const centers = {};
     _boxEditorState.slots.forEach(s => {
-      if (Array.isArray(s.box_2d)) map[s.key] = s.box_2d;
+      if (Array.isArray(s.box_2d)) {
+        map[s.key] = s.box_2d;
+        if (s.kind === 'zoom' && Array.isArray(s.center)) centers[s.key] = s.center;
+      }
     });
     _boxEditorState.piece.customZoomBoxes = map;
+    _boxEditorState.piece.customZoomCenters = centers;
+    _boxEditorState.piece.zoomScale = _boxEditorState.zoomScale || 0.50;
     _boxEditorState.piece.hingeSide = _boxEditorState.hingeSide || 'left';
     renderPiecesList();
   }
@@ -1384,20 +1536,32 @@ window.closeBoxEditor = function () {
     if (!_boxEditorState) return;
     canvas.setPointerCapture(ev.pointerId);
     dragStart = toNorm(ev);
+    const slot = _boxEditorState.slots[_boxEditorState.activeIdx];
+    if (slot?.kind === 'zoom') {
+      const [cy, cx] = dragStart;
+      slot.center = [cy, cx];
+      slot.box_2d = computeCenterZoomBox(cx, cy, _boxEditorState.zoomScale || 0.50);
+      drawBoxEditorCanvas();
+    }
   });
   canvas.addEventListener('pointermove', (ev) => {
     if (!dragStart || !_boxEditorState) return;
     const [y2, x2] = toNorm(ev);
-    const [y1, x1] = dragStart;
     const slot = _boxEditorState.slots[_boxEditorState.activeIdx];
     if (!slot) return;
-    slot.box_2d = [Math.min(y1, y2), Math.min(x1, x2), Math.max(y1, y2), Math.max(x1, x2)];
+    if (slot.kind === 'zoom') {
+      slot.center = [y2, x2];
+      slot.box_2d = computeCenterZoomBox(x2, y2, _boxEditorState.zoomScale || 0.50);
+    } else {
+      const [y1, x1] = dragStart;
+      slot.box_2d = [Math.min(y1, y2), Math.min(x1, x2), Math.max(y1, y2), Math.max(x1, x2)];
+    }
     drawBoxEditorCanvas();
   });
   const finishDrag = (ev) => {
     if (!dragStart || !_boxEditorState) return;
     const slot = _boxEditorState.slots[_boxEditorState.activeIdx];
-    if (slot && Array.isArray(slot.box_2d)) {
+    if (slot && slot.kind !== 'zoom' && Array.isArray(slot.box_2d)) {
       const [ymin, xmin, ymax, xmax] = slot.box_2d;
       if (ymax - ymin < 25 || xmax - xmin < 25) slot.box_2d = null;
     }
@@ -1613,10 +1777,13 @@ window.startGenerationPipeline = async function () {
         cutoutItems.push({ zipPath: 'WEB/dekor_sag.png', box: sceneData.right_decor.box_2d, label: sceneData.right_decor.label || 'Sağ Dekor', kind: 'right_decor' });
       }
       (sceneData.products || []).forEach((prod, idx) => {
+        const cleanLabel = String(prod.label || (idx === 0 ? 'Ana Ürün' : `Sahne Ürünü ${idx + 1}`)).trim();
+        const fileName = `sahne_${idx + 1}_${sanitizeFileSlug(cleanLabel)}.png`;
         cutoutItems.push({
-          zipPath: `WEB/sahne_urun_${idx + 1}.png`,
+          zipPath: `WEB/${fileName}`,
+          fileName,
           box: prod.box_2d,
-          label: prod.label || `Sahne Ürünü ${idx + 1}`,
+          label: cleanLabel,
           kind: 'product',
           index: idx + 1
         });
@@ -1635,7 +1802,7 @@ window.startGenerationPipeline = async function () {
 
         if (cItem.kind === 'left_decor') coordsManifest.dekor_sol = { file: 'dekor_sol.png', ...coords };
         else if (cItem.kind === 'right_decor') coordsManifest.dekor_sag = { file: 'dekor_sag.png', ...coords };
-        else coordsManifest.sahne_urunler.push({ file: `sahne_urun_${cItem.index}.png`, label: cItem.label, ...coords });
+        else coordsManifest.sahne_urunler.push({ file: cItem.fileName, label: cItem.label, ...coords });
 
         tick(`Şeffaf kesim hazır: ${cItem.label}`);
       }
@@ -1673,29 +1840,39 @@ window.startGenerationPipeline = async function () {
       const trySmartPixelMacroCrop = async (v) => {
         if (!ZOOM_VIEW_KEYS.has(v.key) || !piece.fullImg) return null;
         const customBox = piece.customZoomBoxes?.[v.key];
+        const customCenter = piece.customZoomCenters?.[v.key];
         if (!customBox && Math.max(piece.origWidth, piece.origHeight) < 1400) return null;
         try {
           let box = customBox;
+          const zoomScale = piece.zoomScale || 0.50;
           if (!box) {
             const macroMeta = await callModule9Api('detect-macro', 'POST', {
               imageBase64: piece.apiDataUrl,
               viewKey: v.key,
               pieceType: effType
             });
-            box = macroMeta.box_2d || [180, 180, 760, 820];
+            const raw = macroMeta.box_2d || [180, 180, 760, 820];
+            box = computeCenterZoomBox((raw[1] + raw[3]) / 2, (raw[0] + raw[2]) / 2, zoomScale);
+          } else if (Array.isArray(customCenter)) {
+            box = computeCenterZoomBox(customCenter[1], customCenter[0], zoomScale);
+          } else {
+            const [by1, bx1, by2, bx2] = box;
+            const bw = Math.max(1, bx2 - bx1);
+            const bh = Math.max(1, by2 - by1);
+            if (Math.abs(bw - bh) > 25) {
+              box = computeCenterZoomBox((bx1 + bx2) / 2, (by1 + by2) / 2, Math.max(0.40, Math.min(0.62, Math.max(bw, bh) / 1000)));
+            }
           }
           const [y1, x1, y2, x2] = box;
           const sx = Math.round((x1 / 1000) * piece.origWidth);
           const sy = Math.round((y1 / 1000) * piece.origHeight);
           const sw = Math.round(((x2 - x1) / 1000) * piece.origWidth);
           const sh = Math.round(((y2 - y1) / 1000) * piece.origHeight);
-          if (Math.min(sw, sh) < (customBox ? 120 : 320)) return null;
+          if (Math.min(sw, sh) < (customBox ? 100 : 280)) return null;
 
           const outCanvas = document.createElement('canvas');
-          const longEdge = Math.max(sw, sh);
-          const scale = longEdge < 1080 ? 1080 / longEdge : 1;
-          outCanvas.width = Math.round(sw * scale);
-          outCanvas.height = Math.round(sh * scale);
+          outCanvas.width = piece.origWidth;
+          outCanvas.height = piece.origHeight;
           const octx = outCanvas.getContext('2d');
           octx.imageSmoothingEnabled = true;
           octx.imageSmoothingQuality = 'high';

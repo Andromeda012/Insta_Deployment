@@ -234,13 +234,14 @@ def inspect_comfy_models():
     }
 
 
-def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, use_multi_angle: bool, high_fidelity: bool = False, anchor_bytes=None, anchor_mime=None):
+def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, use_multi_angle: bool, high_fidelity: bool = False, anchor_bytes=None, anchor_mime=None, mask_bytes=None):
     models = inspect_comfy_models()
     if models["missing"]:
         raise RuntimeError(f"ComfyUI içinde eksik model dosyaları var: {', '.join(models['missing'])}")
 
     front_name = comfy_upload_image(front_bytes, front_mime, "m9_front")
     anchor_name = comfy_upload_image(anchor_bytes, anchor_mime or "image/jpeg", "m9_anchor") if anchor_bytes else ""
+    mask_name = comfy_upload_image(mask_bytes, "image/png", "m9_mask") if mask_bytes else ""
 
     # Yapisal koruma gereken karelerde (kapak acik, cekmece acik, bos oda) Lightning hizlandiricisi
     # yerine saf 18 adim CFG 2.5 kullanilir; aci dondurmelerde hizli 8 adim Lightning calisir.
@@ -274,6 +275,14 @@ def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, u
             "inputs": {"pixels": ["10", 0], "vae": ["7", 0]},
         },
     }
+
+    latent_for_sampler = ["11", 0]
+    if mask_name:
+        workflow["20"] = {"class_type": "LoadImage", "inputs": {"image": mask_name}}
+        workflow["21"] = {"class_type": "FluxKontextImageScale", "inputs": {"image": ["20", 0]}}
+        workflow["22"] = {"class_type": "ImageToMask", "inputs": {"image": ["21", 0], "channel": "red"}}
+        workflow["23"] = {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["11", 0], "mask": ["22", 0]}}
+        latent_for_sampler = ["23", 0]
 
     current_model = ["1", 0]
     if use_lightning:
@@ -316,7 +325,7 @@ def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, u
             "model": ["5", 0],
             "positive": ["12", 0],
             "negative": ["13", 0],
-            "latent_image": ["11", 0],
+            "latent_image": latent_for_sampler,
             "seed": random.randint(1, 2**48 - 1),
             "steps": steps,
             "cfg": cfg,
@@ -443,72 +452,10 @@ def run_local_birefnet_cutout(raw_bytes: bytes, solid_interior: bool = False) ->
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def build_locator_and_prompt(raw_bytes: bytes, box, view_key: str, hinge_side: str = "left"):
-    """Kullanicinin cizdigi kapak/cekmece siniri icin gorsel rehber kare + net konum promptu olusturur."""
-    import io
-    from PIL import Image, ImageDraw
-
-    img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
-    w, h = img.size
-    ymin, xmin, ymax, xmax = [float(v) for v in box]
-    x1 = max(0, min(w - 2, int(round((xmin / 1000.0) * w))))
-    y1 = max(0, min(h - 2, int(round((ymin / 1000.0) * h))))
-    x2 = max(x1 + 2, min(w, int(round((xmax / 1000.0) * w))))
-    y2 = max(y1 + 2, min(h, int(round((ymax / 1000.0) * h))))
-
-    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-    draw.rectangle([x1, y1, x2, y2], fill=(0, 235, 110, 48), outline=(0, 255, 120, 255), width=max(4, w // 220))
-
-    hinge_is_right = str(hinge_side).lower() == "right"
-    if view_key == "kapak_acik":
-        hx = x2 if hinge_is_right else x1
-        draw.line([(hx, y1), (hx, y2)], fill=(255, 210, 0, 255), width=max(6, w // 160))
-
-    guided = Image.alpha_composite(img, overlay).convert("RGB")
-    buf = io.BytesIO()
-    guided.save(buf, format="JPEG", quality=92)
-
-    cx_norm = (xmin + xmax) / 2.0
-    cy_norm = (ymin + ymax) / 2.0
-    h_pos = "left" if cx_norm < 380 else ("right" if cx_norm > 620 else "center")
-    v_pos = "upper" if cy_norm < 380 else ("lower" if cy_norm > 620 else "middle")
-
-    if view_key == "cekmece_acik":
-        prompt = (
-            f"Image 2 highlights ONLY ONE specific drawer in the {v_pos}-{h_pos} area of the furniture with a "
-            f"bright green rectangle (do NOT render any green border in the final photo). Edit Image 1 ONLY inside "
-            f"that highlighted drawer box by pulling that single drawer front forward ~55% open on metal rails to "
-            f"reveal a neat wooden interior organizer tray. Keep the drawer face color and handle matching Image 1, "
-            f"and keep EVERY other drawer, cabinet door, countertop, upper section, and room background 100% identical to Image 1."
-        )
-    else:
-        hinge_word = "RIGHT vertical yellow hinge edge" if hinge_is_right else "LEFT vertical yellow hinge edge"
-        swing_dir = "outward to the left" if hinge_is_right else "outward to the right"
-        prompt = (
-            f"Image 2 marks the exact seam boundary of ONLY ONE target cabinet door in the {v_pos}-{h_pos} area "
-            f"(bright green box + {hinge_word}; NEVER draw any green or yellow lines in the output!). Edit Image 1 "
-            f"ONLY for that exact single door inside the green rectangle: keep it hinged along its {hinge_word} and "
-            f"swing ONLY that single door panel 60 degrees {swing_dir} to reveal neat matching wooden interior cabinet "
-            f"shelves inside that door opening. Keep the open door leaf color/handle identical to Image 1, and keep "
-            f"every drawer above, all adjacent closed doors, countertop, coffee machines, upper vitrines, walls, and floor 100% identical."
-        )
-    return buf.getvalue(), prompt
-
-
-def composite_masked_regions(orig_bytes: bytes, gen_data_url: str, boxes: list, mode: str = "empty_bg", hinge_side: str = "left") -> str:
-    """Üretilen görüntüyü sadece hedeflenen dikdörtgenlerin içinde orijinal fotoğrafın üstüne yedirerek çevre pikselleri %100 korur."""
-    import io
+def build_soft_mask_image(w: int, h: int, boxes: list, mode: str = "empty_bg", hinge_side: str = "left"):
+    """Orijinal piksel boyutunda ComfyUI SetLatentNoiseMask ve kompozit maskesi uretir."""
     import numpy as np
     from PIL import Image, ImageDraw, ImageFilter
-
-    if not boxes:
-        return gen_data_url
-
-    _, gen_bytes = strip_data_url(gen_data_url)
-    orig = Image.open(io.BytesIO(orig_bytes)).convert("RGB")
-    w, h = orig.size
-    gen = Image.open(io.BytesIO(gen_bytes)).convert("RGB").resize((w, h), Image.Resampling.LANCZOS)
 
     mask = Image.new("L", (w, h), 0)
     draw = ImageDraw.Draw(mask)
@@ -524,13 +471,13 @@ def composite_masked_regions(orig_bytes: bytes, gen_data_url: str, boxes: list, 
         if mode == "empty_bg":
             pad_t, pad_l, pad_b, pad_r = bh * 0.035, bw * 0.04, bh * 0.045, bw * 0.04
         elif mode == "cekmece_acik":
-            pad_t, pad_l, pad_b, pad_r = bh * 0.03, bw * 0.08, bh * 0.28, bw * 0.08
+            pad_t, pad_l, pad_b, pad_r = 0.0, bw * 0.08, bh * 0.30, bw * 0.08
         else:  # kapak_acik
             hinge_right = str(hinge_side).lower() == "right"
-            pad_t = bh * 0.025
+            pad_t = 0.0
             pad_b = bh * 0.14
-            pad_l = bw * (0.20 if hinge_right else 0.03)
-            pad_r = bw * (0.03 if hinge_right else 0.20)
+            pad_l = bw * (0.20 if hinge_right else 0.025)
+            pad_r = bw * (0.025 if hinge_right else 0.20)
 
         x1 = max(0, int(round(((xmin - pad_l) / 1000.0) * w)))
         y1 = max(0, int(round(((ymin - pad_t) / 1000.0) * h)))
@@ -538,21 +485,122 @@ def composite_masked_regions(orig_bytes: bytes, gen_data_url: str, boxes: list, 
         y2 = min(h, int(round(((ymax + pad_b) / 1000.0) * h)))
         draw.rectangle([x1, y1, x2, y2], fill=255)
         if mode in ("kapak_acik", "cekmece_acik"):
-            hard_top_clamp = min(hard_top_clamp, max(0, int(round((ymin / 1000.0) * h)) - 8))
+            hard_top_clamp = min(hard_top_clamp, max(0, int(round((ymin / 1000.0) * h)) - 4))
 
-    blur_r = max(10, int(round(min(w, h) * (0.02 if mode == "empty_bg" else 0.014))))
+    blur_r = max(8, int(round(min(w, h) * (0.02 if mode == "empty_bg" else 0.012))))
     mask = mask.filter(ImageFilter.GaussianBlur(radius=blur_r))
 
     if mode in ("kapak_acik", "cekmece_acik") and hard_top_clamp > 0:
-        # Kapi ustundeki tezgah / cekmece cizgisi asla degismesin
         m_arr = np.array(mask)
         m_arr[:hard_top_clamp, :] = 0
         mask = Image.fromarray(m_arr, mode="L")
+    return mask
 
+
+def mask_to_png_bytes(mask_l) -> bytes:
+    import io
+    buf = io.BytesIO()
+    mask_l.convert("RGB").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def composite_masked_regions(orig_bytes: bytes, gen_data_url: str, boxes: list, mode: str = "empty_bg", hinge_side: str = "left") -> str:
+    """Üretilen görüntüyü sadece hedeflenen dikdörtgenlerin içinde orijinal fotoğrafın üstüne yedirerek çevre pikselleri %100 korur."""
+    import io
+    from PIL import Image
+
+    if not boxes:
+        return gen_data_url
+
+    _, gen_bytes = strip_data_url(gen_data_url)
+    orig = Image.open(io.BytesIO(orig_bytes)).convert("RGB")
+    w, h = orig.size
+    gen = Image.open(io.BytesIO(gen_bytes)).convert("RGB").resize((w, h), Image.Resampling.LANCZOS)
+    mask = build_soft_mask_image(w, h, boxes, mode=mode, hinge_side=hinge_side)
     comp = Image.composite(gen, orig, mask)
     buf = io.BytesIO()
     comp.save(buf, format="JPEG", quality=95)
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def run_inpaint_crop_door(raw_bytes: bytes, mime: str, target_box: list, view_key: str, hinge_side: str = "left") -> dict:
+    """Hedef kapağın/çekmecenin bulunduğu alt/orta bölgeyi yüksek çözünürlükle kırpıp SetLatentNoiseMask ile açar, orijinal fotoğrafa diker."""
+    import io
+    from PIL import Image
+
+    orig = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+    ow, oh = orig.size
+    ymin, xmin, ymax, xmax = [float(v) for v in target_box]
+    bw = max(30.0, xmax - xmin)
+    bh = max(30.0, ymax - ymin)
+
+    # Cekmecenin tam gorunmesi ama ust vitrin/tavanin odak calmasini onlemek icin hedefli yerel baglam kirpmasi
+    cy_min = max(0.0, ymin - max(190.0, bh * 0.95))
+    cy_max = min(1000.0, ymax + max(70.0, bh * 0.30))
+    cx_min = max(0.0, xmin - max(160.0, bw * 0.85))
+    cx_max = min(1000.0, xmax + max(160.0, bw * 0.85))
+
+    px1 = max(0, int(round((cx_min / 1000.0) * ow)))
+    py1 = max(0, int(round((cy_min / 1000.0) * oh)))
+    px2 = min(ow, int(round((cx_max / 1000.0) * ow)))
+    py2 = min(oh, int(round((cy_max / 1000.0) * oh)))
+    cw, ch = max(64, px2 - px1), max(64, py2 - py1)
+
+    crop_img = orig.crop((px1, py1, px2, py2))
+    crop_buf = io.BytesIO()
+    crop_img.save(crop_buf, format="JPEG", quality=95)
+    crop_bytes = crop_buf.getvalue()
+
+    # Hedef dikdortgeni kirpilmis bolgenin 0..1000 yerel koordinatina donustur
+    loc_box = [
+        ((ymin - cy_min) / max(1.0, cy_max - cy_min)) * 1000.0,
+        ((xmin - cx_min) / max(1.0, cx_max - cx_min)) * 1000.0,
+        ((ymax - cy_min) / max(1.0, cy_max - cy_min)) * 1000.0,
+        ((xmax - cx_min) / max(1.0, cx_max - cx_min)) * 1000.0,
+    ]
+    local_mask_l = build_soft_mask_image(cw, ch, [loc_box], mode=view_key, hinge_side=hinge_side)
+    local_mask_png = mask_to_png_bytes(local_mask_l)
+
+    hinge_right = str(hinge_side).lower() == "right"
+    if view_key == "cekmece_acik":
+        prompt = (
+            "Inside the masked drawer area ONLY, pull that single horizontal drawer front ~55% open forward on "
+            "metal rails to reveal a tidy natural wood interior organizer tray. Keep the drawer front molding and "
+            "brass/cup handle style identical to the original image, and keep all doors below, adjacent frames, "
+            "and countertop completely closed and untouched."
+        )
+    else:
+        hinge_word = "right vertical edge" if hinge_right else "left vertical edge"
+        swing_dir = "outward toward the left" if hinge_right else "outward toward the right"
+        prompt = (
+            f"Strictly BELOW the closed horizontal drawer (never touch or modify the drawer above), open ONLY the "
+            f"unmasked single lower cabinet door inside the mask area: keep it hinged on its {hinge_word} and swing "
+            f"ONLY that single paneled cabinet door leaf ~60 degrees {swing_dir} to reveal neat matching interior "
+            f"cabinet shelves inside that lower compartment. Keep the open door leaf color, recessed molding, and "
+            f"brass handle matching the cabinet, and keep the closed drawer above, neighboring closed door, and floor 100% untouched."
+        )
+
+    out = run_comfy_qwen_edit(
+        crop_bytes,
+        "image/jpeg",
+        prompt,
+        False,
+        high_fidelity=True,
+        mask_bytes=local_mask_png,
+    )
+
+    _, gen_crop_bytes = strip_data_url(out["data_url"])
+    gen_crop = Image.open(io.BytesIO(gen_crop_bytes)).convert("RGB").resize((cw, ch), Image.Resampling.LANCZOS)
+    stitched_crop = Image.composite(gen_crop, crop_img, local_mask_l)
+
+    final_full = orig.copy()
+    final_full.paste(stitched_crop, (px1, py1))
+    out_buf = io.BytesIO()
+    final_full.save(out_buf, format="JPEG", quality=95)
+    return {
+        "model": out["model"],
+        "data_url": "data:image/jpeg;base64," + base64.b64encode(out_buf.getvalue()).decode("ascii"),
+    }
 
 
 def call_gemini_free_json(api_key: str, prompt_text: str, mime_type: str, b64_data: str):
@@ -819,13 +867,27 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 return
 
             if action == "generate-empty-bg":
+                import io
+                from PIL import Image
+
                 mime, raw = strip_data_url(body.get("imageBase64") or "")
                 if not raw:
                     self.send_json(400, {"ok": False, "error": "Ana tanıtım görseli eksik"})
                     return
                 mask_rects = body.get("maskRects") if isinstance(body.get("maskRects"), list) else []
                 recipe = PROMPT_RECIPES["empty_bg"]
-                out = run_comfy_qwen_edit(raw, mime, recipe["prompt"], recipe["multi_angle"], high_fidelity=bool(recipe.get("high_fidelity")))
+                bg_mask_png = None
+                if mask_rects:
+                    iw, ih = Image.open(io.BytesIO(raw)).size
+                    bg_mask_png = mask_to_png_bytes(build_soft_mask_image(iw, ih, mask_rects, mode="empty_bg"))
+                out = run_comfy_qwen_edit(
+                    raw,
+                    mime,
+                    recipe["prompt"],
+                    recipe["multi_angle"],
+                    high_fidelity=bool(recipe.get("high_fidelity")),
+                    mask_bytes=bg_mask_png,
+                )
                 final_url = composite_masked_regions(raw, out["data_url"], mask_rects, mode="empty_bg") if mask_rects else out["data_url"]
                 self.send_json(200, {"ok": True, "model": out["model"], "masked_preserve": bool(mask_rects), "image_data_url": final_url})
                 return
@@ -845,17 +907,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 hinge_side = str(body.get("hingeSide") or "left")
 
                 if target_box and view_key in ("kapak_acik", "cekmece_acik"):
-                    locator_bytes, guided_prompt = build_locator_and_prompt(raw, target_box, view_key, hinge_side=hinge_side)
-                    out = run_comfy_qwen_edit(
-                        raw,
-                        mime,
-                        guided_prompt,
-                        False,
-                        high_fidelity=True,
-                        anchor_bytes=locator_bytes,
-                        anchor_mime="image/jpeg",
-                    )
-                    final_url = composite_masked_regions(raw, out["data_url"], [target_box], mode=view_key, hinge_side=hinge_side)
+                    out = run_inpaint_crop_door(raw, mime, target_box, view_key, hinge_side=hinge_side)
                     self.send_json(200, {
                         "ok": True,
                         "viewKey": view_key,
@@ -863,7 +915,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         "boundary_locked": True,
                         "qa_pass": True,
                         "qa_score": 95,
-                        "image_data_url": final_url,
+                        "image_data_url": out["data_url"],
                     })
                     return
 
