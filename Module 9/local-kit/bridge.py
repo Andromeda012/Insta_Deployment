@@ -30,96 +30,103 @@ REMOTE_HTML_URL = "https://erp.globalkapakmobilya.com/Module%209/index.html"
 PROMPT_RECIPES = {
     "sag": {
         "multi_angle": True,
+        "high_fidelity": False,
         "prompt": (
-            "Next Scene：Rotate the camera 68 degrees to the right. Show the right side profile "
-            "and full side depth of the exact same furniture piece inside the exact same room, "
-            "keeping identical wall texture, floor planks, window lighting, tabletop objects, "
-            "door handles, and wood/lacquer colors completely unchanged."
+            "Next Scene：将镜头向右旋转90度 Rotate the camera 90 degrees to the right. Show the right "
+            "side profile and full side depth of the exact same furniture piece inside the exact same room, "
+            "keeping identical wall texture, floor planks, lighting, and furniture colors unchanged."
         ),
     },
     "sol": {
         "multi_angle": True,
+        "high_fidelity": False,
         "prompt": (
-            "Next Scene：Rotate the camera 68 degrees to the left. Show the left side profile "
-            "and full side depth of the exact same furniture piece inside the exact same room, "
-            "keeping identical wall texture, floor planks, window lighting, tabletop objects, "
-            "door handles, and wood/lacquer colors completely unchanged."
+            "Next Scene：将镜头向左旋转90度 Rotate the camera 90 degrees to the left. Show the left "
+            "side profile and full side depth of the exact same furniture piece inside the exact same room, "
+            "keeping identical wall texture, floor planks, lighting, and furniture colors unchanged."
         ),
     },
     "sag_capraz": {
         "multi_angle": True,
+        "high_fidelity": False,
         "prompt": (
-            "Next Scene：Rotate the camera 45 degrees to the right around the furniture unit inside "
-            "the exact same room. Keep identical wall colors, flooring, natural light direction, "
+            "Next Scene：将镜头向右旋转45度 Rotate the camera 45 degrees to the right around the furniture "
+            "unit inside the exact same room. Keep identical wall colors, flooring, window light direction, "
             "tabletop objects, door counts, handles, glass frames, and furniture colors 100% unchanged."
         ),
     },
     "sol_capraz": {
         "multi_angle": True,
+        "high_fidelity": False,
         "prompt": (
-            "Next Scene：Rotate the camera 45 degrees to the left around the furniture unit inside "
-            "the exact same room. Keep identical wall colors, flooring, natural light direction, "
+            "Next Scene：将镜头向左旋转45度 Rotate the camera 45 degrees to the left around the furniture "
+            "unit inside the exact same room. Keep identical wall colors, flooring, window light direction, "
             "tabletop objects, door counts, handles, glass frames, and furniture colors 100% unchanged."
         ),
     },
     "vitrin_zoom": {
         "multi_angle": True,
+        "high_fidelity": True,
         "prompt": (
-            "Next Scene：Move the camera forward into a close-up macro shot focusing strictly on the "
-            "upper glass display vitrine section of the cabinet, preserving the exact frame finish, "
-            "warm interior LED lighting, mugs/glassware, and wall background unchanged."
+            "Next Scene：将镜头转为特写镜头 Close-up telephoto macro detail shot strictly centered on ONLY "
+            "the upper illuminated glass display vitrine section of this cabinet, preserving the exact frame "
+            "finish, mugs/glassware inside, and surrounding wall unchanged."
         ),
     },
     "tezgah_zoom": {
         "multi_angle": True,
+        "high_fidelity": True,
         "prompt": (
-            "Next Scene：Move the camera forward into a close-up macro shot focusing strictly on the "
-            "central coffee preparation countertop surface and backsplash zone, preserving the exact "
-            "countertop texture, coffee machines, recessed warm LED light, and wall identical."
+            "Next Scene：将镜头转为特写镜头 Close-up telephoto macro detail shot strictly centered on ONLY "
+            "the middle coffee countertop surface and backsplash zone, preserving the exact countertop wood/stone "
+            "texture, coffee maker, props, and warm LED under-lighting unchanged."
         ),
     },
     "kapak_zoom": {
         "multi_angle": True,
+        "high_fidelity": True,
         "prompt": (
-            "Next Scene：Move the camera forward into a sharp macro close-up focusing strictly on one "
-            "cabinet door edge detail, recessed frame bevel, and handle hardware, preserving the "
-            "exact color tone, wood grain, and surrounding room light."
+            "Next Scene：将镜头转为特写镜头 Close-up telephoto macro detail shot strictly centered on ONLY "
+            "one cabinet door corner, edge profile bevel, handle hardware, and surface grain, preserving exact "
+            "color tone and room light unchanged."
         ),
     },
     "ust_kisim_zoom": {
         "multi_angle": True,
+        "high_fidelity": True,
         "prompt": (
-            "Next Scene：Move the camera forward into an elevated macro close-up focusing strictly on "
-            "the top surface (üst tabla), upper edge profile, and top drawer hardware, preserving "
-            "tabletop objects, color finish, and room wall identical."
+            "Next Scene：将镜头转为特写镜头 Close-up telephoto macro detail shot strictly centered on ONLY "
+            "the top surface edge (üst tabla) and top drawer handle joinery, preserving tabletop decor and color "
+            "finish identical."
         ),
     },
     "kapak_acik": {
         "multi_angle": False,
+        "high_fidelity": True,
         "prompt": (
-            "Keep the camera viewpoint, background room walls, flooring, ambient daylight, tabletop "
-            "items, outer cabinet frame, handles, and all other closed doors 100% frozen and unchanged "
-            "from the original image. Swing ONLY ONE main cabinet door cleanly open 65 degrees to "
-            "reveal a tidy wooden/matte interior storage shelf compartment."
+            "Exact photorealistic edit keeping the camera position, perspective, room walls, flooring, lighting, "
+            "tabletop items, overall furniture width, color finish, wood grain, handles, upper glass vitrine, and "
+            "all drawers 100% identical to the input image. ONLY swing open ONE lower main cabinet door 60 degrees "
+            "outward on hinges to reveal tidy wooden/matte interior storage shelves."
         ),
     },
     "cekmece_acik": {
         "multi_angle": False,
+        "high_fidelity": True,
         "prompt": (
-            "Keep the camera viewpoint, background room walls, flooring, ambient daylight, tabletop "
-            "items, outer frame, legs, and closed panels 100% frozen and unchanged from the original "
-            "image. Pull ONLY the top drawer 60% open on concealed rails to reveal a neat natural wood "
-            "interior organizer compartment."
+            "Exact photorealistic edit keeping the camera position, perspective, room walls, flooring, lighting, "
+            "tabletop items, outer cabinet frame, legs, handles, and closed doors 100% identical to the input image. "
+            "ONLY slide the top drawer 55% open forward on rails to show a tidy wooden interior compartment."
         ),
     },
     "empty_bg": {
         "multi_angle": False,
+        "high_fidelity": True,
         "prompt": (
-            "Edit this exact interior photograph to produce an empty architectural room background: "
-            "completely remove all furniture cabinets, coffee stations, wardrobes, dressers, beds, "
-            "chairs, bar stools, tables, plants, baskets, kitchenware, and floor props. Cleanly "
-            "reconstruct only the continuous wall texture, molding, window light, and wooden floor "
-            "planks across the room with the exact same camera angle and lighting."
+            "Exact architectural edit: completely remove all furniture cabinets, coffee stations, wardrobes, dressers, "
+            "beds, chairs, bar stools, tables, coffee machines, plants, baskets, and floor props. Cleanly reconstruct "
+            "only the continuous empty room walls, molding, window light, and wooden floor planks across the entire "
+            "space with the exact same camera framing and ambient light."
         ),
     },
 }
@@ -227,7 +234,7 @@ def inspect_comfy_models():
     }
 
 
-def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, use_multi_angle: bool, anchor_bytes=None, anchor_mime=None):
+def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, use_multi_angle: bool, high_fidelity: bool = False, anchor_bytes=None, anchor_mime=None):
     models = inspect_comfy_models()
     if models["missing"]:
         raise RuntimeError(f"ComfyUI içinde eksik model dosyaları var: {', '.join(models['missing'])}")
@@ -235,8 +242,11 @@ def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, u
     front_name = comfy_upload_image(front_bytes, front_mime, "m9_front")
     anchor_name = comfy_upload_image(anchor_bytes, anchor_mime or "image/jpeg", "m9_anchor") if anchor_bytes else ""
 
-    steps = 8 if "8steps" in models["lightning_lora"].lower() else (4 if "4steps" in models["lightning_lora"].lower() else (8 if models["lightning_lora"] else 20))
-    cfg = 1.0 if models["lightning_lora"] else 2.5
+    # Yapisal koruma gereken karelerde (kapak acik, cekmece acik, bos oda) Lightning hizlandiricisi
+    # yerine saf 18 adim CFG 2.5 kullanilir; aci dondurmelerde hizli 8 adim Lightning calisir.
+    use_lightning = bool(models["lightning_lora"]) and not high_fidelity
+    steps = 18 if high_fidelity else (8 if "8steps" in models["lightning_lora"].lower() else (4 if "4steps" in models["lightning_lora"].lower() else (8 if use_lightning else 20)))
+    cfg = 2.5 if not use_lightning else 1.0
 
     workflow = {
         "1": {
@@ -266,7 +276,7 @@ def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, u
     }
 
     current_model = ["1", 0]
-    if models["lightning_lora"]:
+    if use_lightning:
         workflow["2"] = {
             "class_type": "LoraLoaderModelOnly",
             "inputs": {"model": current_model, "lora_name": models["lightning_lora"], "strength_model": 1.0},
@@ -292,7 +302,7 @@ def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, u
     pos_inputs = {"clip": ["6", 0], "vae": ["7", 0], "image1": ["10", 0], "prompt": prompt_text}
     neg_inputs = {"clip": ["6", 0], "vae": ["7", 0], "image1": ["10", 0], "prompt": ""}
 
-    if anchor_name:
+    if anchor_name and not high_fidelity:
         workflow["18"] = {"class_type": "LoadImage", "inputs": {"image": anchor_name}}
         workflow["19"] = {"class_type": "FluxKontextImageScale", "inputs": {"image": ["18", 0]}}
         pos_inputs["image2"] = ["19", 0]
@@ -349,6 +359,74 @@ def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, u
         time.sleep(0.9)
 
     raise RuntimeError("ComfyUI üretim zaman aşımına uğradı (360 sn).")
+
+
+_BIREFNET_MODEL = None
+
+
+def run_local_birefnet_cutout(raw_bytes: bytes) -> str:
+    """Yerel MIT lisansli BiRefNet ile yuksek keskinlikli seffaf PNG uretir."""
+    global _BIREFNET_MODEL
+    import io
+    import subprocess
+    import sys
+    import torch
+    from PIL import Image
+    from torchvision import transforms
+
+    try:
+        import timm  # noqa: F401
+    except ImportError:
+        print("[Modul9-Yerel] timm kutuphanesi ilk kullanim icin kuruluyor...")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "timm"])
+
+    from transformers import AutoModelForImageSegmentation
+
+    cache_dir = HERE / "hf_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    if _BIREFNET_MODEL is None:
+        print("[Modul9-Yerel] BiRefNet (MIT) arka plan temizleme modeli yukleniyor (ilk sefer ~424 MB)...")
+        _BIREFNET_MODEL = AutoModelForImageSegmentation.from_pretrained(
+            "ZhengPeng7/BiRefNet",
+            trust_remote_code=True,
+            cache_dir=str(cache_dir),
+        )
+        _BIREFNET_MODEL.eval()
+
+    img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+    prep = transforms.Compose([
+        transforms.Resize((1024, 1024)),
+        transforms.ToTensor(),
+        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+    ])
+    inp = prep(img).unsqueeze(0)
+
+    # ComfyUI 12+ GB model tutabileceginden VRAM uygunsa GPU, degilse guvenli CPU kullan
+    run_device = "cpu"
+    if torch.cuda.is_available():
+        try:
+            free_bytes, _ = torch.cuda.mem_get_info()
+            if free_bytes > 5.0 * (1024 ** 3):
+                run_device = "cuda"
+        except Exception:
+            run_device = "cpu"
+
+    try:
+        _BIREFNET_MODEL.to(run_device)
+        with torch.no_grad():
+            preds = _BIREFNET_MODEL(inp.to(run_device))[-1].sigmoid().cpu()
+    finally:
+        if run_device == "cuda":
+            _BIREFNET_MODEL.to("cpu")
+            torch.cuda.empty_cache()
+
+    pred = preds[0].squeeze()
+    mask_pil = transforms.ToPILImage()(pred).resize(img.size, Image.Resampling.LANCZOS)
+    rgba = img.copy()
+    rgba.putalpha(mask_pil)
+    buf = io.BytesIO()
+    rgba.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def call_gemini_free_json(api_key: str, prompt_text: str, mime_type: str, b64_data: str):
@@ -578,6 +656,13 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
             if action == "segment-crop":
                 mime, raw = strip_data_url(body.get("cropBase64") or "")
                 label = str(body.get("label") or "furniture piece")[:80]
+                if raw:
+                    try:
+                        cutout_url = run_local_birefnet_cutout(raw)
+                        self.send_json(200, {"ok": True, "engine": "BiRefNet-local", "box_2d": [0, 0, 1000, 1000], "cutout_base64": cutout_url})
+                        return
+                    except Exception as exc:
+                        print(f"[Modul9-Yerel] BiRefNet dekupe hatasi ({label}): {exc}")
                 if gkey and raw:
                     b64 = base64.b64encode(raw).decode("ascii")
                     out = call_gemini_free_json(
@@ -593,7 +678,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     if mask_b64:
                         self.send_json(200, {"ok": True, "box_2d": first.get("box_2d") or [0, 0, 1000, 1000], "mask_base64": f"data:image/png;base64,{mask_b64}"})
                         return
-                self.send_json(400, {"ok": False, "error": "Yerel yedek maske için ücretsiz Gemini Key girilmedi; ham kesim kullanılacak."})
+                self.send_json(400, {"ok": False, "error": "Yerel BiRefNet dekupe çalışmadı; tarayıcı yedeği denenecek."})
                 return
 
             if action == "generate-empty-bg":
@@ -602,7 +687,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     self.send_json(400, {"ok": False, "error": "Ana tanıtım görseli eksik"})
                     return
                 recipe = PROMPT_RECIPES["empty_bg"]
-                out = run_comfy_qwen_edit(raw, mime, recipe["prompt"], recipe["multi_angle"])
+                out = run_comfy_qwen_edit(raw, mime, recipe["prompt"], recipe["multi_angle"], high_fidelity=bool(recipe.get("high_fidelity")))
                 self.send_json(200, {"ok": True, "model": out["model"], "image_data_url": out["data_url"]})
                 return
 
@@ -622,6 +707,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     mime,
                     recipe["prompt"],
                     recipe["multi_angle"],
+                    high_fidelity=bool(recipe.get("high_fidelity")),
                     anchor_bytes=a_raw if a_raw else None,
                     anchor_mime=a_mime,
                 )

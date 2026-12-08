@@ -124,8 +124,8 @@ if (-not (Test-Path "$ggufNodeDir\__init__.py")) {
 } else {
   Write-Host "  [TAMAM] ComfyUI-GGUF zaten kurulu." -ForegroundColor DarkGreen
 }
-& $pyExe -m pip install --upgrade gguf sentencepiece protobuf
-if ($LASTEXITCODE -ne 0) { throw "gguf Python paketi kurulamadi." }
+& $pyExe -m pip install --upgrade gguf sentencepiece protobuf timm
+if ($LASTEXITCODE -ne 0) { throw "gguf/timm Python paketi kurulamadi." }
 
 Write-Step "5/6: Qwen-Image-Edit-2509 + Coklu Aci Modelleri indiriliyor (~22.7 GB)..."
 $modelsDir = "$comfyApp\models"
