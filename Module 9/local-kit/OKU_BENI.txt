@@ -1,0 +1,29 @@
+GLOBAL MOBILYA — MODUL 9 YEREL RTX 5070 TI KURULUM REHBERI ($0 API)
+======================================================================
+
+Bu klasordeki dosyalar YALNIZCA RTX 5070 Ti (16 GB) ekran kartli sirket
+bilgisayarinda calistirilmak uzere hazirlanmistir.
+
+ADIM 1: Tek Tikla Kurulum
+-------------------------
+1. Bu klasordeki `1_KURULUM_RTX5070TI.bat` dosyasina cift tiklayin.
+2. Script otomatik olarak sunlari `C:\ComfyUI` altina kurar:
+   - ComfyUI Windows Portable (NVIDIA) + CUDA 12.8 (`+cu128`, RTX 50 serisi icin)
+   - ComfyUI-GGUF eklentisi ve gerekli Python kutuphaneleri (`gguf`, `sentencepiece`)
+   - Qwen-Image-Edit-2509 (`Q4_K_M`, ~12.4 GB)
+   - Qwen2.5-VL 7B FP8 Text Encoder (~8.9 GB) + Qwen VAE (~242 MB)
+   - Multiple-Angles Kamera LoRA (~225 MB) + Lightning 8-Step LoRA (~810 MB)
+3. C: surucusunde en az ~30-35 GB bos alan olmalidir. Indirme yari da kesilirse
+   aynı `.bat` dosyasini tekrar calistirmaniz yeterlidir (`curl -C -` kaldigi yerden devam eder).
+
+ADIM 2: Yerel Uretim Ekranini Acma
+----------------------------------
+1. Kurulum bittikten sonra `2_BASLAT_MODUL9_YEREL.bat` dosyasina cift tiklayin.
+2. Once ComfyUI (`127.0.0.1:8188`), ardindan yerel Modul 9 (`http://127.0.0.1:8199`)
+   otomatik acilacaktir.
+3. Istege Bagli: Sahne/dekor kutularinin (dekor_sol, dekor_sag, sahne_urun) en
+   keskin sekilde kesilmesi icin sag ustteki `API Key` butonuna ucretsiz Google AI
+   Studio (`gemini-2.5-flash` ucretsiz katman) anahtari girebilirsiniz. Hic key
+   girilmezse bile yerel kutu algilama ve tarayici dekupesi ucretsiz calismaya devam eder.
+4. Ekrandaki `Uret ve ZIP Indir` butonuna bastiginizda tum acili kareler
+   ucretsiz olarak dogrudan sirket bilgisayarinizdaki RTX 5070 Ti uzerinde uretilir.

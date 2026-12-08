@@ -332,9 +332,10 @@
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <div class="status-pill" id="apiStatusPill">
         <span class="dot" id="apiStatusDot"></span>
-        <span id="apiStatusText">Gemini API kontrol ediliyor...</span>
+        <span id="apiStatusText">Motor kontrol ediliyor...</span>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm" onclick="toggleKeyDrawer()">🔑 API Key</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="btnApiKeyToggle" onclick="toggleKeyDrawer()">🔑 API Key</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadLocalKit" onclick="downloadLocalKitZip()">🖥️ RTX 5070 Ti Kiti İndir (.zip)</button>
     </div>
   </div>
 
@@ -480,6 +481,7 @@ let subPieces = []; // [{ id, file, name, subType, thumbUrl, origWidth, origHeig
 let generatedFiles = new Map(); // zipPath -> { blob, url, path, label, isPng, meta, retryFn }
 let bgRemoveModule = null;
 let isRunning = false;
+let _isLocalMode = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
 
 function sanitizeFolderName(name, upper = true) {
   let s = String(name || 'PAKET').trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -598,8 +600,27 @@ async function callModule9Api(action, method = 'GET', bodyObj = null) {
 window.checkApiStatus = async function () {
   const dot = document.getElementById('apiStatusDot');
   const txt = document.getElementById('apiStatusText');
+  const kitBtn = document.getElementById('btnDownloadLocalKit');
+  const keyBtn = document.getElementById('btnApiKeyToggle');
+  if (_isLocalMode && kitBtn) kitBtn.style.display = 'none';
+
   try {
     const st = await callModule9Api('status', 'GET');
+    if (st.local_mode) _isLocalMode = true;
+    if (_isLocalMode) {
+      if (kitBtn) kitBtn.style.display = 'none';
+      if (keyBtn) keyBtn.textContent = '🔑 Opsiyonel Kutu Keyi';
+      if (st.comfy_ready && st.image_ready) {
+        dot.className = 'dot ok';
+        txt.textContent = st.active_image_model || 'RTX 5070 Ti Yerel Hazır ($0)';
+      } else {
+        dot.className = 'dot';
+        txt.textContent = st.message || 'ComfyUI (127.0.0.1:8188) hazırlanıyor...';
+        setTimeout(() => { if (!isRunning) window.checkApiStatus(); }, 4000);
+      }
+      return;
+    }
+
     if (st.key_valid && st.image_ready) {
       dot.className = 'dot ok';
       txt.textContent = `Gemini Hazır (${st.active_image_model || '2.5/3.1'})`;
@@ -615,6 +636,40 @@ window.checkApiStatus = async function () {
   } catch (err) {
     dot.className = 'dot err';
     txt.textContent = err.message || 'Bağlantı Hatası';
+  }
+};
+
+window.downloadLocalKitZip = async function () {
+  const btn = document.getElementById('btnDownloadLocalKit');
+  const orig = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Hazırlanıyor...'; }
+  try {
+    const kitFiles = [
+      { path: '1_KURULUM_RTX5070TI.bat', url: '/Module%209/local-kit/1_KURULUM_RTX5070TI.bat' },
+      { path: 'install-rtx5070ti.ps1', url: '/Module%209/local-kit/install-rtx5070ti.ps1' },
+      { path: '2_BASLAT_MODUL9_YEREL.bat', url: '/Module%209/local-kit/2_BASLAT_MODUL9_YEREL.bat' },
+      { path: 'bridge.py', url: '/Module%209/local-kit/bridge.py' },
+      { path: 'OKU_BENI.txt', url: '/Module%209/local-kit/OKU_BENI.txt' },
+      { path: 'index.html', url: '/Module%209/index.html' }
+    ];
+    const zip = new JSZip();
+    const folder = zip.folder('GLOBAL_MOBILYA_RTX5070TI_KIT');
+    for (const item of kitFiles) {
+      const r = await fetch(item.url, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`${item.path} indirilemedi (HTTP ${r.status})`);
+      folder.file(item.path, await r.text());
+    }
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'GLOBAL_MOBILYA_RTX5070TI_KIT.zip';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  } catch (err) {
+    alert('Yerel kit oluşturulamadı: ' + err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
   }
 };
 
@@ -1231,10 +1286,10 @@ window.startGenerationPipeline = async function () {
       const firstViewUrl = await generateOneView(anchorView, null);
       styleAnchorDataUrl = await shrinkDataUrlToJpeg(firstViewUrl, 896, 0.82).catch(() => null);
 
-      // Kalan açıları kontrollü paralel (concurrency = 2) üret
+      // Kalan açıları kontrollü paralel (yerel GPU'da 1'erli, bulutta 2'li) üret
       const pureFrontViews = new Set(['sag', 'sol', 'vitrin_zoom', 'tezgah_zoom', 'kapak_zoom', 'ust_kisim_zoom']);
       const viewTasks = restViews.map(v => () => generateOneView(v, pureFrontViews.has(v.key) ? null : styleAnchorDataUrl));
-      await runPool(viewTasks, 2);
+      await runPool(viewTasks, _isLocalMode ? 1 : 2);
     }
 
     setProgress(totalSteps, totalSteps, 'Tamamlandı! ZIP indiriliyor...');

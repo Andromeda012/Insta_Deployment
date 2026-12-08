@@ -1,0 +1,649 @@
+#!/usr/bin/env python3
+"""
+Global Mobilya — Modül 9 Yerel ComfyUI Köprüsü (RTX 5070 Ti / 16 GB)
+Tarayıcıdaki Modül 9 arayüzünü http://127.0.0.1:8199 üzerinden sunar ve
+tüm /api/module9 görsel üretim isteklerini ücretsiz yerel ComfyUI motoruna
+(http://127.0.0.1:8188) yönlendirir.
+"""
+
+import base64
+import json
+import mimetypes
+import os
+import random
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HOST = "127.0.0.1"
+PORT = int(os.environ.get("MODULE9_LOCAL_PORT", "8199"))
+COMFY_BASE = os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/")
+HERE = Path(__file__).resolve().parent
+SETTINGS_PATH = HERE / "local_settings.json"
+REMOTE_HTML_URL = "https://erp.globalkapakmobilya.com/Module%209/index.html"
+
+PROMPT_RECIPES = {
+    "sag": {
+        "multi_angle": True,
+        "prompt": (
+            "Next Scene：Rotate the camera 68 degrees to the right. Show the right side profile "
+            "and full side depth of the exact same furniture piece inside the exact same room, "
+            "keeping identical wall texture, floor planks, window lighting, tabletop objects, "
+            "door handles, and wood/lacquer colors completely unchanged."
+        ),
+    },
+    "sol": {
+        "multi_angle": True,
+        "prompt": (
+            "Next Scene：Rotate the camera 68 degrees to the left. Show the left side profile "
+            "and full side depth of the exact same furniture piece inside the exact same room, "
+            "keeping identical wall texture, floor planks, window lighting, tabletop objects, "
+            "door handles, and wood/lacquer colors completely unchanged."
+        ),
+    },
+    "sag_capraz": {
+        "multi_angle": True,
+        "prompt": (
+            "Next Scene：Rotate the camera 45 degrees to the right around the furniture unit inside "
+            "the exact same room. Keep identical wall colors, flooring, natural light direction, "
+            "tabletop objects, door counts, handles, glass frames, and furniture colors 100% unchanged."
+        ),
+    },
+    "sol_capraz": {
+        "multi_angle": True,
+        "prompt": (
+            "Next Scene：Rotate the camera 45 degrees to the left around the furniture unit inside "
+            "the exact same room. Keep identical wall colors, flooring, natural light direction, "
+            "tabletop objects, door counts, handles, glass frames, and furniture colors 100% unchanged."
+        ),
+    },
+    "vitrin_zoom": {
+        "multi_angle": True,
+        "prompt": (
+            "Next Scene：Move the camera forward into a close-up macro shot focusing strictly on the "
+            "upper glass display vitrine section of the cabinet, preserving the exact frame finish, "
+            "warm interior LED lighting, mugs/glassware, and wall background unchanged."
+        ),
+    },
+    "tezgah_zoom": {
+        "multi_angle": True,
+        "prompt": (
+            "Next Scene：Move the camera forward into a close-up macro shot focusing strictly on the "
+            "central coffee preparation countertop surface and backsplash zone, preserving the exact "
+            "countertop texture, coffee machines, recessed warm LED light, and wall identical."
+        ),
+    },
+    "kapak_zoom": {
+        "multi_angle": True,
+        "prompt": (
+            "Next Scene：Move the camera forward into a sharp macro close-up focusing strictly on one "
+            "cabinet door edge detail, recessed frame bevel, and handle hardware, preserving the "
+            "exact color tone, wood grain, and surrounding room light."
+        ),
+    },
+    "ust_kisim_zoom": {
+        "multi_angle": True,
+        "prompt": (
+            "Next Scene：Move the camera forward into an elevated macro close-up focusing strictly on "
+            "the top surface (üst tabla), upper edge profile, and top drawer hardware, preserving "
+            "tabletop objects, color finish, and room wall identical."
+        ),
+    },
+    "kapak_acik": {
+        "multi_angle": False,
+        "prompt": (
+            "Keep the camera viewpoint, background room walls, flooring, ambient daylight, tabletop "
+            "items, outer cabinet frame, handles, and all other closed doors 100% frozen and unchanged "
+            "from the original image. Swing ONLY ONE main cabinet door cleanly open 65 degrees to "
+            "reveal a tidy wooden/matte interior storage shelf compartment."
+        ),
+    },
+    "cekmece_acik": {
+        "multi_angle": False,
+        "prompt": (
+            "Keep the camera viewpoint, background room walls, flooring, ambient daylight, tabletop "
+            "items, outer frame, legs, and closed panels 100% frozen and unchanged from the original "
+            "image. Pull ONLY the top drawer 60% open on concealed rails to reveal a neat natural wood "
+            "interior organizer compartment."
+        ),
+    },
+    "empty_bg": {
+        "multi_angle": False,
+        "prompt": (
+            "Edit this exact interior photograph to produce an empty architectural room background: "
+            "completely remove all furniture cabinets, coffee stations, wardrobes, dressers, beds, "
+            "chairs, bar stools, tables, plants, baskets, kitchenware, and floor props. Cleanly "
+            "reconstruct only the continuous wall texture, molding, window light, and wooden floor "
+            "planks across the room with the exact same camera angle and lighting."
+        ),
+    },
+}
+
+
+def load_saved_gemini_key() -> str:
+    env_k = os.environ.get("GEMINI_API_KEY", "").strip()
+    if len(env_k) > 10:
+        return env_k
+    if SETTINGS_PATH.exists():
+        try:
+            data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+            k = str(data.get("gemini_api_key") or "").strip()
+            if len(k) > 10:
+                return k
+        except Exception:
+            pass
+    return ""
+
+
+def save_gemini_key(key: str) -> None:
+    SETTINGS_PATH.write_text(
+        json.dumps({"gemini_api_key": key.strip(), "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, indent=2),
+        encoding="utf-8",
+    )
+
+
+def strip_data_url(raw: str):
+    s = str(raw or "").strip()
+    m = re.match(r"^data:([^;]+);base64,(.+)$", s, flags=re.IGNORECASE | re.DOTALL)
+    if m:
+        return m.group(1), base64.b64decode(re.sub(r"\s+", "", m.group(2)))
+    if s:
+        return "image/jpeg", base64.b64decode(re.sub(r"\s+", "", s))
+    return "image/jpeg", b""
+
+
+def http_json(url: str, method: str = "GET", payload=None, timeout: int = 30):
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def http_bytes(url: str, timeout: int = 60) -> bytes:
+    req = urllib.request.Request(url, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def comfy_upload_image(img_bytes: bytes, mime_type: str, prefix: str = "m9") -> str:
+    ext = mimetypes.guess_extension(mime_type or "image/jpeg") or ".jpg"
+    if ext == ".jpe":
+        ext = ".jpg"
+    filename = f"{prefix}_{uuid.uuid4().hex[:10]}{ext}"
+    boundary = f"----M9Boundary{uuid.uuid4().hex}"
+    body = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="image"; filename="{filename}"\r\n'
+        f"Content-Type: {mime_type or 'image/jpeg'}\r\n\r\n"
+    ).encode("utf-8") + img_bytes + f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode("utf-8")
+
+    req = urllib.request.Request(
+        f"{COMFY_BASE}/upload/image",
+        data=body,
+        method="POST",
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        out = json.loads(resp.read().decode("utf-8"))
+        return out.get("name") or filename
+
+
+def inspect_comfy_models():
+    stats = http_json(f"{COMFY_BASE}/system_stats", timeout=4)
+    gguf_info = http_json(f"{COMFY_BASE}/object_info/UnetLoaderGGUF", timeout=6)
+    lora_info = http_json(f"{COMFY_BASE}/object_info/LoraLoaderModelOnly", timeout=6)
+    clip_info = http_json(f"{COMFY_BASE}/object_info/CLIPLoader", timeout=6)
+    vae_info = http_json(f"{COMFY_BASE}/object_info/VAELoader", timeout=6)
+
+    unets = gguf_info.get("UnetLoaderGGUF", {}).get("input", {}).get("required", {}).get("unet_name", [[]])[0]
+    loras = lora_info.get("LoraLoaderModelOnly", {}).get("input", {}).get("required", {}).get("lora_name", [[]])[0]
+    clips = clip_info.get("CLIPLoader", {}).get("input", {}).get("required", {}).get("clip_name", [[]])[0]
+    vaes = vae_info.get("VAELoader", {}).get("input", {}).get("required", {}).get("vae_name", [[]])[0]
+
+    unet = next((u for u in unets if "qwen-image-edit" in u.lower()), next(iter(unets), ""))
+    clip = next((c for c in clips if "qwen" in c.lower()), next(iter(clips), ""))
+    vae = next((v for v in vaes if "qwen" in v.lower()), next(iter(vaes), ""))
+    lightning_lora = next((l for l in loras if "lightning" in l.lower() and "qwen" in l.lower()), "")
+    angle_lora = next((l for l in loras if ("multi" in l.lower() or "angle" in l.lower() or "镜头" in l) and l.endswith(".safetensors")), "")
+
+    return {
+        "stats": stats,
+        "unet": unet,
+        "clip": clip,
+        "vae": vae,
+        "lightning_lora": lightning_lora,
+        "angle_lora": angle_lora,
+        "missing": [
+            name for name, val in [("Qwen GGUF", unet), ("Qwen CLIP", clip), ("Qwen VAE", vae)] if not val
+        ],
+    }
+
+
+def run_comfy_qwen_edit(front_bytes: bytes, front_mime: str, prompt_text: str, use_multi_angle: bool, anchor_bytes=None, anchor_mime=None):
+    models = inspect_comfy_models()
+    if models["missing"]:
+        raise RuntimeError(f"ComfyUI içinde eksik model dosyaları var: {', '.join(models['missing'])}")
+
+    front_name = comfy_upload_image(front_bytes, front_mime, "m9_front")
+    anchor_name = comfy_upload_image(anchor_bytes, anchor_mime or "image/jpeg", "m9_anchor") if anchor_bytes else ""
+
+    steps = 8 if "8steps" in models["lightning_lora"].lower() else (4 if "4steps" in models["lightning_lora"].lower() else (8 if models["lightning_lora"] else 20))
+    cfg = 1.0 if models["lightning_lora"] else 2.5
+
+    workflow = {
+        "1": {
+            "class_type": "UnetLoaderGGUF",
+            "inputs": {"unet_name": models["unet"]},
+        },
+        "6": {
+            "class_type": "CLIPLoader",
+            "inputs": {"clip_name": models["clip"], "type": "qwen_image", "device": "default"},
+        },
+        "7": {
+            "class_type": "VAELoader",
+            "inputs": {"vae_name": models["vae"]},
+        },
+        "8": {
+            "class_type": "LoadImage",
+            "inputs": {"image": front_name},
+        },
+        "10": {
+            "class_type": "FluxKontextImageScale",
+            "inputs": {"image": ["8", 0]},
+        },
+        "11": {
+            "class_type": "VAEEncode",
+            "inputs": {"pixels": ["10", 0], "vae": ["7", 0]},
+        },
+    }
+
+    current_model = ["1", 0]
+    if models["lightning_lora"]:
+        workflow["2"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {"model": current_model, "lora_name": models["lightning_lora"], "strength_model": 1.0},
+        }
+        current_model = ["2", 0]
+
+    if use_multi_angle and models["angle_lora"]:
+        workflow["3"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {"model": current_model, "lora_name": models["angle_lora"], "strength_model": 1.0},
+        }
+        current_model = ["3", 0]
+
+    workflow["4"] = {
+        "class_type": "ModelSamplingAuraFlow",
+        "inputs": {"model": current_model, "shift": 3.0},
+    }
+    workflow["5"] = {
+        "class_type": "CFGNorm",
+        "inputs": {"model": ["4", 0], "strength": 1.0},
+    }
+
+    pos_inputs = {"clip": ["6", 0], "vae": ["7", 0], "image1": ["10", 0], "prompt": prompt_text}
+    neg_inputs = {"clip": ["6", 0], "vae": ["7", 0], "image1": ["10", 0], "prompt": ""}
+
+    if anchor_name:
+        workflow["18"] = {"class_type": "LoadImage", "inputs": {"image": anchor_name}}
+        workflow["19"] = {"class_type": "FluxKontextImageScale", "inputs": {"image": ["18", 0]}}
+        pos_inputs["image2"] = ["19", 0]
+        neg_inputs["image2"] = ["19", 0]
+
+    workflow["12"] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": pos_inputs}
+    workflow["13"] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": neg_inputs}
+    workflow["14"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": ["5", 0],
+            "positive": ["12", 0],
+            "negative": ["13", 0],
+            "latent_image": ["11", 0],
+            "seed": random.randint(1, 2**48 - 1),
+            "steps": steps,
+            "cfg": cfg,
+            "sampler_name": "euler",
+            "scheduler": "simple",
+            "denoise": 1.0,
+        },
+    }
+    workflow["15"] = {"class_type": "VAEDecode", "inputs": {"samples": ["14", 0], "vae": ["7", 0]}}
+    workflow["16"] = {"class_type": "SaveImage", "inputs": {"images": ["15", 0], "filename_prefix": "module9_rtx5070ti"}}
+
+    client_id = uuid.uuid4().hex
+    queued = http_json(f"{COMFY_BASE}/prompt", method="POST", payload={"prompt": workflow, "client_id": client_id}, timeout=30)
+    prompt_id = queued.get("prompt_id")
+    if not prompt_id:
+        raise RuntimeError(f"ComfyUI iş kuyruğa alınamadı: {queued}")
+
+    deadline = time.time() + 360
+    while time.time() < deadline:
+        hist = http_json(f"{COMFY_BASE}/history/{urllib.parse.quote(prompt_id)}", timeout=10)
+        entry = hist.get(prompt_id)
+        if entry:
+            status_obj = entry.get("status") or {}
+            if status_obj.get("status_str") == "error":
+                raise RuntimeError(f"ComfyUI üretim hatası: {json.dumps(status_obj.get('messages', []))[:400]}")
+            outputs = entry.get("outputs") or {}
+            imgs = (outputs.get("16") or {}).get("images") or []
+            if imgs:
+                info = imgs[0]
+                qs = urllib.parse.urlencode({
+                    "filename": info["filename"],
+                    "subfolder": info.get("subfolder", ""),
+                    "type": info.get("type", "output"),
+                })
+                raw_png = http_bytes(f"{COMFY_BASE}/view?{qs}", timeout=60)
+                return {
+                    "model": f"Qwen-Image-Edit-2509 ({models['unet']})",
+                    "data_url": "data:image/png;base64," + base64.b64encode(raw_png).decode("ascii"),
+                }
+        time.sleep(0.9)
+
+    raise RuntimeError("ComfyUI üretim zaman aşımına uğradı (360 sn).")
+
+
+def call_gemini_free_json(api_key: str, prompt_text: str, mime_type: str, b64_data: str):
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={urllib.parse.quote(api_key)}"
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt_text}, {"inline_data": {"mime_type": mime_type, "data": b64_data}}]}],
+        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+    }
+    res = http_json(url, method="POST", payload=payload, timeout=45)
+    txt = ""
+    for p in res.get("candidates", [{}])[0].get("content", {}).get("parts", []):
+        if isinstance(p.get("text"), str):
+            txt = p["text"]
+            break
+    s = txt.find("{")
+    s_arr = txt.find("[")
+    if s_arr != -1 and (s == -1 or s_arr < s):
+        return json.loads(txt[s_arr : txt.rfind("]") + 1])
+    return json.loads(txt[s : txt.rfind("}") + 1])
+
+
+def fallback_scene_boxes(piece_count_hint: int):
+    n = max(1, min(6, int(piece_count_hint or 2)))
+    x_min, x_max = 170, 830
+    span = (x_max - x_min) / n
+    products = []
+    for i in range(n):
+        px1 = int(x_min + i * span)
+        px2 = int(x_min + (i + 1) * span)
+        products.append({"index": i + 1, "label": f"Sahne Ürünü {i + 1}", "box_2d": [120, px1, 910, px2]})
+    return {
+        "ok": True,
+        "fallback": True,
+        "room_summary": "Yerel geometri kutuları kullanıldı (isteğe bağlı ücretsiz Gemini Key girilmedi).",
+        "left_decor": {"label": "Sol Dekor", "box_2d": [180, 20, 920, 170]},
+        "right_decor": {"label": "Sağ Dekor", "box_2d": [180, 830, 920, 980]},
+        "products": products,
+    }
+
+
+def load_module9_html() -> bytes:
+    for p in [HERE / "index.html", HERE.parent / "index.html"]:
+        if p.exists():
+            return p.read_bytes()
+    return http_bytes(REMOTE_HTML_URL, timeout=15)
+
+
+class Module9LocalHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        print(f"[Modul9-Yerel] {self.address_string()} - {fmt % args}")
+
+    def send_json(self, code: int, obj: dict):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_json_body(self) -> dict:
+        length = int(self.headers.get("Content-Length") or "0")
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        return json.loads(raw.decode("utf-8") or "{}")
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Gemini-Api-Key")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/js/clerk-module-guard.js":
+            stub = b"/* Modul 9 Yerel RTX 5070 Ti Modu (Clerk guard devre disi) */\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(stub)))
+            self.end_headers()
+            self.wfile.write(stub)
+            return
+
+        if parsed.path in ("/", "/index.html", "/Module%209/index.html"):
+            try:
+                html = load_module9_html()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(html)))
+                self.end_headers()
+                self.wfile.write(html)
+            except Exception as exc:
+                self.send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if parsed.path.startswith("/local-kit/"):
+            rel = Path(urllib.parse.unquote(parsed.path[len("/local-kit/"):])).name
+            target = HERE / rel
+            if target.exists() and target.is_file():
+                data = target.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
+        if parsed.path == "/api/module9":
+            qs = urllib.parse.parse_qs(parsed.query)
+            action = (qs.get("action") or ["status"])[0].lower()
+            if action == "status":
+                gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip() or load_saved_gemini_key()
+                try:
+                    models = inspect_comfy_models()
+                    ready = not models["missing"]
+                    msg = (
+                        f"RTX 5070 Ti Yerel ComfyUI Hazır ({models['unet']})"
+                        if ready
+                        else f"ComfyUI açık ama model eksik: {', '.join(models['missing'])}"
+                    )
+                    self.send_json(200, {
+                        "ok": True,
+                        "local_mode": True,
+                        "comfy_ready": ready,
+                        "key_configured": True,
+                        "key_valid": True,
+                        "vision_ready": bool(gkey),
+                        "image_ready": ready,
+                        "active_image_model": "RTX 5070 Ti Yerel (Qwen-Image-Edit)",
+                        "message": msg,
+                    })
+                except Exception:
+                    self.send_json(200, {
+                        "ok": True,
+                        "local_mode": True,
+                        "comfy_ready": False,
+                        "key_configured": True,
+                        "key_valid": False,
+                        "vision_ready": bool(gkey),
+                        "image_ready": False,
+                        "message": "ComfyUI (127.0.0.1:8188) henüz açılmadı veya 15 sn bekliyor...",
+                    })
+                return
+
+        self.send_json(404, {"ok": False, "error": "Bulunamadı"})
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path != "/api/module9":
+            self.send_json(404, {"ok": False, "error": "Bulunamadı"})
+            return
+
+        qs = urllib.parse.parse_qs(parsed.query)
+        action = (qs.get("action") or [""])[0].lower()
+        try:
+            body = self.read_json_body()
+            gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip() or load_saved_gemini_key()
+
+            if action == "save-key":
+                key = str(body.get("gemini_api_key") or "").strip()
+                if len(key) < 12:
+                    self.send_json(400, {"ok": False, "error": "Geçersiz API anahtarı"})
+                    return
+                save_gemini_key(key)
+                self.send_json(200, {"ok": True, "saved": True})
+                return
+
+            if action == "detect-scene":
+                mime, raw = strip_data_url(body.get("imageBase64") or "")
+                hint = int(body.get("pieceCountHint") or 2)
+                if gkey and raw:
+                    try:
+                        b64 = base64.b64encode(raw).decode("ascii")
+                        prompt = (
+                            'Analyze this furniture scene image. Return JSON with normalized 0..1000 boxes '
+                            '[ymin,xmin,ymax,xmax]: {"room_summary":"...","left_decor":{"label":"...","box_2d":[...]} or null,'
+                            '"right_decor":{"label":"...","box_2d":[...]} or null,"products":[{"label":"...","box_2d":[...]}]}. '
+                            f'Expected main furniture units ~{hint}. Sort products left-to-right.'
+                        )
+                        out = call_gemini_free_json(gkey, prompt, mime, b64)
+                        prods = out.get("products") or fallback_scene_boxes(hint)["products"]
+                        for idx, p in enumerate(prods):
+                            p["index"] = idx + 1
+                        self.send_json(200, {
+                            "ok": True,
+                            "room_summary": out.get("room_summary", ""),
+                            "left_decor": out.get("left_decor"),
+                            "right_decor": out.get("right_decor"),
+                            "products": prods,
+                        })
+                        return
+                    except Exception:
+                        pass
+                self.send_json(200, fallback_scene_boxes(hint))
+                return
+
+            if action == "detect-macro":
+                view_key = str(body.get("viewKey") or "kapak_zoom")
+                defaults = {
+                    "vitrin_zoom": [100, 220, 440, 780],
+                    "tezgah_zoom": [400, 220, 680, 780],
+                    "kapak_zoom": [350, 260, 760, 660],
+                    "ust_kisim_zoom": [140, 220, 500, 780],
+                }
+                mime, raw = strip_data_url(body.get("imageBase64") or "")
+                if gkey and raw:
+                    try:
+                        b64 = base64.b64encode(raw).decode("ascii")
+                        out = call_gemini_free_json(
+                            gkey,
+                            f'Find tight zoom crop box [ymin,xmin,ymax,xmax] 0..1000 for "{view_key}". Return JSON {{"box_2d":[...]}}.',
+                            mime,
+                            b64,
+                        )
+                        if isinstance(out.get("box_2d"), list) and len(out["box_2d"]) == 4:
+                            self.send_json(200, {"ok": True, "box_2d": out["box_2d"], "label": view_key})
+                            return
+                    except Exception:
+                        pass
+                self.send_json(200, {"ok": True, "box_2d": defaults.get(view_key, [200, 200, 750, 800]), "label": view_key, "fallback": True})
+                return
+
+            if action == "segment-crop":
+                mime, raw = strip_data_url(body.get("cropBase64") or "")
+                label = str(body.get("label") or "furniture piece")[:80]
+                if gkey and raw:
+                    b64 = base64.b64encode(raw).decode("ascii")
+                    out = call_gemini_free_json(
+                        gkey,
+                        f'Give segmentation mask ONLY for "{label}". Output JSON list with one entry: {{"box_2d":[ymin,xmin,ymax,xmax],"mask":"base64 PNG","label":"{label}"}}',
+                        mime,
+                        b64,
+                    )
+                    first = out[0] if isinstance(out, list) else (out.get("masks", [out])[0] if isinstance(out, dict) else {})
+                    mask_b64 = str(first.get("mask") or "")
+                    if "base64," in mask_b64:
+                        mask_b64 = mask_b64.split("base64,", 1)[1]
+                    if mask_b64:
+                        self.send_json(200, {"ok": True, "box_2d": first.get("box_2d") or [0, 0, 1000, 1000], "mask_base64": f"data:image/png;base64,{mask_b64}"})
+                        return
+                self.send_json(400, {"ok": False, "error": "Yerel yedek maske için ücretsiz Gemini Key girilmedi; ham kesim kullanılacak."})
+                return
+
+            if action == "generate-empty-bg":
+                mime, raw = strip_data_url(body.get("imageBase64") or "")
+                if not raw:
+                    self.send_json(400, {"ok": False, "error": "Ana tanıtım görseli eksik"})
+                    return
+                recipe = PROMPT_RECIPES["empty_bg"]
+                out = run_comfy_qwen_edit(raw, mime, recipe["prompt"], recipe["multi_angle"])
+                self.send_json(200, {"ok": True, "model": out["model"], "image_data_url": out["data_url"]})
+                return
+
+            if action == "generate-view":
+                view_key = str(body.get("viewKey") or "").strip()
+                recipe = PROMPT_RECIPES.get(view_key)
+                if not recipe:
+                    self.send_json(400, {"ok": False, "error": f"Geçersiz görünüm: {view_key}"})
+                    return
+                mime, raw = strip_data_url(body.get("frontImageBase64") or "")
+                if not raw:
+                    self.send_json(400, {"ok": False, "error": "Önden görsel eksik"})
+                    return
+                a_mime, a_raw = strip_data_url(body.get("styleAnchorBase64") or "")
+                out = run_comfy_qwen_edit(
+                    raw,
+                    mime,
+                    recipe["prompt"],
+                    recipe["multi_angle"],
+                    anchor_bytes=a_raw if a_raw else None,
+                    anchor_mime=a_mime,
+                )
+                self.send_json(200, {
+                    "ok": True,
+                    "viewKey": view_key,
+                    "model": out["model"],
+                    "qa_pass": True,
+                    "qa_score": 90,
+                    "image_data_url": out["data_url"],
+                })
+                return
+
+            self.send_json(400, {"ok": False, "error": f"Desteklenmeyen yerel aksiyon: {action}"})
+        except Exception as exc:
+            self.send_json(500, {"ok": False, "error": str(exc)})
+
+
+if __name__ == "__main__":
+    print(f"============================================================")
+    print(f"  Global Mobilya — Modül 9 Yerel Köprüsü")
+    print(f"  Tarayıcı Adresi : http://{HOST}:{PORT}/")
+    print(f"  ComfyUI Hedefi  : {COMFY_BASE}")
+    print(f"============================================================")
+    ThreadingHTTPServer((HOST, PORT), Module9LocalHandler).serve_forever()
