@@ -16,12 +16,7 @@ echo.
 pause
 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-rtx5070ti.ps1"
-if errorlevel 1 (
-  echo.
-  echo [HATA] Kurulum sirasinda bir sorun olustu. Yukaridaki hata mesajini inceleyin.
-  pause
-  exit /b 1
-)
+if errorlevel 1 goto setup_err
 
 echo.
 echo ========================================================================
@@ -29,3 +24,10 @@ echo   KURULUM TAMAMLANDI!
 echo   Simdi 2_BASLAT_MODUL9_YEREL.bat dosyasina cift tiklayabilirsiniz.
 echo ========================================================================
 pause
+exit /b 0
+
+:setup_err
+echo.
+echo [HATA] Kurulum sirasinda bir sorun olustu. Yukaridaki hata mesajini inceleyin.
+pause
+exit /b 1
