@@ -435,11 +435,13 @@
 
 <script type="module">
 const BASE_ANGLES = [
-  { key: 'sag', file: 'sag.jpg', label: 'Sağ Yan' },
-  { key: 'sol', file: 'sol.jpg', label: 'Sol Yan' },
-  { key: 'sag_capraz', file: 'sag_capraz.jpg', label: 'Sağ Çapraz' },
-  { key: 'sol_capraz', file: 'sol_capraz.jpg', label: 'Sol Çapraz' }
+  { key: 'sag', file: 'sag.jpg', label: 'Sağ Yan (65°-75°)' },
+  { key: 'sol', file: 'sol.jpg', label: 'Sol Yan (65°-75°)' },
+  { key: 'sag_capraz', file: 'sag_capraz.jpg', label: 'Sağ Çapraz (35°-40°)' },
+  { key: 'sol_capraz', file: 'sol_capraz.jpg', label: 'Sol Çapraz (35°-40°)' }
 ];
+
+const ZOOM_VIEW_KEYS = new Set(['vitrin_zoom', 'tezgah_zoom', 'kapak_zoom', 'ust_kisim_zoom']);
 
 const TYPE_EXTRAS = {
   kahve_kosesi: [
@@ -641,7 +643,6 @@ window.handlePiecesFiles = async function (fileList) {
   const files = Array.from(fileList || []);
   for (const f of files) {
     const info = await fileToScaledDataUrl(f, 1280, 'image/jpeg', 0.9);
-    try { if (info.bitmapUrl) URL.revokeObjectURL(info.bitmapUrl); } catch (_) {}
     const cleanBase = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
     subPieces.push({
       id: 'p_' + Math.random().toString(36).slice(2, 9),
@@ -651,7 +652,9 @@ window.handlePiecesFiles = async function (fileList) {
       thumbUrl: info.apiDataUrl,
       origWidth: info.origWidth,
       origHeight: info.origHeight,
-      apiDataUrl: info.apiDataUrl
+      apiDataUrl: info.apiDataUrl,
+      fullImg: info.fullImg,
+      bitmapUrl: info.bitmapUrl
     });
   }
   renderPiecesList();
@@ -666,6 +669,10 @@ window.updatePieceField = function (id, field, val) {
 };
 
 window.removePiece = function (id) {
+  const target = subPieces.find(p => p.id === id);
+  if (target?.bitmapUrl) {
+    try { URL.revokeObjectURL(target.bitmapUrl); } catch (_) {}
+  }
   subPieces = subPieces.filter(p => p.id !== id);
   renderPiecesList();
   window.refreshTreePreview();
@@ -1095,9 +1102,41 @@ window.startGenerationPipeline = async function () {
       const anchorView = views.find(v => v.key === 'sag_capraz') || views[0];
       const restViews = views.filter(v => v.key !== anchorView.key);
 
+      const trySmartPixelMacroCrop = async (v) => {
+        if (!ZOOM_VIEW_KEYS.has(v.key) || !piece.fullImg) return null;
+        if (Math.max(piece.origWidth, piece.origHeight) < 1400) return null;
+        try {
+          const macroMeta = await callModule9Api('detect-macro', 'POST', {
+            imageBase64: piece.apiDataUrl,
+            viewKey: v.key,
+            pieceType: effType
+          });
+          const [y1, x1, y2, x2] = macroMeta.box_2d || [180, 180, 760, 820];
+          const sx = Math.round((x1 / 1000) * piece.origWidth);
+          const sy = Math.round((y1 / 1000) * piece.origHeight);
+          const sw = Math.round(((x2 - x1) / 1000) * piece.origWidth);
+          const sh = Math.round(((y2 - y1) / 1000) * piece.origHeight);
+          if (Math.min(sw, sh) < 360) return null;
+
+          const outCanvas = document.createElement('canvas');
+          const longEdge = Math.max(sw, sh);
+          const scale = longEdge < 1080 ? 1080 / longEdge : 1;
+          outCanvas.width = Math.round(sw * scale);
+          outCanvas.height = Math.round(sh * scale);
+          const octx = outCanvas.getContext('2d');
+          octx.imageSmoothingEnabled = true;
+          octx.imageSmoothingQuality = 'high';
+          octx.drawImage(piece.fullImg, sx, sy, sw, sh, 0, 0, outCanvas.width, outCanvas.height);
+          const blob = await new Promise(r => outCanvas.toBlob(r, 'image/jpeg', 0.94));
+          return blob && blob.size > 1000 ? blob : null;
+        } catch (_) {
+          return null;
+        }
+      };
+
       const generateOneView = async (v, anchorUrl = null) => {
         const zipPath = `${folder}/${v.file}`;
-        const runCall = async (useAnchor) => {
+        const runAiCall = async (useAnchor) => {
           const res = await callModule9Api('generate-view', 'POST', {
             frontImageBase64: piece.apiDataUrl,
             styleAnchorBase64: useAnchor || undefined,
@@ -1111,11 +1150,26 @@ window.startGenerationPipeline = async function () {
           const blob = await dataUrlToBlob(res.image_data_url);
           const qaTag = res.qa_pass === false ? ' [Düşük Skor]' : '';
           registerGeneratedFile(zipPath, blob, `${piece.name} — ${v.label}${qaTag}`, false, async () => {
-            await runCall(useAnchor);
+            await runAiCall(useAnchor);
           });
           return res.image_data_url;
         };
-        const outUrl = await runCall(anchorUrl);
+
+        // Seçenek A: Yüksek çözünürlüklü zoom karesiyse önce AI bozulmasız orijinal piksel kırpmasını dene
+        if (ZOOM_VIEW_KEYS.has(v.key)) {
+          const croppedBlob = await trySmartPixelMacroCrop(v);
+          if (croppedBlob) {
+            logLine(`${piece.name} (${v.label}): Yüksek çözünürlüklü orijinalden kırpıldı (%0 AI bozulma).`);
+            registerGeneratedFile(zipPath, croppedBlob, `${piece.name} — ${v.label} (Orijinal Kesim)`, false, async () => {
+              await runAiCall(null);
+            });
+            tick(`${piece.name}: ${v.label} (kırpma) hazır`);
+            return null;
+          }
+          logLine(`${piece.name} (${v.label}): Çözünürlük küçük olduğu için Gemini 85mm netleştirme çalışıyor...`);
+        }
+
+        const outUrl = await runAiCall(anchorUrl);
         tick(`${piece.name}: ${v.label} hazır`);
         return outUrl;
       };

@@ -3,10 +3,11 @@
 // Tek ana görsel + alt ürün önden fotoğraflarından sabit formatta WEB & SOSYAL
 // MEDYA varlıkları üretir:
 //   1. detect-scene      -> Gemini 2.5 Flash ile dekor_sol, dekor_sag ve ürün kutuları
-//   2. segment-crop      -> Tekil kırpılmış nesne için ince PNG maske (Gemini 2.5 Flash)
-//   3. generate-empty-bg -> Tüm mobilya/dekorları temizlenmiş boş oda arka planı
-//   4. generate-view     -> Tür + açı bazlı stüdyo açıları + Vision QA doğrulama kapısı
-//   5. status / save-key -> Gemini API & model erişim kontrolü
+//   2. detect-macro      -> Yakınlaştırma (vitrin/tezgah/kapak/üst) odak kutusu
+//   3. segment-crop      -> Tekil kırpılmış nesne için ince PNG maske (Gemini 2.5 Flash)
+//   4. generate-empty-bg -> Tüm mobilya/dekorları temizlenmiş boş oda arka planı
+//   5. generate-view     -> Odayı sabitleyen fiziksel kamera hareketi + Vision QA kapısı
+//   6. status / save-key -> Gemini API & model erişim kontrolü
 // ============================================================================
 
 import { authenticateRoles, apiError } from './auth.js';
@@ -34,54 +35,54 @@ const SUPPORTED_ASPECT_RATIOS = [
 
 const VIEW_RECIPES = {
   sag: {
-    label: 'Sağ Yan Açı',
+    label: 'Sağ Yan Profil (65°-75°)',
     instruction:
-      'Generate a 90-degree RIGHT side elevation profile studio photograph of the EXACT furniture unit shown in Image 1. Show only the clean right side panel depth, leg/plinth height, top overhang, and identical color/wood/lacquer finish against a calm minimalist architectural interior studio wall and warm natural oak flooring. Keep proportions, colors, and craftsmanship 100% consistent with Image 1.'
+      'Orbit the physical camera steeply 68 degrees to the RIGHT inside the EXACT SAME room shown in Image 1. Show the furniture unit from a 65-75 degree right side-profile perspective so its full right side panel, side depth, cornice overhang, leg/plinth height, and edge profile are clearly visible while keeping the EXACT same room wall, molding/bricks, window light, floor, tabletop props, and furniture colors 100% unchanged.'
   },
   sol: {
-    label: 'Sol Yan Açı',
+    label: 'Sol Yan Profil (65°-75°)',
     instruction:
-      'Generate a 90-degree LEFT side elevation profile studio photograph of the EXACT furniture unit shown in Image 1. Show the clean left side panel depth, leg/plinth height, top overhang, and identical color/wood/lacquer finish against a calm minimalist architectural interior studio wall and warm natural oak flooring. Keep proportions, colors, and craftsmanship 100% consistent with Image 1.'
+      'Orbit the physical camera steeply 68 degrees to the LEFT inside the EXACT SAME room shown in Image 1. Show the furniture unit from a 65-75 degree left side-profile perspective so its full left side panel, side depth, cornice overhang, leg/plinth height, and edge profile are clearly visible while keeping the EXACT same room wall, molding/bricks, window light, floor, tabletop props, and furniture colors 100% unchanged.'
   },
   sag_capraz: {
-    label: 'Sağ Çapraz (3/4)',
+    label: 'Sağ Çapraz (35°-40°)',
     instruction:
-      'Generate a 38-degree front-RIGHT three-quarter perspective studio photograph of the EXACT furniture unit shown in Image 1. Keep every door, drawer count, handle style, frame color, wood grain, glass detail, and leg geometry 100% identical to Image 1 while shifting camera cleanly 38 degrees to the right inside a serene luxury showroom.'
+      'Move ONLY the physical camera 35-40 degrees to the RIGHT around the center of the furniture unit inside the EXACT SAME static room from Image 1. Keep the EXACT room walls, flooring, ambient daylight direction, tabletop objects, and 100% of the furniture details (door/drawer counts, handles, colors, wood grain, glass framing, legs) completely unchanged — ONLY the camera viewpoint rotates right.'
   },
   sol_capraz: {
-    label: 'Sol Çapraz (3/4)',
+    label: 'Sol Çapraz (35°-40°)',
     instruction:
-      'Generate a 38-degree front-LEFT three-quarter perspective studio photograph of the EXACT furniture unit shown in Image 1. Keep every door, drawer count, handle style, frame color, wood grain, glass detail, and leg geometry 100% identical to Image 1 while shifting camera cleanly 38 degrees to the left inside a serene luxury showroom.'
+      'Move ONLY the physical camera 35-40 degrees to the LEFT around the center of the furniture unit inside the EXACT SAME static room from Image 1. Keep the EXACT room walls, flooring, ambient daylight direction, tabletop objects, and 100% of the furniture details (door/drawer counts, handles, colors, wood grain, glass framing, legs) completely unchanged — ONLY the camera viewpoint rotates left.'
   },
   vitrin_zoom: {
-    label: 'Cam Vitrin Yakınlaştırma (Macro)',
+    label: 'Cam Vitrin Yakınlaştırma (85mm Macro)',
     instruction:
-      'Generate a tight architectural macro close-up photograph zooming directly onto ONLY the upper illuminated glass vitrine / display cabinet doors of the EXACT coffee station in Image 1. Preserve the exact matte door frame color, handle/hinge style, fluted or clear glass, warm internal shelf LED lighting, and ceramic/glassware styling at ultra-sharp close range.'
+      'Keep the scene completely frozen and move the physical camera straight in with an 85mm telephoto macro lens focusing tightly on ONLY the upper glass vitrine / display cabinet section of Image 1. Do NOT redesign or swap objects inside the vitrine — keep the exact same frame finish, handle, LED strip warmth, mugs/glassware, and adjacent wall background from Image 1.'
   },
   tezgah_zoom: {
-    label: 'Tezgâh Yakınlaştırma (Macro)',
+    label: 'Tezgâh Yakınlaştırma (85mm Macro)',
     instruction:
-      'Generate a tight architectural macro close-up photograph focused directly onto ONLY the central barista countertop surface and lower backsplash zone of the EXACT coffee station in Image 1. Preserve exact countertop wood/stone texture, color finish, warm recessed under-cabinet LED strip lighting, and adjacent coffee prep details without changing materials.'
+      'Keep the scene completely frozen and move the physical camera closer with an 85mm telephoto macro lens focusing tightly on ONLY the central countertop surface and backsplash zone of Image 1. Preserve the exact countertop texture, wood/lacquer shade, recessed LED lighting, coffee equipment/decor items, and backsplash wall identical to Image 1.'
   },
   kapak_zoom: {
-    label: 'Kapak & Kulp Yakınlaştırma (Macro)',
+    label: 'Kapak & Kulp Yakınlaştırma (85mm Macro)',
     instruction:
-      'Generate a tight architectural macro close-up photograph focusing on ONE cabinet door corner, vertical profile edge/groove detailing, matte finish texture, and handle hardware of the EXACT furniture unit in Image 1. Maintain exact material finish, shade, and edge geometry at crisp 85mm macro clarity.'
+      'Keep the scene completely frozen and step closer with an 85mm macro lens focusing tightly on ONE door front corner, decorative edge bevel/groove, handle hardware, and surface grain from Image 1. Preserve exact color, handle hardware shape, and surrounding room light from Image 1.'
   },
   ust_kisim_zoom: {
-    label: 'Üst Kısım Yakınlaştırma (Macro)',
+    label: 'Üst Kısım Yakınlaştırma (85mm Macro)',
     instruction:
-      'Generate an elevated tight 3/4 macro close-up photograph focusing on the top surface (üst tabla), beveled top corner edge, upper drawer seam, and top handle hardware of the EXACT chiffonier/dresser in Image 1. Preserve color tone, veneer/lacquer texture, and minimal tabletop decor faithfully.'
+      'Keep the scene completely frozen and move the physical camera closer at an elevated 3/4 macro distance focusing tightly on the top surface (üst tabla), beveled top edge, top drawer joinery, and top handle hardware of Image 1 while keeping tabletop props and room wall identical to Image 1.'
   },
   kapak_acik: {
     label: 'Kapak Açık İç Görünüm',
     instruction:
-      'Generate a front three-quarter studio photograph of the EXACT furniture unit in Image 1, keeping exterior finish, proportions, closed compartments, and hardware 100% unchanged — EXCEPT ONE main cabinet door is smoothly swung open ~65 degrees to reveal a clean, well-organized interior shelf/hanging/storage compartment in matching E1 wood or matte interior finish.'
+      'Keep the camera viewpoint, the EXACT background room walls/floor/lighting, tabletop items, outer frame, handles, and all other closed doors 100% FROZEN as in Image 1 — ONLY swing ONE main cabinet door cleanly open ~65 degrees to reveal a neat interior shelf/hanging/storage compartment in matching wood/matte interior carcass finish.'
   },
   cekmece_acik: {
     label: 'Çekmece Açık İç Görünüm',
     instruction:
-      'Generate a front three-quarter studio photograph of the EXACT furniture unit in Image 1, keeping exterior finish, legs, closed panels, and handles 100% unchanged — EXCEPT the main top drawer is cleanly pulled ~60% open on concealed tandem slides, revealing neatly constructed natural wood interior drawer compartments.'
+      'Keep the camera viewpoint, the EXACT background room walls/floor/lighting, tabletop items, outer frame, legs, and closed panels 100% FROZEN as in Image 1 — ONLY pull the top main drawer ~60% open on concealed rails revealing a tidy natural wood interior organizer compartment.'
   }
 };
 
@@ -380,6 +381,48 @@ CRITICAL RULES:
   });
 }
 
+async function handleDetectMacro(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  const apiKey = await resolveGeminiKey(req);
+  if (!apiKey) return res.status(400).json({ ok: false, error: 'GEMINI_API_KEY bulunamadı.' });
+
+  const { mimeType, data } = stripDataUrl(req.body?.imageBase64 || '');
+  if (!data) return res.status(400).json({ ok: false, error: 'Alt ürün görseli gönderilmedi.' });
+
+  const viewKey = String(req.body?.viewKey || 'kapak_zoom').trim();
+  const pieceType = VALID_TYPES.has(req.body?.pieceType) ? req.body.pieceType : 'kahve_kosesi';
+
+  const targetGuide = {
+    vitrin_zoom: 'upper illuminated glass display vitrine doors / shelves section',
+    tezgah_zoom: 'middle coffee preparation countertop surface, prep nook, and lower backsplash zone',
+    kapak_zoom: 'one prominent cabinet door front, edge bevel/grooves, and handle hardware detail',
+    ust_kisim_zoom: 'top surface (üst tabla), beveled upper edge, and top drawer/handle area'
+  }[viewKey] || 'key architectural detail zone of the furniture piece';
+
+  const fallbackBoxes = {
+    vitrin_zoom: [100, 220, 440, 780],
+    tezgah_zoom: [400, 220, 680, 780],
+    kapak_zoom: [350, 260, 760, 660],
+    ust_kisim_zoom: [140, 220, 500, 780]
+  };
+
+  try {
+    const prompt = `Identify the single best close-up crop region for "${targetGuide}" on this "${pieceType}" furniture photograph.
+Return ONLY JSON: { "box_2d": [ymin, xmin, ymax, xmax], "label": "short note" } in 0..1000 normalized scale.
+Keep the box well-framed around that target detail zone (at least 25% of image width/height so the detail isn't overly narrow).`;
+    const parsed = await callGeminiVisionJson(apiKey, prompt, [{ mimeType, data }], 0.1);
+    const box = normalizeBox(parsed?.box_2d) || fallbackBoxes[viewKey] || [200, 200, 750, 800];
+    return res.status(200).json({ ok: true, box_2d: box, label: String(parsed?.label || targetGuide) });
+  } catch (err) {
+    return res.status(200).json({
+      ok: true,
+      box_2d: fallbackBoxes[viewKey] || [200, 200, 750, 800],
+      label: targetGuide,
+      fallback: true
+    });
+  }
+}
+
 async function handleSegmentCrop(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const apiKey = await resolveGeminiKey(req);
@@ -442,7 +485,7 @@ async function runViewFidelityAudit(apiKey, frontImg, genImg, pieceType, viewKey
   const recipe = VIEW_RECIPES[viewKey];
   if (!recipe) return { pass: true, score: 100, reason: '' };
   try {
-    const qaPrompt = `Compare Image 1 (ORIGINAL REFERENCE FURNITURE) with Image 2 (GENERATED VIEW for "${recipe.label}", category "${pieceType}").
+    const qaPrompt = `Compare Image 1 (ORIGINAL REFERENCE FURNITURE & ROOM) with Image 2 (GENERATED CAMERA-MOVED VIEW for "${recipe.label}", category "${pieceType}").
 Evaluate strictly as JSON:
 {
   "pass": true/false,
@@ -450,8 +493,9 @@ Evaluate strictly as JSON:
   "reason": "short Turkish note if failed"
 }
 Reject (pass=false, score < 60) ONLY if:
-- The furniture color, wood species, or handle/door design radically transformed into a completely different piece of furniture
-- The requested view ("${recipe.label}") completely failed (e.g., asked for open door/drawer but everything is closed; asked for side angle but still dead-straight front).`;
+- The furniture color, wood species, handle/door count, or geometry changed noticeably from Image 1
+- The background room walls, floor, or lighting environment was replaced with a completely different studio/room instead of preserving Image 1's room
+- The requested camera pose or interaction ("${recipe.label}") failed (e.g., asked for open door/drawer but stayed closed).`;
 
     const verdict = await callGeminiVisionJson(apiKey, qaPrompt, [frontImg, genImg], 0.1);
     return {
@@ -485,12 +529,13 @@ async function handleGenerateView(req, res) {
   const buildParts = (extraCorrection = '') => {
     const parts = [
       {
-        text: `STRICT PRODUCT FIDELITY & ARCHITECTURAL CONSISTENCY TASK for "${pieceName}" (${pieceType}):
-Image 1 is the GROUND TRUTH reference product whose exact cabinet color, wood veneer, glass mullions, door/drawer counts, handle geometry, leg base, and proportions MUST remain 100% unchanged.
-${anchorImg?.data ? 'Image 2 is the lighting & showroom environment anchor — match its wall warmth, soft studio floor shadows, and photographic tone cleanly.' : ''}
-TASK: ${recipe.instruction}
-${extraCorrection ? `CORRECTION NOTE: ${extraCorrection}` : ''}
-Output a clean, realistic, high-resolution architectural furniture photograph with ZERO text overlays, ZERO logos, and ZERO watermarks.`
+        text: `IMMUTABLE SCENE & FURNITURE PRESERVATION TASK for "${pieceName}" (${pieceType}):
+[1. ROOM LOCK] Keep the EXACT room from Image 1 intact: identical wall color/texture/bricks/wainscoting, identical flooring/rug, identical window daylight direction, and identical surrounding/tabletop objects. Do NOT invent a new studio or replace the room.
+[2. PRODUCT LOCK] Keep 100% of the furniture design identical to Image 1: exact color finish, wood grain, door & drawer count, handle hardware, glass framing, lighting, and proportions.
+${anchorImg?.data ? '[3. CAMERA COHERENCE] Image 2 shows an alternate angle inside the exact same scene; match its continuous room/lighting feel.' : ''}
+[4. CAMERA ACTION] ${recipe.instruction}
+${extraCorrection ? `[CORRECTION REQUIRED] ${extraCorrection}` : ''}
+[FORBIDDEN] Do NOT redesign handles/doors, replace the room walls or floor, swap decorative props, or add any text/logos/watermarks.`
       },
       { inline_data: { mime_type: frontImg.mimeType || 'image/jpeg', data: frontImg.data } }
     ];
@@ -562,6 +607,7 @@ export async function handleModule9(req, res) {
 
     if (action === 'save-key') return await handleSaveKey(req, res);
     if (action === 'detect-scene') return await handleDetectScene(req, res);
+    if (action === 'detect-macro') return await handleDetectMacro(req, res);
     if (action === 'segment-crop') return await handleSegmentCrop(req, res);
     if (action === 'generate-empty-bg') return await handleGenerateEmptyBg(req, res);
     if (action === 'generate-view') return await handleGenerateView(req, res);
