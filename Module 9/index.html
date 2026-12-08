@@ -1120,12 +1120,13 @@ window.startGenerationPipeline = async function () {
         return outUrl;
       };
 
-      // Önce 1. kareyi üret (aynı parça için ortam/ışık tutarlılığı çıpası — payload limitini aşmamak için küçültülmüş çıpa)
+      // Önce 1. kareyi üret (aynı parça için ortam/ışık tutarlılığı çıpası — sadece açılı kapak/çekmece ve sol çaprazla eşleşir; yan/macro açılar doğrudan ürünün kendi önden görselinden tek başına üretilir)
       const firstViewUrl = await generateOneView(anchorView, null);
       styleAnchorDataUrl = await shrinkDataUrlToJpeg(firstViewUrl, 896, 0.82).catch(() => null);
 
       // Kalan açıları kontrollü paralel (concurrency = 2) üret
-      const viewTasks = restViews.map(v => () => generateOneView(v, styleAnchorDataUrl));
+      const pureFrontViews = new Set(['sag', 'sol', 'vitrin_zoom', 'tezgah_zoom', 'kapak_zoom', 'ust_kisim_zoom']);
+      const viewTasks = restViews.map(v => () => generateOneView(v, pureFrontViews.has(v.key) ? null : styleAnchorDataUrl));
       await runPool(viewTasks, 2);
     }
 
