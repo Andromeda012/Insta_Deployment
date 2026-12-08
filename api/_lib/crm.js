@@ -423,7 +423,7 @@ async function submitLazyQuoteFallback(input) {
 // ---------------------------------------------------------------------------
 // 2. Clerk Hesap Sahiplenme (Account Claiming) & Müşteri Taleplerini Getirme
 // ---------------------------------------------------------------------------
-export async function claimCustomerAccount({ clerkUserId, phone, email, fullName } = {}) {
+export async function claimCustomerAccount({ clerkUserId, phone, email, fullName, referenceCode } = {}) {
     if (!clerkUserId) {
         return { ok: false, status: 400, error: 'clerkUserId zorunludur.' };
     }
@@ -431,18 +431,23 @@ export async function claimCustomerAccount({ clerkUserId, phone, email, fullName
     const normPhone = phone ? normalizeTurkishPhone(phone) : null;
     const cleanEmail = email ? String(email).trim().toLowerCase() : null;
     const cleanName = fullName ? String(fullName).trim() : null;
+    const cleanRef = referenceCode ? String(referenceCode).trim().toUpperCase() : null;
 
-    const rpcRes = await supabaseRest('/rest/v1/rpc/claim_customer_by_clerk', {
-        method: 'POST',
-        body: {
-            p_clerk_user_id: clerkUserId,
-            p_phone: normPhone,
-            p_email: cleanEmail,
-            p_full_name: cleanName,
-        },
-    });
+    // 1. Mevcut Clerk hesabını, telefonu ve e-postayı doğrudan sorgula (RPC 42702 çakışmasından tamamen bağımsız)
+    const [byClerkRes, byPhoneRes, byEmailRes, byRefLeadRes] = await Promise.all([
+        supabaseRest(`/rest/v1/customers?clerk_user_id=eq.${encodeURIComponent(clerkUserId)}&select=*&limit=1`),
+        normPhone
+            ? supabaseRest(`/rest/v1/customers?phone=eq.${encodeURIComponent(normPhone)}&select=*&limit=1`)
+            : Promise.resolve({ ok: true, data: [] }),
+        cleanEmail
+            ? supabaseRest(`/rest/v1/customers?email=ilike.${encodeURIComponent(cleanEmail)}&select=*&order=created_at.asc&limit=3`)
+            : Promise.resolve({ ok: true, data: [] }),
+        cleanRef
+            ? supabaseRest(`/rest/v1/leads_and_quotes?reference_code=eq.${encodeURIComponent(cleanRef)}&select=id,customer_id&limit=1`)
+            : Promise.resolve({ ok: true, data: [] }),
+    ]);
 
-    if (rpcRes.isMissingRelation) {
+    if (byClerkRes.isMissingRelation) {
         return claimCustomerAccountFallback({
             clerkUserId,
             normPhone,
@@ -451,15 +456,127 @@ export async function claimCustomerAccount({ clerkUserId, phone, email, fullName
         });
     }
 
-    if (!rpcRes.ok) {
-        return { ok: false, status: rpcRes.status, error: rpcRes.errorText };
+    if (!byClerkRes.ok) {
+        return { ok: false, status: byClerkRes.status, error: byClerkRes.errorText };
     }
 
-    const row = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
-    const customerId = row?.customer_id || null;
-    const claimedNow = Boolean(row?.claimed_now);
+    let existing = Array.isArray(byClerkRes.data) && byClerkRes.data[0] ? byClerkRes.data[0] : null;
+    const byPhone = Array.isArray(byPhoneRes.data) && byPhoneRes.data[0] ? byPhoneRes.data[0] : null;
+    const emailRows = Array.isArray(byEmailRes.data) ? byEmailRes.data : [];
+    const byEmail = emailRows.find((c) => !c.clerk_user_id) || emailRows[0] || null;
 
-    if (!customerId) {
+    let byRefCustomer = null;
+    const refLead = Array.isArray(byRefLeadRes.data) && byRefLeadRes.data[0] ? byRefLeadRes.data[0] : null;
+    if (refLead?.customer_id) {
+        const refCustRes = await supabaseRest(
+            `/rest/v1/customers?id=eq.${encodeURIComponent(refLead.customer_id)}&select=*&limit=1`
+        );
+        if (refCustRes.ok && Array.isArray(refCustRes.data) && refCustRes.data[0]) {
+            byRefCustomer = refCustRes.data[0];
+        }
+    }
+
+    let customer = existing;
+    let claimedNow = false;
+
+    const mergeOrphanCustomerInto = async (orphan, targetCustomer) => {
+        if (!orphan || !targetCustomer || orphan.id === targetCustomer.id || orphan.clerk_user_id) return false;
+        await supabaseRest(
+            `/rest/v1/leads_and_quotes?customer_id=eq.${encodeURIComponent(orphan.id)}`,
+            {
+                method: 'PATCH',
+                headers: { Prefer: 'return=minimal' },
+                body: { customer_id: targetCustomer.id },
+            }
+        );
+        await supabaseRest(`/rest/v1/customers?id=eq.${encodeURIComponent(orphan.id)}`, { method: 'DELETE' });
+        return true;
+    };
+
+    if (customer) {
+        if (await mergeOrphanCustomerInto(byPhone, customer)) claimedNow = true;
+        if (await mergeOrphanCustomerInto(byEmail, customer)) claimedNow = true;
+        if (await mergeOrphanCustomerInto(byRefCustomer, customer)) claimedNow = true;
+
+        const patch = {};
+        if (cleanName && (!customer.full_name || customer.full_name === 'Web Müşterisi')) patch.full_name = cleanName;
+        if (cleanEmail && !customer.email) patch.email = cleanEmail;
+        if (normPhone && (!customer.phone || String(customer.phone).startsWith('clerk:'))) patch.phone = normPhone;
+        if (Object.keys(patch).length > 0) {
+            const upd = await supabaseRest(
+                `/rest/v1/customers?id=eq.${encodeURIComponent(customer.id)}`,
+                { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: patch }
+            );
+            if (upd.ok && Array.isArray(upd.data) && upd.data[0]) customer = upd.data[0];
+        }
+    } else if (byPhone && !byPhone.clerk_user_id) {
+        const upd = await supabaseRest(
+            `/rest/v1/customers?id=eq.${encodeURIComponent(byPhone.id)}`,
+            {
+                method: 'PATCH',
+                headers: { Prefer: 'return=representation' },
+                body: {
+                    clerk_user_id: clerkUserId,
+                    ...(cleanEmail && !byPhone.email ? { email: cleanEmail } : {}),
+                    ...(cleanName && (!byPhone.full_name || byPhone.full_name === 'Web Müşterisi') ? { full_name: cleanName } : {}),
+                },
+            }
+        );
+        customer = upd.ok && Array.isArray(upd.data) && upd.data[0] ? upd.data[0] : { ...byPhone, clerk_user_id: clerkUserId };
+        claimedNow = true;
+        if (await mergeOrphanCustomerInto(byEmail, customer)) claimedNow = true;
+        if (await mergeOrphanCustomerInto(byRefCustomer, customer)) claimedNow = true;
+    } else if (byEmail && !byEmail.clerk_user_id) {
+        const upd = await supabaseRest(
+            `/rest/v1/customers?id=eq.${encodeURIComponent(byEmail.id)}`,
+            {
+                method: 'PATCH',
+                headers: { Prefer: 'return=representation' },
+                body: {
+                    clerk_user_id: clerkUserId,
+                    ...(normPhone && (!byEmail.phone || String(byEmail.phone).startsWith('clerk:')) ? { phone: normPhone } : {}),
+                    ...(cleanName && (!byEmail.full_name || byEmail.full_name === 'Web Müşterisi') ? { full_name: cleanName } : {}),
+                },
+            }
+        );
+        customer = upd.ok && Array.isArray(upd.data) && upd.data[0] ? upd.data[0] : { ...byEmail, clerk_user_id: clerkUserId };
+        claimedNow = true;
+        if (await mergeOrphanCustomerInto(byRefCustomer, customer)) claimedNow = true;
+    } else if (byRefCustomer && !byRefCustomer.clerk_user_id) {
+        const upd = await supabaseRest(
+            `/rest/v1/customers?id=eq.${encodeURIComponent(byRefCustomer.id)}`,
+            {
+                method: 'PATCH',
+                headers: { Prefer: 'return=representation' },
+                body: {
+                    clerk_user_id: clerkUserId,
+                    ...(cleanEmail && !byRefCustomer.email ? { email: cleanEmail } : {}),
+                    ...(cleanName && (!byRefCustomer.full_name || byRefCustomer.full_name === 'Web Müşterisi') ? { full_name: cleanName } : {}),
+                },
+            }
+        );
+        customer = upd.ok && Array.isArray(upd.data) && upd.data[0] ? upd.data[0] : { ...byRefCustomer, clerk_user_id: clerkUserId };
+        claimedNow = true;
+    } else if (normPhone || cleanEmail) {
+        const ins = await supabaseRest('/rest/v1/customers', {
+            method: 'POST',
+            headers: { Prefer: 'return=representation' },
+            body: {
+                clerk_user_id: clerkUserId,
+                full_name: cleanName || 'Web Müşterisi',
+                phone: normPhone || `clerk:${clerkUserId}`,
+                email: cleanEmail,
+            },
+        });
+        if (ins.ok && Array.isArray(ins.data) && ins.data[0]) {
+            customer = ins.data[0];
+        } else if (normPhone) {
+            const retryRes = await supabaseRest(`/rest/v1/customers?phone=eq.${encodeURIComponent(normPhone)}&select=*&limit=1`);
+            customer = Array.isArray(retryRes.data) && retryRes.data[0] ? retryRes.data[0] : null;
+        }
+    }
+
+    if (!customer) {
         return {
             ok: true,
             claimed_count: 0,
@@ -470,21 +587,16 @@ export async function claimCustomerAccount({ clerkUserId, phone, email, fullName
         };
     }
 
-    const [custRes, leadsRes] = await Promise.all([
-        supabaseRest(`/rest/v1/customers?id=eq.${encodeURIComponent(customerId)}&select=*&limit=1`),
-        supabaseRest(
-            `/rest/v1/leads_and_quotes?customer_id=eq.${encodeURIComponent(customerId)}&select=*&order=created_at.desc`
-        ),
-    ]);
-
-    const customer = Array.isArray(custRes.data) && custRes.data[0] ? custRes.data[0] : null;
+    const leadsRes = await supabaseRest(
+        `/rest/v1/leads_and_quotes?customer_id=eq.${encodeURIComponent(customer.id)}&select=*&order=created_at.desc`
+    );
     const leads = Array.isArray(leadsRes.data)
         ? leadsRes.data.map((l) => ({ ...l, customer }))
         : [];
 
     return {
         ok: true,
-        claimed_count: Number(row?.linked_leads_count ?? leads.length),
+        claimed_count: leads.length,
         claimed_now: claimedNow,
         customer,
         leads,
@@ -570,8 +682,8 @@ async function claimCustomerAccountFallback({ clerkUserId, normPhone, cleanEmail
     };
 }
 
-export async function listCustomerLeads({ clerkUserId, phone, email, fullName } = {}) {
-    return claimCustomerAccount({ clerkUserId, phone, email, fullName });
+export async function listCustomerLeads({ clerkUserId, phone, email, fullName, referenceCode } = {}) {
+    return claimCustomerAccount({ clerkUserId, phone, email, fullName, referenceCode });
 }
 
 export async function customerRespondToLead({ clerkUserId, leadId, decision } = {}) {

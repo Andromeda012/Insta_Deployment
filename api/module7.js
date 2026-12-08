@@ -1935,6 +1935,7 @@ async function handleB2CClaimLeads(req, res) {
     phone: b.phone || req.query?.phone || ctx.phone || null,
     email: ctx.email || b.email || null,
     fullName: ctx.fullName || b.full_name || null,
+    referenceCode: b.reference_code || b.ref || req.query?.ref || null,
   });
 
   if (!result.ok) {
@@ -1958,6 +1959,7 @@ async function handleB2CMyLeads(req, res) {
       phone: req.query?.phone || ctx.phone || null,
       email: ctx.email || null,
       fullName: ctx.fullName || null,
+      referenceCode: req.query?.ref || null,
     });
     if (!result.ok) {
       return res.status(result.status || 400).json(result);
@@ -2058,16 +2060,17 @@ async function handleTelemetryHealth(req, res) {
 
 async function handleProductAnalytics(req, res) {
   await authenticateRoles(req, ['admin', 'viewer', 'sales', 'social_media']);
-  const [posthog, crmStoreRows, extStore, prodsRes, threeDRows, queueRows] = await Promise.all([
+  const [posthog, crmUnified, extStore, prodsRes, threeDRows, queueRows] = await Promise.all([
     fetchPostHogAnalyticsSummary(),
-    supabase('/rest/v1/site_settings?key=eq.crm_customers_store&select=data&limit=1', SERVICE_KEY).catch(() => []),
+    listCrmLeadsAndCustomers({ limit: 50 }).catch(() => ({ ok: false, leads: [], customers: [] })),
     readExtendedCatalogStore(),
     supabase('/rest/v1/products?select=slug,kategori', SERVICE_KEY || ANON_KEY).catch(() => []),
     supabase('/rest/v1/three_d_assets?select=id', SERVICE_KEY || ANON_KEY).catch(() => []),
     supabase('/rest/v1/social_publish_queue?select=status,platform,created_at&order=created_at.desc&limit=200', SERVICE_KEY || ANON_KEY).catch(() => [])
   ]);
 
-  const crmStore = Array.isArray(crmStoreRows) && crmStoreRows[0]?.data ? crmStoreRows[0].data : { customers: [], quotes: [] };
+  const crmLeads = Array.isArray(crmUnified?.leads) ? crmUnified.leads : [];
+  const crmCustomers = Array.isArray(crmUnified?.customers) ? crmUnified.customers : [];
   const qRows = Array.isArray(queueRows) ? queueRows : [];
   const socialByStatus = { published: 0, pending: 0, processing: 0, failed: 0 };
   const socialByPlatform = { instagram: 0, facebook: 0, tiktok: 0, youtube: 0 };
@@ -2083,10 +2086,18 @@ async function handleProductAnalytics(req, res) {
     checkedAt: new Date().toISOString(),
     posthog,
     crmSummary: {
-      totalB2CCustomers: Array.isArray(crmStore.customers) ? crmStore.customers.length : 0,
-      totalQuotes: Array.isArray(crmStore.quotes) ? crmStore.quotes.length : 0,
-      latestQuotes: (crmStore.quotes || []).slice(0, 8),
-      latestCustomers: (crmStore.customers || []).slice(0, 8)
+      totalB2CCustomers: crmUnified?.stats?.totalCustomers ?? crmCustomers.length,
+      totalQuotes: crmUnified?.stats?.totalLeads ?? crmLeads.length,
+      latestQuotes: crmLeads.slice(0, 8).map(l => ({
+        reference_code: l.reference_code,
+        customer_name: l.customer?.full_name || 'B2C Müşteri',
+        customer_email: l.customer?.email || null,
+        customer_phone: l.customer?.phone || null,
+        collection_id: l.collection_name || 'Özel Ölçü Mobilya',
+        status: l.status || 'yeni_talep',
+        quoted_price: l.quoted_price ?? null
+      })),
+      latestCustomers: crmCustomers.slice(0, 8)
     },
     catalogSummary: {
       totalCollections: Array.isArray(extStore?.collections) ? extStore.collections.length : 0,

@@ -467,7 +467,7 @@ function renderDrawerIfOpen() {
                     </div>
                     ${
                         lead.erp_order_id
-                            ? `<button type="button" class="btn btn-outline" onclick="window.__crmCloseDrawer();if(typeof navigateTo==='function')navigateTo('module4');">Atölyede Gör →</button>`
+                            ? `<button type="button" class="btn btn-outline" onclick="window.__crmCloseDrawer();if(typeof navigateTo==='function')navigateTo('production');">Atölyede Gör →</button>`
                             : `<button type="button" id="crmConvertOrderBtn" class="btn btn-primary" style="background:linear-gradient(135deg,#059669,#10b981);border:none;" onclick="window.__crmConvertOrder('${esc(lead.id)}')">🏭 Siparişe Dönüştür</button>`
                     }
                 </div>
