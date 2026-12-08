@@ -15,6 +15,7 @@
     { "source": "/api/telemetry-health", "destination": "/api/module7?action=telemetry-health" },
     { "source": "/api/product-analytics", "destination": "/api/module7?action=product-analytics" },
     { "source": "/api/b2c-public", "destination": "/api/module7?action=b2c-public" },
+    { "source": "/api/module9", "destination": "/api/module8?__m9=1" },
     { "source": "/_data/:match*", "destination": "/Module%201/_data/:match*" },
     { "source": "/nova-studio-engine.js", "destination": "/Module%202/nova-studio-engine.js" },
     { "source": "/panoramic-carousel-engine.js", "destination": "/Module%202/panoramic-carousel-engine.js" },
@@ -29,7 +30,7 @@
   ],
   "functions": {
     "api/module2.js": { "maxDuration": 60 },
-    "api/module9.js": { "maxDuration": 60 },
+    "api/module8.js": { "maxDuration": 60 },
     "api/instagram-cron.js": { "maxDuration": 60 },
     "api/facebook-cron.js": { "maxDuration": 60 },
     "api/tiktok-cron.js": { "maxDuration": 60 }

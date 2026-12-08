@@ -9,7 +9,7 @@
 //   5. status / save-key -> Gemini API & model erişim kontrolü
 // ============================================================================
 
-import { authenticateRoles, apiError } from './_lib/auth.js';
+import { authenticateRoles, apiError } from './auth.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://vrfujrpsjzqjthaqdalx.supabase.co').replace(/\/+$/, '');
 const SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
@@ -544,7 +544,7 @@ Output a clean, realistic, high-resolution architectural furniture photograph wi
   });
 }
 
-export default async function handler(req, res) {
+export async function handleModule9(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');

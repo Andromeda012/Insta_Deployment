@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { authenticateRoles, apiError } from './_lib/auth.js';
+import { handleModule9 } from './_lib/module9-handler.js';
 import {
   createR2PresignedUrl,
   downloadBufferFromR2,
@@ -3551,6 +3552,9 @@ async function handleR2Presign(req, res) {
 }
 
 export default async function handler(req, res) {
+  if (String(req.query?.__m9 || '') === '1' || new URL(req.url, 'https://local.invalid').searchParams.get('__m9') === '1') {
+    return await handleModule9(req, res);
+  }
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
