@@ -2294,7 +2294,7 @@ async function handleB2CPublicCatalog(req, res) {
   const isFresh = String(req.query?.fresh || '') === '1';
   res.setHeader(
     'Cache-Control',
-    isFresh ? 'no-store, max-age=0' : 'public, max-age=10, s-maxage=10, stale-while-revalidate=30'
+    isFresh ? 'no-store, max-age=0' : 'public, max-age=30, s-maxage=120, stale-while-revalidate=600'
   );
 
   const [prodsRes, extStore, studioRows, threeDRows, cmsRows] = await Promise.all([
@@ -2367,6 +2367,7 @@ async function handleB2CPublicCatalog(req, res) {
               : ((Array.isArray(c.ai_details) && c.ai_details.length) ? c.ai_details : (c.features || baseProd.ozellikler || [])));
         return {
           slug: cp.product_slug,
+          sku: pcProd.sku || cp.sku || '',
           name: pcProd.title || cp.title || cp.product_slug,
           dimensions: cp.dimensions || pcProd.body || 'Özel Mimari Ölçü',
           material: '1. Sınıf E1 Ahşap Gövde & Mimari İşçilik',
