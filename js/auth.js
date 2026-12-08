@@ -19,7 +19,7 @@ export const DEPARTMENT_MATRIX = {
     label: 'Sistem & Kurum Yöneticisi (Admin)',
     badge: 'org:admin',
     canWrite: true,
-    allowedRoutes: ['website', 'social', 'crm', 'production', 'operations', 'analytics', 'products', 'studio', 'permissions'],
+    allowedRoutes: ['website', 'social', 'crm', 'production', 'operations', 'analytics', 'products', 'studio', 'catalog-pack', 'permissions'],
     defaultRoute: 'products',
     legacyRoles: ['admin', 'product_manager', 'content_manager', 'production_manager', 'mrp_manager', 'crm_sales', 'social_operator']
   },
@@ -28,7 +28,7 @@ export const DEPARTMENT_MATRIX = {
     label: 'Fabrika & Üretim Planlama (MRP)',
     badge: 'mrp_manager',
     canWrite: true,
-    allowedRoutes: ['production', 'products', 'studio'],
+    allowedRoutes: ['production', 'products', 'studio', 'catalog-pack'],
     defaultRoute: 'production',
     legacyRoles: ['factory', 'mrp_manager', 'production_manager', 'product_manager']
   },
@@ -46,7 +46,7 @@ export const DEPARTMENT_MATRIX = {
     label: 'Sosyal Medya Botları & İçerik Stüdyosu',
     badge: 'social_operator',
     canWrite: true,
-    allowedRoutes: ['social', 'website', 'studio'],
+    allowedRoutes: ['social', 'website', 'studio', 'catalog-pack'],
     defaultRoute: 'social',
     legacyRoles: ['social_media', 'social_operator', 'content_manager']
   },
@@ -55,7 +55,7 @@ export const DEPARTMENT_MATRIX = {
     label: 'Salt Okunur Denetçi (Viewer)',
     badge: 'viewer',
     canWrite: false,
-    allowedRoutes: ['website', 'social', 'crm', 'production', 'operations', 'analytics', 'products', 'studio'],
+    allowedRoutes: ['website', 'social', 'crm', 'production', 'operations', 'analytics', 'products', 'studio', 'catalog-pack'],
     defaultRoute: 'analytics',
     legacyRoles: ['viewer']
   }

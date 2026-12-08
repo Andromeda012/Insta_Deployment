@@ -19,6 +19,7 @@
     if (p.includes('module 4') || p.includes('module4')) return 'production';
     if (p.includes('module 7') || p.includes('module7')) return 'products';
     if (p.includes('module 8') || p.includes('module8')) return 'studio';
+    if (p.includes('module 9') || p.includes('module9')) return 'catalog-pack';
     return 'products';
   }
 

@@ -18,6 +18,7 @@ import { renderOperationsModule } from './js/modules/operations.js';
 import { renderAnalyticsModule } from './js/modules/analytics.js';
 import { renderPermissionsModule } from './js/modules/permissions.js';
 import { renderStudioModule } from './js/modules/studio.js';
+import { renderCatalogFactoryModule } from './js/modules/catalog-factory.js';
 
 // Application State
 const state = {
@@ -164,7 +165,7 @@ if (typeof window !== 'undefined') window.navigateTo = navigateTo;
 function renderCurrentView() {
     if (!contentContainer) return;
 
-    const isEmbeddedModule = state.currentRoute === 'website' || state.currentRoute === 'social' || state.currentRoute === 'products' || state.currentRoute === 'production' || state.currentRoute === 'studio';
+    const isEmbeddedModule = state.currentRoute === 'website' || state.currentRoute === 'social' || state.currentRoute === 'products' || state.currentRoute === 'production' || state.currentRoute === 'studio' || state.currentRoute === 'catalog-pack';
     contentContainer.classList.toggle('full-bleed-module', isEmbeddedModule);
     document.body.classList.toggle('module-immersive-view', isEmbeddedModule);
 
@@ -180,6 +181,9 @@ function renderCurrentView() {
             break;
         case 'studio':
             contentContainer.innerHTML = renderStudioModule(mockData);
+            break;
+        case 'catalog-pack':
+            contentContainer.innerHTML = renderCatalogFactoryModule(mockData);
             break;
         case 'crm':
             contentContainer.innerHTML = renderCrmModule(mockData);

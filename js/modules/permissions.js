@@ -49,7 +49,8 @@ export function renderPermissionsModule(data, currentRole) {
     { id: 'operations', name: '5. Altyapı & Sistem Sağlığı', admin: 'Tam Yetki', factory: 'Erişim Yok', sales: 'Erişim Yok', social: 'Erişim Yok', viewer: 'Salt Okunur' },
     { id: 'analytics', name: '6. Gelir/Gider & İstatistik', admin: 'Tam Yetki', factory: 'Erişim Yok', sales: 'Erişim Yok', social: 'Erişim Yok', viewer: 'Salt Okunur' },
     { id: 'products', name: '7. Ürün, Stok & Katalog Yönetimi', admin: 'Tam Yetki', factory: 'Stok & Teknik', sales: 'Teklif & Sipariş', social: 'Erişim Yok', viewer: 'Salt Okunur' },
-    { id: 'studio', name: '8. 3D Teknik Çizim & Sunum Stüdyosu', admin: 'Tam Yetki', factory: '3D & Teknik Çizim', sales: 'Erişim Yok', social: 'Medya & Sunum', viewer: 'Salt Okunur' }
+    { id: 'studio', name: '8. 3D Teknik Çizim & Sunum Stüdyosu', admin: 'Tam Yetki', factory: '3D & Teknik Çizim', sales: 'Erişim Yok', social: 'Medya & Sunum', viewer: 'Salt Okunur' },
+    { id: 'catalog-pack', name: '9. Katalog Görsel Fabrikası (ZIP)', admin: 'Tam Yetki', factory: 'Görsel Paket', sales: 'Erişim Yok', social: 'Medya & Sunum', viewer: 'Salt Okunur' }
   ];
 
   const badgeHtml = val => {

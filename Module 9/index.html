@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Modül 9 — Katalog Görsel Fabrikası</title>
+  <script src="/js/clerk-module-guard.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --panel-2: #181f2e;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --gold: #dfc793;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px 24px 60px;
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: grid;
+      gap: 18px;
+    }
+    .header-bar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .header-bar h1 {
+      font-size: 19px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #fff;
+    }
+    .header-bar p {
+      color: var(--muted);
+      font-size: 12.5px;
+      margin-top: 3px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--amber);
+    }
+    .dot.ok { background: var(--green); }
+    .dot.err { background: var(--red); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: minmax(380px, 1.08fr) minmax(340px, 0.92fr);
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .card h2 {
+      font-size: 14.5px;
+      font-weight: 700;
+      margin-bottom: 14px;
+      color: var(--gold);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .field {
+      margin-bottom: 14px;
+    }
+    .field label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+    }
+    .input, .select {
+      width: 100%;
+      background: #0b0e14;
+      color: #fff;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 9px;
+      padding: 10px 12px;
+      font-size: 13.5px;
+      font-family: inherit;
+      outline: none;
+    }
+    .input:focus, .select:focus {
+      border-color: var(--gold);
+    }
+    .upload-box {
+      border: 1.5px dashed rgba(223, 199, 147, 0.35);
+      border-radius: 11px;
+      padding: 14px;
+      background: rgba(255,255,255,0.02);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      cursor: pointer;
+    }
+    .upload-box:hover {
+      border-color: var(--gold);
+      background: rgba(223, 199, 147, 0.05);
+    }
+    .master-thumb {
+      width: 92px;
+      height: 64px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #090c11;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .pieces-list {
+      display: grid;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .piece-row {
+      display: grid;
+      grid-template-columns: 56px 1fr 170px 34px;
+      gap: 10px;
+      align-items: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      border-radius: 10px;
+    }
+    @media (max-width: 640px) {
+      .piece-row { grid-template-columns: 48px 1fr 34px; }
+      .piece-row select { grid-column: 1 / -1; }
+    }
+    .piece-row img {
+      width: 56px;
+      height: 56px;
+      border-radius: 7px;
+      object-fit: cover;
+      background: #0b0e14;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 16px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font-size: 13.5px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      transition: opacity .15s, transform .15s;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: linear-gradient(135deg, #dfc793, #c4a15a);
+      color: #16110d;
+      width: 100%;
+    }
+    .btn-secondary {
+      background: var(--panel-2);
+      color: #e2e8f0;
+      border-color: var(--border);
+    }
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 11.5px;
+      border-radius: 7px;
+    }
+    .btn-del {
+      background: rgba(239, 68, 68, 0.14);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border-radius: 8px;
+    }
+    .tree-preview {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      line-height: 1.65;
+      color: #cbd5e1;
+      background: #0b0e14;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      white-space: pre-wrap;
+      max-height: 290px;
+      overflow: auto;
+    }
+    .progress-wrap {
+      margin-top: 12px;
+      display: none;
+    }
+    .progress-bar-bg {
+      height: 9px;
+      border-radius: 999px;
+      background: #0b0e14;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #dfc793, #22c55e);
+      transition: width .25s ease;
+    }
+    .log-box {
+      margin-top: 10px;
+      background: #0b0e14;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+      font-size: 11.5px;
+      color: #94a3b8;
+      max-height: 150px;
+      overflow-y: auto;
+      font-family: ui-monospace, monospace;
+    }
+    .output-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .out-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .out-thumb {
+      width: 100%;
+      height: 168px;
+      object-fit: contain;
+      background: #0b0e14;
+      padding: 6px;
+    }
+    .out-thumb.checker {
+      background-color: #1e2430;
+      background-image:
+        linear-gradient(45deg, #2a3242 25%, transparent 25%),
+        linear-gradient(-45deg, #2a3242 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #2a3242 75%),
+        linear-gradient(-45deg, transparent 75%, #2a3242 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    }
+    .out-meta {
+      padding: 8px 10px;
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .out-path {
+      color: #e2e8f0;
+      font-weight: 600;
+      word-break: break-all;
+      font-size: 11px;
+    }
+    .out-sub {
+      color: var(--muted);
+      font-size: 10.5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .key-drawer {
+      display: none;
+      margin-top: 10px;
+      padding: 12px;
+      background: #0b0e14;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      border-radius: 10px;
+    }
+    .key-drawer.open { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header-bar">
+    <div>
+      <h1>📦 Modül 9 — Katalog Görsel & ZIP Fabrikası <span style="font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(223,199,147,0.15);color:var(--gold);border:1px solid rgba(223,199,147,0.35);">Geçici Üretim Aracı</span></h1>
+      <p>Tek ana tanıtım görseli + alt ürünlerin önden fotoğraflarından otomatik olarak <strong>WEB</strong> (arka plan, dekor kesimleri, ürün kesimleri, açılar & detay zoomlar) ve <strong>SOSYAL MEDYA</strong> klasörlü ZIP paketi oluşturur.</p>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div class="status-pill" id="apiStatusPill">
+        <span class="dot" id="apiStatusDot"></span>
+        <span id="apiStatusText">Gemini API kontrol ediliyor...</span>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="toggleKeyDrawer()">🔑 API Key</button>
+    </div>
+  </div>
+
+  <div class="key-drawer" id="keyDrawer">
+    <input type="password" id="geminiKeyInput" class="input" style="flex:1;min-width:240px;" placeholder="AIza... (Google AI Studio Gemini API Key)">
+    <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="saveGeminiKey()">Sunucuya Kaydet</button>
+  </div>
+
+  <div class="grid-2">
+    <!-- SOL: GİRDİLER -->
+    <div class="card">
+      <h2>1. Koleksiyon / Ürün Bilgileri & Görseller</h2>
+
+      <div class="field">
+        <label for="packName">Koleksiyon veya Ürün İsmi *</label>
+        <input type="text" id="packName" class="input" placeholder="Örn: Bergamo Kahve Köşesi" oninput="refreshTreePreview()">
+      </div>
+
+      <div class="field">
+        <label for="packType">Ürün / Koleksiyon Türü *</label>
+        <select id="packType" class="select" onchange="onMainTypeChange()">
+          <option value="kahve_kosesi">Kahve Köşesi (Sağ/Sol/Çapraz + Cam Vitrin Zoom + Tezgâh Zoom + Kapak Açık)</option>
+          <option value="dolap">Dolap (Sağ/Sol/Çapraz + Kapak Zoom + Kapak Açık)</option>
+          <option value="sifonyer">Şifonyer (Sağ/Sol/Çapraz + Üst Kısım Zoom + Çekmece Açık)</option>
+          <option value="komodin">Komodin (Sağ/Sol/Çapraz + Çekmece Açık)</option>
+          <option value="portmanto">Portmanto (Sağ/Sol/Çapraz + Kapak Açık)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label>Ana Tanıtım Görseli (1 Adet) *</label>
+        <div class="upload-box" onclick="document.getElementById('masterImageInput').click()">
+          <img id="masterThumb" class="master-thumb" alt="Önizleme" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+          <div>
+            <div id="masterFileName" style="font-size:13px;font-weight:700;color:#fff;">Ana tanıtım görselini seçin (JPG / PNG / WebP)</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Buradan hem boş arka plan + sol/sağ dekor + sahne ürünleri kesilir, hem de orijinali SOSYAL MEDYA klasörüne konur.</div>
+          </div>
+        </div>
+        <input type="file" id="masterImageInput" accept="image/*" style="display:none;" onchange="handleMasterFile(this.files[0])">
+      </div>
+
+      <div class="field">
+        <label style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Alt Ürünlerin Önden Fotoğrafları *</span>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('piecesInput').click()">+ Önden Fotoğraf Ekle (Çoklu)</button>
+        </label>
+        <input type="file" id="piecesInput" accept="image/*" multiple style="display:none;" onchange="handlePiecesFiles(this.files); this.value='';">
+        <div class="pieces-list" id="piecesList">
+          <div style="padding:14px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">
+            Henüz alt ürün eklenmedi. Üstteki butondan önden fotoğrafları seçin (tekil ürün ise 1 adet önden fotoğraf yeterlidir).
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:10px;align-items:center;">
+        <button type="button" id="btnGenerateZip" class="btn btn-primary" onclick="startGenerationPipeline()">
+          ⚡ Üret ve ZIP İndir
+        </button>
+        <button type="button" id="btnDownloadAgain" class="btn btn-secondary" style="display:none;white-space:nowrap;" onclick="downloadBuiltZip()">
+          📥 ZIP İndir
+        </button>
+      </div>
+
+      <div class="progress-wrap" id="progressWrap">
+        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;">
+          <strong id="progressLabel">Hazırlanıyor...</strong>
+          <span id="progressCount">0 / 0</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="progressFill"></div>
+        </div>
+        <div class="log-box" id="logBox"></div>
+      </div>
+    </div>
+
+    <!-- SAĞ: ÇIKTI KLASÖR ÖNİZLEMESİ -->
+    <div class="card">
+      <h2>
+        <span>2. ZIP Çıktı Yapısı (Önizleme)</span>
+        <span style="font-size:11px;color:var(--muted);font-weight:500;">Kök Klasör: CAPS LOCK</span>
+      </h2>
+      <div class="tree-preview" id="treePreview"></div>
+      <div style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);font-size:11.5px;color:#bae6fd;">
+        <strong>Not:</strong> Şeffaf kesimler tarayıcı içi yapay zekâ segmentasyonu ile orijinal piksellerden çıkarılır. Üretilen açılardan beğenmediğiniz tek bir kare olursa sağ üstündeki <strong>↻ Yenile</strong> butonuna basıp paketi baştan üretmeden sadece o kareyi yenileyebilirsiniz.
+      </div>
+    </div>
+  </div>
+
+  <!-- ÜRETİLEN DOSYALAR GALERİSİ -->
+  <div class="card" id="outputSection" style="display:none;">
+    <h2>
+      <span>3. Üretilen Dosyalar (<span id="generatedCountBadge">0</span> adet)</span>
+      <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="downloadBuiltZip()">📦 Tüm Paketi ZIP İndir</button>
+    </h2>
+    <div class="output-grid" id="outputGrid"></div>
+  </div>
+</div>
+
+<script type="module">
+const BASE_ANGLES = [
+  { key: 'sag', file: 'sag.jpg', label: 'Sağ Yan' },
+  { key: 'sol', file: 'sol.jpg', label: 'Sol Yan' },
+  { key: 'sag_capraz', file: 'sag_capraz.jpg', label: 'Sağ Çapraz' },
+  { key: 'sol_capraz', file: 'sol_capraz.jpg', label: 'Sol Çapraz' }
+];
+
+const TYPE_EXTRAS = {
+  kahve_kosesi: [
+    { key: 'vitrin_zoom', file: 'vitrin_zoom.jpg', label: 'Cam Vitrin Zoom' },
+    { key: 'tezgah_zoom', file: 'tezgah_zoom.jpg', label: 'Tezgâh Zoom' },
+    { key: 'kapak_acik', file: 'kapak_acik.jpg', label: 'Kapak Açık' }
+  ],
+  dolap: [
+    { key: 'kapak_zoom', file: 'kapak_zoom.jpg', label: 'Kapak Zoom' },
+    { key: 'kapak_acik', file: 'kapak_acik.jpg', label: 'Kapak Açık' }
+  ],
+  sifonyer: [
+    { key: 'ust_kisim_zoom', file: 'ust_kisim_zoom.jpg', label: 'Üst Kısım Zoom' },
+    { key: 'cekmece_acik', file: 'cekmece_acik.jpg', label: 'Çekmece Açık' }
+  ],
+  komodin: [
+    { key: 'cekmece_acik', file: 'cekmece_acik.jpg', label: 'Çekmece Açık' }
+  ],
+  portmanto: [
+    { key: 'kapak_acik', file: 'kapak_acik.jpg', label: 'Kapak Açık' }
+  ],
+  yatak_basligi: []
+};
+
+let masterFile = null;
+let masterInfo = null; // { origWidth, origHeight, apiDataUrl, fullImg }
+let subPieces = []; // [{ id, file, name, subType, thumbUrl, origWidth, origHeight, apiDataUrl }]
+let generatedFiles = new Map(); // zipPath -> { blob, url, path, label, isPng, meta, retryFn }
+let bgRemoveModule = null;
+let isRunning = false;
+
+function sanitizeFolderName(name, upper = true) {
+  let s = String(name || 'PAKET').trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) s = 'PAKET';
+  return upper ? s.toLocaleUpperCase('tr-TR') : s;
+}
+
+function sanitizeFileSlug(name) {
+  return String(name || 'urun')
+    .replace(/[çÇ]/g, 'c').replace(/[ğĞ]/g, 'g').replace(/[ıİ]/g, 'i')
+    .replace(/[öÖ]/g, 'o').replace(/[şŞ]/g, 's').replace(/[üÜ]/g, 'u')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toUpperCase() || 'URUN';
+}
+
+function fileExtensionOf(file, fallback = 'jpg') {
+  const n = String(file?.name || '').toLowerCase();
+  const m = n.match(/\.([a-z0-9]+)$/);
+  if (m && ['jpg', 'jpeg', 'png', 'webp'].includes(m[1])) return m[1];
+  if (file?.type === 'image/png') return 'png';
+  if (file?.type === 'image/webp') return 'webp';
+  return fallback;
+}
+
+function logLine(msg) {
+  const box = document.getElementById('logBox');
+  if (!box) return;
+  const t = new Date().toLocaleTimeString('tr-TR');
+  const div = document.createElement('div');
+  div.textContent = `[${t}] ${msg}`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function setProgress(done, total, label) {
+  const wrap = document.getElementById('progressWrap');
+  wrap.style.display = 'block';
+  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  document.getElementById('progressFill').style.width = `${pct}%`;
+  document.getElementById('progressLabel').textContent = label || '';
+  document.getElementById('progressCount').textContent = `${done} / ${total}`;
+}
+
+async function shrinkDataUrlToJpeg(dataUrl, maxEdge = 896, quality = 0.82) {
+  const img = await loadHtmlImage(dataUrl);
+  const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const w = Math.max(1, Math.round(img.naturalWidth * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  c.getContext('2d').drawImage(img, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', quality);
+}
+
+async function fileToScaledDataUrl(file, maxEdge = 1536, mime = 'image/jpeg', quality = 0.9) {
+  const bitmapUrl = URL.createObjectURL(file);
+  const img = await loadHtmlImage(bitmapUrl);
+  const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const w = Math.max(1, Math.round(img.naturalWidth * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, w, h);
+  return {
+    apiDataUrl: canvas.toDataURL(mime, quality),
+    origWidth: img.naturalWidth,
+    origHeight: img.naturalHeight,
+    fullImg: img,
+    bitmapUrl
+  };
+}
+
+function loadHtmlImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Görsel yüklenemedi'));
+    img.src = src;
+  });
+}
+
+async function dataUrlToBlob(dataUrl) {
+  const res = await fetch(dataUrl);
+  return await res.blob();
+}
+
+async function callModule9Api(action, method = 'GET', bodyObj = null) {
+  const headers = {};
+  if (method !== 'GET') headers['Content-Type'] = 'application/json';
+  const customKey = document.getElementById('geminiKeyInput')?.value?.trim();
+  if (customKey) headers['X-Gemini-Api-Key'] = customKey;
+  if (window.top?.Clerk?.session) {
+    try {
+      const tok = await window.top.Clerk.session.getToken();
+      if (tok) headers.Authorization = `Bearer ${tok}`;
+    } catch (_) {}
+  }
+  const res = await fetch(`/api/module9?action=${encodeURIComponent(action)}`, {
+    method,
+    headers,
+    body: bodyObj ? JSON.stringify(bodyObj) : undefined,
+    cache: 'no-store'
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.ok) {
+    throw new Error(json?.error || `Sunucu hatası (${res.status})`);
+  }
+  return json;
+}
+
+window.checkApiStatus = async function () {
+  const dot = document.getElementById('apiStatusDot');
+  const txt = document.getElementById('apiStatusText');
+  try {
+    const st = await callModule9Api('status', 'GET');
+    if (st.key_valid && st.image_ready) {
+      dot.className = 'dot ok';
+      txt.textContent = `Gemini Hazır (${st.active_image_model || '2.5/3.1'})`;
+    } else if (!st.key_configured) {
+      dot.className = 'dot err';
+      txt.textContent = 'Gemini API Key Eksik';
+      document.getElementById('keyDrawer').classList.add('open');
+    } else {
+      dot.className = 'dot err';
+      txt.textContent = st.message || 'API Key Geçersiz';
+      document.getElementById('keyDrawer').classList.add('open');
+    }
+  } catch (err) {
+    dot.className = 'dot err';
+    txt.textContent = err.message || 'Bağlantı Hatası';
+  }
+};
+
+window.toggleKeyDrawer = function () {
+  document.getElementById('keyDrawer').classList.toggle('open');
+};
+
+window.saveGeminiKey = async function () {
+  const val = document.getElementById('geminiKeyInput').value.trim();
+  if (val.length < 16) return alert('Geçerli bir Google AI Studio Gemini API Key girin.');
+  try {
+    await callModule9Api('save-key', 'POST', { gemini_api_key: val });
+    await window.checkApiStatus();
+    document.getElementById('keyDrawer').classList.remove('open');
+  } catch (err) {
+    alert(err.message);
+  }
+};
+
+window.handleMasterFile = async function (file) {
+  if (!file) return;
+  if (masterInfo?.bitmapUrl) {
+    try { URL.revokeObjectURL(masterInfo.bitmapUrl); } catch (_) {}
+  }
+  masterFile = file;
+  document.getElementById('masterFileName').textContent = `${file.name} (${Math.round(file.size / 1024)} KB)`;
+  const info = await fileToScaledDataUrl(file, 1536, 'image/jpeg', 0.9);
+  masterInfo = info;
+  document.getElementById('masterThumb').src = info.apiDataUrl;
+  window.refreshTreePreview();
+};
+
+window.handlePiecesFiles = async function (fileList) {
+  const files = Array.from(fileList || []);
+  for (const f of files) {
+    const info = await fileToScaledDataUrl(f, 1280, 'image/jpeg', 0.9);
+    try { if (info.bitmapUrl) URL.revokeObjectURL(info.bitmapUrl); } catch (_) {}
+    const cleanBase = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+    subPieces.push({
+      id: 'p_' + Math.random().toString(36).slice(2, 9),
+      file: f,
+      name: cleanBase || `Ürün ${subPieces.length + 1}`,
+      subType: 'inherit',
+      thumbUrl: info.apiDataUrl,
+      origWidth: info.origWidth,
+      origHeight: info.origHeight,
+      apiDataUrl: info.apiDataUrl
+    });
+  }
+  renderPiecesList();
+  window.refreshTreePreview();
+};
+
+window.updatePieceField = function (id, field, val) {
+  const item = subPieces.find(p => p.id === id);
+  if (!item) return;
+  item[field] = val;
+  window.refreshTreePreview();
+};
+
+window.removePiece = function (id) {
+  subPieces = subPieces.filter(p => p.id !== id);
+  renderPiecesList();
+  window.refreshTreePreview();
+};
+
+window.onMainTypeChange = function () {
+  window.refreshTreePreview();
+};
+
+function getViewsForType(type) {
+  if (type === 'yatak_basligi') return [];
+  const extras = TYPE_EXTRAS[type] || [];
+  return [...BASE_ANGLES, ...extras];
+}
+
+function renderPiecesList() {
+  const wrap = document.getElementById('piecesList');
+  if (!subPieces.length) {
+    wrap.innerHTML = `<div style="padding:14px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">Henüz alt ürün eklenmedi. Üstteki butondan önden fotoğrafları seçin.</div>`;
+    return;
+  }
+  wrap.innerHTML = subPieces.map((p, idx) => `
+    <div class="piece-row">
+      <img src="${p.thumbUrl}" alt="">
+      <input type="text" class="input" value="${p.name.replace(/"/g, '&quot;')}" oninput="updatePieceField('${p.id}','name',this.value)" placeholder="Alt ürün adı">
+      <select class="select" onchange="updatePieceField('${p.id}','subType',this.value)">
+        <option value="inherit" ${p.subType === 'inherit' ? 'selected' : ''}>Ana Türü Kullan</option>
+        <option value="kahve_kosesi" ${p.subType === 'kahve_kosesi' ? 'selected' : ''}>Kahve Köşesi</option>
+        <option value="dolap" ${p.subType === 'dolap' ? 'selected' : ''}>Dolap</option>
+        <option value="sifonyer" ${p.subType === 'sifonyer' ? 'selected' : ''}>Şifonyer</option>
+        <option value="komodin" ${p.subType === 'komodin' ? 'selected' : ''}>Komodin</option>
+        <option value="portmanto" ${p.subType === 'portmanto' ? 'selected' : ''}>Portmanto</option>
+        <option value="yatak_basligi" ${p.subType === 'yatak_basligi' ? 'selected' : ''}>Yatak Başlığı (Ek Üretim Yok)</option>
+      </select>
+      <button type="button" class="btn-del" onclick="removePiece('${p.id}')" title="Kaldır">✕</button>
+    </div>
+  `).join('');
+}
+
+window.refreshTreePreview = function () {
+  const rootName = sanitizeFolderName(document.getElementById('packName').value || 'KOLEKSIYON_ADI', true);
+  const mainType = document.getElementById('packType').value;
+  const masterExt = masterFile ? fileExtensionOf(masterFile, 'jpg') : 'jpg';
+
+  let lines = [
+    `${rootName}/`,
+    `├── WEB/`,
+    `│   ├── arka_plan.jpg             (Mobilyasız boş oda)`,
+    `│   ├── dekor_sol.png             (Arka plansız sol dekor)`,
+    `│   ├── dekor_sag.png             (Arka plansız sağ dekor)`,
+    `│   ├── sahne_urun_1..N.png       (Tanıtım içi her ürün şeffaf PNG)`,
+    `│   └── sahne_koordinatlar.json   (Konum yüzdeleri)`
+  ];
+
+  if (!subPieces.length) {
+    lines.push(`│   └── [Alt ürün eklenince açı/zoom klasörleri buraya gelir]`);
+  } else {
+    subPieces.forEach((p, idx) => {
+      const slug = `${String(idx + 1).padStart(2, '0')}_${sanitizeFileSlug(p.name)}`;
+      const effType = p.subType === 'inherit' ? mainType : p.subType;
+      const views = getViewsForType(effType);
+      const isLast = idx === subPieces.length - 1;
+      lines.push(`│   ${isLast ? '└──' : '├──'} ${slug}/`);
+      if (!views.length) {
+        lines.push(`│       └── kendi_gorseli.${fileExtensionOf(p.file)} (Sadece kendisi)`);
+      } else {
+        views.forEach((v, vi) => {
+          lines.push(`│   ${isLast ? '    ' : '│   '}${vi === views.length - 1 ? '└──' : '├──'} ${v.file} (${v.label})`);
+        });
+      }
+    });
+  }
+
+  lines.push(`└── SOSYAL MEDYA/`);
+  lines.push(`    ├── 00_ANA_TANITIM.${masterExt} (Değiştirilmemiş orijinal)`);
+  if (subPieces.length) {
+    subPieces.forEach((p, idx) => {
+      const ext = fileExtensionOf(p.file);
+      lines.push(`    ${idx === subPieces.length - 1 ? '└──' : '├──'} ${String(idx + 1).padStart(2, '0')}_${sanitizeFileSlug(p.name)}_ONDEN.${ext}`);
+    });
+  }
+  document.getElementById('treePreview').textContent = lines.join('\n');
+};
+
+function cropBoxToCanvas(img, box, padPct = 0.015) {
+  const iw = img.naturalWidth;
+  const ih = img.naturalHeight;
+  let [ymin, xmin, ymax, xmax] = box;
+  const bw = xmax - xmin;
+  const bh = ymax - ymin;
+  xmin = Math.max(0, xmin - bw * padPct);
+  xmax = Math.min(1000, xmax + bw * padPct);
+  ymin = Math.max(0, ymin - bh * padPct);
+  ymax = Math.min(1000, ymax + bh * padPct);
+
+  const sx = Math.round((xmin / 1000) * iw);
+  const sy = Math.round((ymin / 1000) * ih);
+  const sw = Math.max(2, Math.round(((xmax - xmin) / 1000) * iw));
+  const sh = Math.max(2, Math.round(((ymax - ymin) / 1000) * ih));
+
+  const c = document.createElement('canvas');
+  c.width = sw;
+  c.height = sh;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+  return {
+    canvas: c,
+    coords: {
+      leftPct: Number(((sx / iw) * 100).toFixed(2)),
+      bottomPct: Number((((ih - (sy + sh)) / ih) * 100).toFixed(2)),
+      widthPct: Number(((sw / iw) * 100).toFixed(2)),
+      heightPct: Number(((sh / ih) * 100).toFixed(2)),
+      pixelWidth: sw,
+      pixelHeight: sh
+    }
+  };
+}
+
+async function ensureBgRemover() {
+  if (bgRemoveModule) return bgRemoveModule;
+  bgRemoveModule = await import('https://esm.sh/@imgly/background-removal@1.5.5');
+  return bgRemoveModule;
+}
+
+async function applyGeminiMaskCutout(cropCanvas, label) {
+  const scaledCropDataUrl = await shrinkDataUrlToJpeg(cropCanvas.toDataURL('image/jpeg', 0.9), 1024, 0.86);
+  const seg = await callModule9Api('segment-crop', 'POST', {
+    cropBase64: scaledCropDataUrl,
+    label
+  });
+  const maskImg = await loadHtmlImage(seg.mask_base64);
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = cropCanvas.width;
+  outCanvas.height = cropCanvas.height;
+  const ctx = outCanvas.getContext('2d');
+  ctx.drawImage(cropCanvas, 0, 0);
+
+  const mCanvas = document.createElement('canvas');
+  mCanvas.width = cropCanvas.width;
+  mCanvas.height = cropCanvas.height;
+  const mCtx = mCanvas.getContext('2d');
+  const [by1, bx1, by2, bx2] = seg.box_2d || [0, 0, 1000, 1000];
+  mCtx.fillStyle = '#000';
+  mCtx.fillRect(0, 0, mCanvas.width, mCanvas.height);
+  mCtx.drawImage(
+    maskImg,
+    (bx1 / 1000) * cropCanvas.width,
+    (by1 / 1000) * cropCanvas.height,
+    ((bx2 - bx1) / 1000) * cropCanvas.width,
+    ((by2 - by1) / 1000) * cropCanvas.height
+  );
+
+  const imgData = ctx.getImageData(0, 0, outCanvas.width, outCanvas.height);
+  const maskData = mCtx.getImageData(0, 0, outCanvas.width, outCanvas.height).data;
+  const px = imgData.data;
+  for (let i = 0; i < px.length; i += 4) {
+    const lum = maskData[i];
+    const alpha = lum >= 140 ? 255 : lum <= 60 ? 0 : Math.round(((lum - 60) / 80) * 255);
+    px[i + 3] = Math.min(px[i + 3], alpha);
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return await new Promise(r => outCanvas.toBlob(r, 'image/png'));
+}
+
+async function removeBackgroundSmart(cropCanvas, label) {
+  const cropBlob = await new Promise(r => cropCanvas.toBlob(r, 'image/png'));
+  // 1. Önce tarayıcı içi AI ONNX arka plan sökücü (@imgly/background-removal)
+  try {
+    const mod = await ensureBgRemover();
+    if (mod?.removeBackground) {
+      const outBlob = await mod.removeBackground(cropBlob, {
+        output: { format: 'image/png' }
+      });
+      if (outBlob && outBlob.size > 200) return outBlob;
+    }
+  } catch (err) {
+    logLine(`Not (${label}): Yerel AI dekupe yedeğe geçiyor -> ${err?.message || 'fallback'}`);
+  }
+
+  // 2. Yedek: Gemini 2.5 Flash segmentasyon PNG maskesini orijinal piksele uygula
+  try {
+    return await applyGeminiMaskCutout(cropCanvas, label);
+  } catch (err2) {
+    logLine(`Uyarı (${label}): Şeffaf maske alınamadı, ham kesim eklendi (${err2.message})`);
+    return cropBlob;
+  }
+}
+
+function registerGeneratedFile(zipPath, blob, label, isPng = false, retryFn = null) {
+  const prev = generatedFiles.get(zipPath);
+  if (prev?.url) URL.revokeObjectURL(prev.url);
+  const url = URL.createObjectURL(blob);
+  generatedFiles.set(zipPath, { path: zipPath, blob, url, label, isPng, retryFn });
+  renderOutputGrid();
+}
+
+function renderOutputGrid() {
+  const sec = document.getElementById('outputSection');
+  const grid = document.getElementById('outputGrid');
+  document.getElementById('generatedCountBadge').textContent = String(generatedFiles.size);
+  if (!generatedFiles.size) { sec.style.display = 'none'; return; }
+  sec.style.display = 'block';
+
+  grid.innerHTML = '';
+  for (const [zipPath, item] of generatedFiles.entries()) {
+    if (!item.url || zipPath.endsWith('.json')) continue;
+    const card = document.createElement('div');
+    card.className = 'out-card';
+
+    const img = document.createElement('img');
+    img.src = item.url;
+    img.className = `out-thumb${item.isPng ? ' checker' : ''}`;
+    img.alt = item.label;
+    card.appendChild(img);
+
+    const meta = document.createElement('div');
+    meta.className = 'out-meta';
+    const pathEl = document.createElement('div');
+    pathEl.className = 'out-path';
+    pathEl.textContent = zipPath;
+    meta.appendChild(pathEl);
+
+    const sub = document.createElement('div');
+    sub.className = 'out-sub';
+    const lbl = document.createElement('span');
+    lbl.textContent = item.label;
+    sub.appendChild(lbl);
+
+    if (typeof item.retryFn === 'function') {
+      const rBtn = document.createElement('button');
+      rBtn.type = 'button';
+      rBtn.className = 'btn btn-secondary btn-sm';
+      rBtn.textContent = '↻ Yenile';
+      rBtn.onclick = async () => {
+        rBtn.disabled = true;
+        rBtn.textContent = '...';
+        try { await item.retryFn(); } catch (e) { alert(e.message); }
+        finally { rBtn.disabled = false; rBtn.textContent = '↻ Yenile'; }
+      };
+      sub.appendChild(rBtn);
+    }
+
+    meta.appendChild(sub);
+    card.appendChild(meta);
+    grid.appendChild(card);
+  }
+}
+
+window.downloadBuiltZip = async function () {
+  if (!generatedFiles.size) return;
+  const rootName = sanitizeFolderName(document.getElementById('packName').value || 'PAKET', true);
+  const zip = new JSZip();
+  for (const [relPath, entry] of generatedFiles.entries()) {
+    zip.file(`${rootName}/${relPath}`, entry.blob);
+  }
+  const content = await zip.generateAsync({ type: 'blob' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(content);
+  a.download = `${rootName}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 1500);
+};
+
+async function runPool(tasks, concurrency = 2) {
+  const results = [];
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, async () => {
+    while (idx < tasks.length) {
+      const cur = idx++;
+      results[cur] = await tasks[cur]();
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+window.startGenerationPipeline = async function () {
+  if (isRunning) return;
+  const packNameRaw = document.getElementById('packName').value.trim();
+  const mainType = document.getElementById('packType').value;
+
+  if (!packNameRaw) return alert('Lütfen Koleksiyon veya Ürün İsmi girin.');
+  if (!masterFile || !masterInfo) return alert('Lütfen Ana Tanıtım Görseli yükleyin.');
+  if (!subPieces.length) return alert('Lütfen en az 1 Alt Ürün önden fotoğrafı ekleyin.');
+
+  isRunning = true;
+  const btn = document.getElementById('btnGenerateZip');
+  btn.disabled = true;
+  document.getElementById('logBox').innerHTML = '';
+  document.getElementById('btnDownloadAgain').style.display = 'none';
+  for (const v of generatedFiles.values()) { if (v.url) URL.revokeObjectURL(v.url); }
+  generatedFiles.clear();
+
+  // Toplam adım sayısını hesapla
+  let angleTasksTotal = 0;
+  subPieces.forEach(p => {
+    const effType = p.subType === 'inherit' ? mainType : p.subType;
+    const views = getViewsForType(effType);
+    angleTasksTotal += views.length ? views.length : 1;
+  });
+  let totalSteps = 2 + angleTasksTotal;
+  let doneSteps = 0;
+  const tick = (lbl) => {
+    doneSteps++;
+    setProgress(doneSteps, Math.max(doneSteps, totalSteps), lbl);
+  };
+
+  try {
+    setProgress(0, totalSteps, 'SOSYAL MEDYA orijinalleri paketleniyor...');
+
+    // 1. SOSYAL MEDYA orijinalleri (değiştirilmeden doğrudan konur)
+    const masterExt = fileExtensionOf(masterFile);
+    registerGeneratedFile(`SOSYAL MEDYA/00_ANA_TANITIM.${masterExt}`, masterFile, 'Orijinal Tanıtım (SM)', false);
+    for (let i = 0; i < subPieces.length; i++) {
+      const p = subPieces[i];
+      const ext = fileExtensionOf(p.file);
+      registerGeneratedFile(
+        `SOSYAL MEDYA/${String(i + 1).padStart(2, '0')}_${sanitizeFileSlug(p.name)}_ONDEN.${ext}`,
+        p.file,
+        `Orijinal Önden (${p.name})`,
+        false
+      );
+    }
+
+    // 2. Tanıtım görseli sahne analizi + Boş oda arka planı (paralel!)
+    logLine('Ana tanıtım görseli analiz ediliyor ve boş arka plan hazırlanıyor...');
+    const [sceneData, emptyBgRes] = await Promise.all([
+      callModule9Api('detect-scene', 'POST', {
+        imageBase64: masterInfo.apiDataUrl,
+        packType: mainType,
+        packName: packNameRaw,
+        pieceCountHint: subPieces.length
+      }).then(res => { tick('Sahne kutuları tespit edildi'); return res; }),
+      callModule9Api('generate-empty-bg', 'POST', {
+        imageBase64: masterInfo.apiDataUrl,
+        width: masterInfo.origWidth,
+        height: masterInfo.origHeight,
+        packType: mainType,
+        packName: packNameRaw
+      }).then(res => { tick('Boş oda arka planı üretildi'); return res; })
+    ]);
+
+    const bgBlob = await dataUrlToBlob(emptyBgRes.image_data_url);
+    const retryBg = async () => {
+      const r2 = await callModule9Api('generate-empty-bg', 'POST', {
+        imageBase64: masterInfo.apiDataUrl,
+        width: masterInfo.origWidth,
+        height: masterInfo.origHeight,
+        packType: mainType,
+        packName: packNameRaw
+      });
+      registerGeneratedFile('WEB/arka_plan.jpg', await dataUrlToBlob(r2.image_data_url), 'Boş Oda Arka Planı', false, retryBg);
+    };
+    registerGeneratedFile('WEB/arka_plan.jpg', bgBlob, 'Boş Oda Arka Planı', false, retryBg);
+
+    // 3. Sahne içindeki dekor ve ürünleri orijinal pikselden kırpıp arka planını sil
+    const coordsManifest = {
+      masterResolution: `${masterInfo.origWidth}x${masterInfo.origHeight}`,
+      dekor_sol: null,
+      dekor_sag: null,
+      sahne_urunler: []
+    };
+
+    const cutoutItems = [];
+    if (sceneData.left_decor?.box_2d) {
+      cutoutItems.push({ zipPath: 'WEB/dekor_sol.png', box: sceneData.left_decor.box_2d, label: sceneData.left_decor.label || 'Sol Dekor', kind: 'left_decor' });
+    }
+    if (sceneData.right_decor?.box_2d) {
+      cutoutItems.push({ zipPath: 'WEB/dekor_sag.png', box: sceneData.right_decor.box_2d, label: sceneData.right_decor.label || 'Sağ Dekor', kind: 'right_decor' });
+    }
+    (sceneData.products || []).forEach((prod, idx) => {
+      cutoutItems.push({
+        zipPath: `WEB/sahne_urun_${idx + 1}.png`,
+        box: prod.box_2d,
+        label: prod.label || `Sahne Ürünü ${idx + 1}`,
+        kind: 'product',
+        index: idx + 1
+      });
+    });
+
+    totalSteps += cutoutItems.length;
+    logLine(`${cutoutItems.length} adet sahne kesimi şeffaf PNG olarak hazırlanıyor...`);
+    for (const cItem of cutoutItems) {
+      const { canvas, coords } = cropBoxToCanvas(masterInfo.fullImg, cItem.box);
+      const cleanPngBlob = await removeBackgroundSmart(canvas, cItem.label);
+      const retryCutout = async () => {
+        const { canvas: c2 } = cropBoxToCanvas(masterInfo.fullImg, cItem.box);
+        const b = await applyGeminiMaskCutout(c2, cItem.label);
+        registerGeneratedFile(cItem.zipPath, b, cItem.label, true, retryCutout);
+      };
+      registerGeneratedFile(cItem.zipPath, cleanPngBlob, cItem.label, true, retryCutout);
+
+      if (cItem.kind === 'left_decor') coordsManifest.dekor_sol = { file: 'dekor_sol.png', ...coords };
+      else if (cItem.kind === 'right_decor') coordsManifest.dekor_sag = { file: 'dekor_sag.png', ...coords };
+      else coordsManifest.sahne_urunler.push({ file: `sahne_urun_${cItem.index}.png`, label: cItem.label, ...coords });
+
+      tick(`Şeffaf kesim hazır: ${cItem.label}`);
+    }
+
+    registerGeneratedFile(
+      'WEB/sahne_koordinatlar.json',
+      new Blob([JSON.stringify(coordsManifest, null, 2)], { type: 'application/json' }),
+      'Koordinat JSON',
+      false
+    );
+
+    // 4. Alt ürünler için açı & tür bazlı görseller
+    for (let i = 0; i < subPieces.length; i++) {
+      const piece = subPieces[i];
+      const effType = piece.subType === 'inherit' ? mainType : piece.subType;
+      const views = getViewsForType(effType);
+      const folder = `WEB/${String(i + 1).padStart(2, '0')}_${sanitizeFileSlug(piece.name)}`;
+
+      if (!views.length) {
+        const ext = fileExtensionOf(piece.file);
+        registerGeneratedFile(`${folder}/kendi_gorseli.${ext}`, piece.file, `${piece.name} (Kendisi)`, false);
+        tick(`${piece.name} (ek üretim yok) tamamlandı`);
+        continue;
+      }
+
+      logLine(`${piece.name}: İlk çapraz referans üretiliyor (${views.length} kare)...`);
+      let styleAnchorDataUrl = null;
+      const anchorView = views.find(v => v.key === 'sag_capraz') || views[0];
+      const restViews = views.filter(v => v.key !== anchorView.key);
+
+      const generateOneView = async (v, anchorUrl = null) => {
+        const zipPath = `${folder}/${v.file}`;
+        const runCall = async (useAnchor) => {
+          const res = await callModule9Api('generate-view', 'POST', {
+            frontImageBase64: piece.apiDataUrl,
+            styleAnchorBase64: useAnchor || undefined,
+            width: piece.origWidth,
+            height: piece.origHeight,
+            packName: packNameRaw,
+            pieceName: piece.name,
+            pieceType: effType,
+            viewKey: v.key
+          });
+          const blob = await dataUrlToBlob(res.image_data_url);
+          const qaTag = res.qa_pass === false ? ' [Düşük Skor]' : '';
+          registerGeneratedFile(zipPath, blob, `${piece.name} — ${v.label}${qaTag}`, false, async () => {
+            await runCall(useAnchor);
+          });
+          return res.image_data_url;
+        };
+        const outUrl = await runCall(anchorUrl);
+        tick(`${piece.name}: ${v.label} hazır`);
+        return outUrl;
+      };
+
+      // Önce 1. kareyi üret (aynı parça için ortam/ışık tutarlılığı çıpası — payload limitini aşmamak için küçültülmüş çıpa)
+      const firstViewUrl = await generateOneView(anchorView, null);
+      styleAnchorDataUrl = await shrinkDataUrlToJpeg(firstViewUrl, 896, 0.82).catch(() => null);
+
+      // Kalan açıları kontrollü paralel (concurrency = 2) üret
+      const viewTasks = restViews.map(v => () => generateOneView(v, styleAnchorDataUrl));
+      await runPool(viewTasks, 2);
+    }
+
+    setProgress(totalSteps, totalSteps, 'Tamamlandı! ZIP indiriliyor...');
+    logLine('Tüm görseller hazırlandı, ZIP paketi indiriliyor...');
+    document.getElementById('btnDownloadAgain').style.display = 'inline-flex';
+    await window.downloadBuiltZip();
+  } catch (err) {
+    logLine(`HATA: ${err.message}`);
+    alert(`Üretim durduruldu: ${err.message}`);
+  } finally {
+    isRunning = false;
+    btn.disabled = false;
+  }
+};
+
+window.refreshTreePreview();
+window.checkApiStatus();
+</script>
+</body>
+</html>
