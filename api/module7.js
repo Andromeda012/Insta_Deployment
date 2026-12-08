@@ -21,6 +21,7 @@ import {
 } from './_lib/crm.js';
 import { createR2PresignedUrl, extractR2KeyFromUrl, getR2PublicUrl, uploadBufferToR2 } from './_lib/r2-storage.js';
 import { fetchInfraHealthSnapshot, fetchPostHogAnalyticsSummary } from './_lib/observability.js';
+import { analyzeHeroWithGeminiVision, buildGeometricFocalPlan } from '../Sunucu/publisher/lib/ai-focal-planner.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
@@ -40,8 +41,59 @@ const EXTENDED_PRODUCT_FIELDS = new Set([
   'collection_ids', 'collection_id', 'marketing_profile', 'version',
   'collection_pieces', 'photo_presentations',
   'target_site', 'model_3d_url', 'model_usdz_url', 'angle_images',
-  'default_color', 'default_color_hex', 'social_auto_publish', 'web_gorunur'
+  'default_color', 'default_color_hex', 'social_auto_publish', 'web_gorunur',
+  'price', 'gallery_images', 'galeri', 'ai_details', 'social_hashtags', 'ai_focal_plan'
 ]);
+
+function normalizePriceValue(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw >= 0 ? raw : null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  const cleanedNum = s.replace(/[₺\s]/gi, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+  if (/^\d+(?:\.\d+)?$/.test(cleanedNum)) {
+    const num = Number(cleanedNum);
+    return Number.isFinite(num) && num >= 0 ? num : null;
+  }
+  return s.slice(0, 48);
+}
+
+function normalizeGalleryList(list, primaryUrl = '') {
+  const out = [];
+  const push = (u) => {
+    const s = String(u || '').trim();
+    if (s && !out.includes(s)) out.push(s);
+  };
+  if (primaryUrl) push(primaryUrl);
+  if (Array.isArray(list)) {
+    list.forEach(push);
+  } else if (typeof list === 'string') {
+    list.split(/[\n,]/).forEach(push);
+  }
+  return out;
+}
+
+function normalizeHashtagList(input) {
+  const rawArr = Array.isArray(input)
+    ? input
+    : String(input || '').split(/[\s,;\n]+/);
+  const seen = new Set();
+  const out = [];
+  for (const item of rawArr) {
+    const cleanWord = String(item || '')
+      .trim()
+      .replace(/^#+/, '')
+      .replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ_-]+/g, '')
+      .toLocaleLowerCase('tr-TR');
+    if (cleanWord.length < 2 || cleanWord.length > 40) continue;
+    const tag = `#${cleanWord}`;
+    if (!seen.has(tag)) {
+      seen.add(tag);
+      out.push(tag);
+    }
+  }
+  return out.slice(0, 25);
+}
 
 const VALID_MEDIA_TYPES = new Set([
   'hero', 'lifestyle', 'detail', 'isolated', 'texture',
@@ -167,14 +219,29 @@ async function products(req, res) {
       const isCollection = !isPiece && (parentSlugs.has(p.slug) || meta.product_type === 'collection' || (extStore.collections || []).some(c => c.slug === p.slug));
       const resolvedType = isPiece ? 'collection_piece' : (isCollection ? 'collection' : (p.product_type || meta.product_type || 'independent'));
 
+      const prodGallery = normalizeGalleryList(
+        Array.isArray(meta.gallery_images) ? meta.gallery_images : (Array.isArray(p.galeri) ? p.galeri : []),
+        p.ana_resim || ''
+      );
+      const aiDetails = Array.isArray(meta.ai_details) && meta.ai_details.length
+        ? meta.ai_details
+        : (Array.isArray(p.ozellikler) ? p.ozellikler : []);
+      const socialHashtags = normalizeHashtagList(meta.social_hashtags || []);
+
       return {
         ...p,
         product_type: resolvedType,
         is_piece: isPiece,
         piece_role: p.piece_role || meta.piece_role || 'part',
+        price: normalizePriceValue(meta.price ?? p.price),
+        gallery_images: prodGallery,
+        galeri: prodGallery,
         design_story: p.design_story ?? meta.design_story ?? '',
         promo_quote: p.promo_quote ?? meta.promo_quote ?? meta.design_story ?? '',
         intro_story_text: p.intro_story_text ?? meta.intro_story_text ?? meta.promo_quote ?? meta.design_story ?? '',
+        ai_details: aiDetails,
+        social_hashtags: socialHashtags,
+        ai_focal_plan: (meta.ai_focal_plan && typeof meta.ai_focal_plan === 'object') ? meta.ai_focal_plan : null,
         materials: Array.isArray(p.materials) ? p.materials : (Array.isArray(meta.materials) ? meta.materials : []),
         dimensions_json: p.dimensions_json || meta.dimensions_json || {},
         technical_specs: p.technical_specs || meta.technical_specs || {},
@@ -238,16 +305,17 @@ async function products(req, res) {
   for (const field of ['renkler', 'ozellikler']) {
     if (body[field] != null && !Array.isArray(body[field])) return res.status(400).json({ ok: false, error: `${field} bir dizi olmalıdır.` });
   }
+  const explicitDetails = Array.isArray(body.ai_details)
+    ? body.ai_details.map(x => String(x || '').trim()).filter(Boolean)
+    : [];
   let cleanedFeatures = Array.isArray(body.ozellikler)
     ? body.ozellikler.map(x => String(x || '').trim()).filter(Boolean)
     : [];
+  if (cleanedFeatures.length === 0 && explicitDetails.length > 0) {
+    cleanedFeatures = explicitDetails;
+  }
   if (cleanedFeatures.length === 0) {
-    cleanedFeatures = await analyzeMainImageAndGenerateFeatures({
-      imageInput: body.ana_resim,
-      title: body.title,
-      kategori: body.kategori,
-      promoQuote: body.promo_quote || body.design_story || body.kisa_aciklama || ''
-    });
+    cleanedFeatures = getCategoryFallbackFeatures(body.kategori);
   }
   body.ozellikler = cleanedFeatures;
 
@@ -293,14 +361,40 @@ async function products(req, res) {
     const extStore = await readExtendedCatalogStore();
     const prevMeta = extStore.product_meta[body.slug] || {};
     const nextVersion = Number(prevMeta.version || 0) + 1;
+    const resolvedGalleryImages = normalizeGalleryList(
+      body.gallery_images !== undefined ? body.gallery_images : (body.galeri !== undefined ? body.galeri : prevMeta.gallery_images),
+      corePayload.ana_resim || prevMeta.ana_resim || ''
+    );
+    const resolvedAiDetails = (body.ai_details !== undefined)
+      ? (Array.isArray(body.ai_details) ? body.ai_details.map(x => String(x || '').trim()).filter(Boolean) : [])
+      : (Array.isArray(prevMeta.ai_details) && prevMeta.ai_details.length ? prevMeta.ai_details : cleanedFeatures);
+    const resolvedSocialHashtags = (body.social_hashtags !== undefined)
+      ? normalizeHashtagList(body.social_hashtags)
+      : normalizeHashtagList(prevMeta.social_hashtags || []);
+    const resolvedPrice = (body.price !== undefined)
+      ? normalizePriceValue(body.price)
+      : normalizePriceValue(prevMeta.price);
+    const resolvedFocalPlan = (body.ai_focal_plan && typeof body.ai_focal_plan === 'object')
+      ? {
+          ...body.ai_focal_plan,
+          details: resolvedAiDetails.length ? resolvedAiDetails : (body.ai_focal_plan.details || []),
+          hashtags: resolvedSocialHashtags.length ? resolvedSocialHashtags : (body.ai_focal_plan.hashtags || [])
+        }
+      : (prevMeta.ai_focal_plan || null);
+
     const extMeta = {
       product_type: ['collection', 'collection_piece', 'independent'].includes(body.product_type)
         ? body.product_type
         : (prevMeta.product_type || 'independent'),
       piece_role: body.piece_role ? String(body.piece_role).trim() : (prevMeta.piece_role || 'part'),
+      price: resolvedPrice,
+      gallery_images: resolvedGalleryImages,
       design_story: body.design_story !== undefined ? String(body.design_story || '').trim() : (prevMeta.design_story || ''),
       promo_quote: body.promo_quote !== undefined ? String(body.promo_quote || '').trim() : (body.design_story || prevMeta.promo_quote || ''),
       intro_story_text: body.intro_story_text !== undefined ? String(body.intro_story_text || '').trim() : (body.promo_quote || body.design_story || prevMeta.intro_story_text || ''),
+      ai_details: resolvedAiDetails,
+      social_hashtags: resolvedSocialHashtags,
+      ai_focal_plan: resolvedFocalPlan,
       materials: Array.isArray(body.materials) ? body.materials : (prevMeta.materials || []),
       dimensions_json: (body.dimensions_json && typeof body.dimensions_json === 'object') ? body.dimensions_json : (prevMeta.dimensions_json || {}),
       technical_specs: (body.technical_specs && typeof body.technical_specs === 'object') ? body.technical_specs : (prevMeta.technical_specs || {}),
@@ -331,14 +425,19 @@ async function products(req, res) {
         title: corePayload.title,
         code: body.sku || body.slug.toUpperCase(),
         category: corePayload.kategori || 'Yatak Odası',
+        price: extMeta.price,
         short_description: corePayload.kisa_aciklama || '',
         description: corePayload.body || '',
         design_story: extMeta.design_story || '',
         promo_quote: extMeta.promo_quote || extMeta.design_story || '',
         intro_story_text: extMeta.intro_story_text || extMeta.promo_quote || extMeta.design_story || '',
         hero_image: corePayload.ana_resim || '',
+        gallery_images: resolvedGalleryImages,
         color_palette: Array.isArray(corePayload.renkler) ? corePayload.renkler : [],
         features: Array.isArray(corePayload.ozellikler) ? corePayload.ozellikler : [],
+        ai_details: resolvedAiDetails,
+        social_hashtags: resolvedSocialHashtags,
+        ai_focal_plan: resolvedFocalPlan,
         materials: extMeta.materials || [],
         dimensions: extMeta.dimensions_json || {},
         technical_specs: extMeta.technical_specs || {},
@@ -380,12 +479,17 @@ async function products(req, res) {
           const piece = body.collection_pieces[idx];
           if (!piece || typeof piece !== 'object') continue;
           const pTitle = String(piece.title || '').trim();
-          const pImage = String(piece.ana_resim || piece.image_url || corePayload.ana_resim || '').trim();
+          const pieceGallery = normalizeGalleryList(
+            Array.isArray(piece.gallery_images) ? piece.gallery_images : [],
+            piece.ana_resim || piece.image_url || corePayload.ana_resim || ''
+          );
+          const pImage = pieceGallery[0] || String(piece.ana_resim || piece.image_url || corePayload.ana_resim || '').trim();
           if (!pTitle && !pImage) continue;
           const pRole = String(piece.piece_role || 'part').trim();
           const rawPieceSlug = piece.slug || `${body.slug}-${pRole}-${idx + 1}`.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
           const pSlug = validSlug(rawPieceSlug) ? rawPieceSlug : `${body.slug}-parca-${idx + 1}`;
           const pSku = String(piece.sku || `${body.sku || body.slug.toUpperCase()}-P${idx + 1}`).trim();
+          const pPrice = normalizePriceValue(piece.price);
           const pieceCore = {
             slug: pSlug,
             title: pTitle || `${corePayload.title} - Parça ${idx + 1}`,
@@ -409,10 +513,15 @@ async function products(req, res) {
             });
           } catch (_) {}
 
+          const prevPieceMeta = extStore.product_meta[pSlug] || {};
           extStore.product_meta[pSlug] = {
+            ...prevPieceMeta,
             product_type: 'collection_piece',
             piece_role: pRole,
+            price: pPrice,
+            gallery_images: pieceGallery,
             design_story: extMeta.design_story,
+            ai_details: resolvedAiDetails,
             materials: extMeta.materials,
             dimensions_json: { raw: String(piece.dimensions || '') },
             technical_specs: extMeta.technical_specs,
@@ -420,12 +529,13 @@ async function products(req, res) {
               ...extMeta.marketing_preferences,
               piece_presentation_mode: String(piece.presentation_mode || 'carousel_and_video')
             },
-            photo_presentations: [{
-              url: pImage || corePayload.ana_resim,
+            photo_presentations: pieceGallery.map((gUrl, gIdx) => ({
+              url: gUrl,
               role: pRole,
+              is_primary: gIdx === 0,
               presentation_mode: String(piece.presentation_mode || 'carousel_and_video'),
               caption: pTitle
-            }],
+            })),
             version: nextVersion,
             updated_at: now
           };
@@ -437,6 +547,9 @@ async function products(req, res) {
             role_in_collection: pRole,
             presentation_mode: String(piece.presentation_mode || 'carousel_and_video'),
             dimensions: String(piece.dimensions || ''),
+            price: pPrice,
+            image_url: pImage || corePayload.ana_resim,
+            gallery_images: pieceGallery,
             sort_order: idx + 1,
             created_at: now
           });
@@ -992,15 +1105,23 @@ async function collections(req, res) {
     }
 
     const enrichedList = Array.from(colMap.values()).map(col => {
+      const colMeta = extStore.product_meta?.[col.slug] || {};
       const colParts = combinedParts
         .filter(cp => cp.collection_id === col.id || cp.collection_id === col.slug)
         .map(cp => {
           const prod = allProducts.find(p => p.slug === cp.product_slug) || null;
+          const prodMeta = extStore.product_meta?.[cp.product_slug] || {};
+          const pieceGallery = normalizeGalleryList(
+            Array.isArray(cp.gallery_images) && cp.gallery_images.length ? cp.gallery_images : prodMeta.gallery_images,
+            prod?.ana_resim || cp.image_url || ''
+          );
           return {
             ...cp,
             title: prod?.title || cp.product_slug,
             sku: prod?.sku || null,
-            ana_resim: prod?.ana_resim || '',
+            price: normalizePriceValue(cp.price ?? prodMeta.price ?? prod?.price),
+            ana_resim: pieceGallery[0] || prod?.ana_resim || '',
+            gallery_images: pieceGallery,
             ozellikler: prod?.ozellikler || [],
             renkler: prod?.renkler || [],
             olculer: prod?.body || null,
@@ -1008,11 +1129,22 @@ async function collections(req, res) {
           };
         });
 
+      const resolvedColAiDetails = Array.isArray(col.ai_details) && col.ai_details.length
+        ? col.ai_details
+        : (Array.isArray(colMeta.ai_details) ? colMeta.ai_details : []);
+      const resolvedColHashtags = normalizeHashtagList(
+        (Array.isArray(col.social_hashtags) && col.social_hashtags.length) ? col.social_hashtags : (colMeta.social_hashtags || [])
+      );
+
       return {
         ...col,
         name: col.title || col.name,
         code: col.code || col.slug,
+        price: normalizePriceValue(col.price ?? colMeta.price),
         hero_image_url: col.hero_image || col.hero_image_url || '',
+        ai_details: resolvedColAiDetails,
+        social_hashtags: resolvedColHashtags,
+        ai_focal_plan: col.ai_focal_plan || colMeta.ai_focal_plan || null,
         status: col.is_visible === false ? 'draft' : 'active',
         sort_order: typeof col.sort_order === 'number' ? col.sort_order : 0,
         parts: colParts
@@ -1508,146 +1640,175 @@ async function extractInlineImagePart(imageInput) {
   }
 }
 
-async function analyzeMainImageAndGenerateFeatures({ imageInput, title, kategori, promoQuote }) {
-  const geminiKey = process.env.GEMINI_API_KEY || '';
-  if (geminiKey) {
-    try {
-      const inlineImagePart = await extractInlineImagePart(imageInput);
-      const prompt = `Sen Global Mobilya markasının baş mimar ve mobilya tasarımcısısın.
-${inlineImagePart ? 'Ekteki ana tanıtım görselini (mobilya/koleksiyon fotoğrafını) dikkatlice incele ve görselde gördüğün tasarım dili, kapak/yüzey formu, renk ve doku uyumu, kulp/ayak/ayna detayları ve modül yapısına bakarak' : 'Aşağıdaki mobilya bilgilerine dayanarak'} 3 veya 4 adet genel ürün özelliği maddesi üret.
-
-Kurallar:
-- Doğrudan ana tanıtım görselinde görünen estetik, mimari ve fonksiyonel genel özelliklere odaklan.
-- Her satırda tek bir genel özellik olsun (Örn: Zarif dikey derz işlemeli modern kapak tasarımı).
-- Madde işareti (*, -, •), numara veya emoji KOYMA. Sadece satır satır metin yaz.
-- Toplam tam 3 veya 4 satır olsun.
-- Asla hayali ölçü (cm/mm) veya fiyat uydurma.
-
-Ürün/Koleksiyon Adı: ${title || 'Global Mobilya Tasarımı'}
-Kategori: ${kategori || 'Mobilya'}
-${promoQuote ? `Tanıtım Cümlesi / Hikayesi: ${promoQuote}` : ''}`;
-
-      const parts = [];
-      if (inlineImagePart) parts.push(inlineImagePart);
-      parts.push({ text: prompt });
-
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 14000);
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: { maxOutputTokens: 250, temperature: 0.5 }
-        }),
-        signal: ctrl.signal
-      });
-      clearTimeout(t);
-      if (resp.ok) {
-        const data = await resp.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const lines = text.split('\n').map(s => s.replace(/^[\s*\-•\d.]+/g, '').trim()).filter(Boolean).slice(0, 4);
-        if (lines.length >= 2) {
-          return lines;
-        }
-      }
-    } catch (_) {}
-  }
-
-  // Akıllı kategori bazlı fallback özellikleri
+function getCategoryFallbackFeatures(kategori = '') {
   const fallbacks = {
     'Yatak Odası': [
-      '1. Sınıf E1 Kalite Dayanıklı MDF Gövde Yapısı',
-      'CNC Membran Kapak ve Frenli Menteşe Sistemi',
+      '1. Sınıf E1 Sertifikalı Doğal Ahşap Gövde Yapısı',
+      'Frenli Sessiz Menteşe ve Tam Açılır Ray Sistemi',
       'Geniş Hacimli Fonksiyonel Depolama Alanı',
-      'Yüksek Ayaklı Kolay Temizlenebilir Modern Tasarım'
+      'Yüksek Ayaklı Kolay Temizlenebilir Mimari Tasarım'
     ],
     'Genç Odası': [
-      '1. Sınıf E1 Kalite Sağlığa Zararsız MDF Gövde',
-      'Çizilmeye Dayanıklı CNC Membran Yüzey',
+      '1. Sınıf E1 Kalite Sağlığa Zararsız Ahşap Gövde',
+      'Çizilmeye Dayanıklı İpek Mat Yüzey Teknolojisi',
       'Ergonomik Çalışma ve Depolama Çözümleri',
       'Sessiz Frenli Ray ve Menteşe Donanımı'
     ],
     'Dolap Koleksiyonları': [
-      '1. Sınıf 18mm MDF Gövde ve CNC Membran Kapaklar',
-      'Geniş Askılık ve Fonksiyonel Raf Düzeni',
+      'Zeminden Tavana Uyumlu 1. Sınıf Modüler Gövde',
+      'Geniş Askılık ve Fonksiyonel İç Raf Düzeni',
       'Sessiz Kapanan Frenli Menteşe ve Ray Sistemi',
       'Uzun Ömürlü Çizilmeye Dayanıklı Yüzey Teknolojisi'
     ],
     'Kahve Köşesi Koleksiyonları': [
-      '1. Sınıf MDF Gövde ve Özel CNC Membran Kapaklar',
-      'Kahve Makinesi ve Ekipmanlar İçin İdeal Tezgah Alanı',
-      'Fonksiyonel Kupa Askılığı ve Depolama Bölmeleri',
-      'Modern Mimari Çizgiler ve Dayanıklı Yüzey'
+      'Ergonomik Barista Tezgâhı ve Üst Vitrin Depolaması',
+      'Sıcak Ortam Aydınlatmasına Uygun Cam Vitrin Detayları',
+      'Fonksiyonel Çekmece ve Saklama Bölmeleri',
+      'Modern Mimari Çizgiler ve Dayanıklı Doğal Yüzey'
     ],
     'Şifonyer': [
-      '1. Sınıf MDF Gövde ve CNC Membran Çekmece Kapakları',
+      '1. Sınıf Ahşap Gövde ve İnce Kenar İşçiliği',
       'Tam Açılır Frenli Teleskopik Ray Sistemi',
       'Geniş İç Hacimli Çoklu Çekmece Düzeni',
-      'Robot Süpürgeye Uygun Yüksek Ayak Tasarımı'
-    ],
-    '3 Kapılı Dolap': [
-      '1. Sınıf MDF Gövde ve 3 Kapılı CNC Membran Tasarım',
-      'Fonksiyonel Askılık ve Raf Bölmeleri',
-      'Sessiz Frenli Menteşe Donanımı',
-      'Çizilmeye Dayanıklı İthal Membran Yüzey'
-    ],
-    '4 Kapılı Dolap': [
-      '1. Sınıf MDF Gövde ve 4 Kapılı Geniş Tasarım',
-      'Zengin İç Raf ve Askılık Organizasyonu',
-      'Sessiz Frenli Menteşe ve Çekmece Rayları',
-      'Çizilmeye Dayanıklı Premium Membran Yüzey'
-    ],
-    '5 Kapılı Dolap': [
-      '1. Sınıf MDF Gövde ve 5 Kapılı Geniş Depolama Hacmi',
-      'Çok Bölmeli Askılık, Yüklük ve Raf Sistemi',
-      'Sessiz Frenli Menteşe ve Ray Donanımı',
-      'Çizilmeye Dayanıklı CNC Membran Kapaklar'
-    ],
-    '6 Kapılı Dolap': [
-      '1. Sınıf MDF Gövde ve 6 Kapılı Maksimum Depolama Alanı',
-      'Özel Tasarım İç Organizasyon ve Geniş Askılık Bölmeleri',
-      'Sessiz Frenli Menteşe ve Tam Açılır Ray Sistemi',
-      'Çizilmeye Dayanıklı 1. Sınıf CNC Membran Yüzey'
-    ],
-    'Modüler Dolap': [
-      'Mekana Göre Özelleştirilebilir Modüler MDF Gövde',
-      'CNC Membran Kapak ve Zengin İç Donanım Seçenekleri',
-      'Sessiz Frenli Menteşe ve Ray Mekanizması',
-      'Her Ölçüye Uyumlu Fonksiyonel Mimari Tasarım'
+      'Ergonomik Yüksek Ayak Tasarımı'
     ],
     'Portmanto': [
-      '1. Sınıf MDF Gövde ve CNC Membran Kapaklar',
+      '1. Sınıf E1 Ahşap Gövde ve Uzun Ömürlü Donanım',
       'Geniş ve Düzenleyici Ayakkabılık & Askılık Bölmeleri',
       'Sessiz Frenli Menteşe ve Ray Donanımı',
       'Robot Süpürgeye Uygun Ergonomik Yüksek Ayak Tasarımı'
     ],
     'Kahve Köşesi': [
-      '1. Sınıf MDF Gövde ve CNC Membran Kapak İşçiliği',
-      'Kahve Ekipmanları İçin Ergonomik Tezgah ve Raf Alanı',
+      'Ergonomik Barista Tezgâhı ve Üst Raf/Vitrin Yapısı',
+      'Kahve Ekipmanları İçin Dengeli Hazırlama Alanı',
       'Sessiz Frenli Kapak ve Çekmece Donanımı',
-      'Çizilmeye ve Neme Dayanıklı Membran Yüzey'
+      'Neme ve Isıya Dayanıklı Yüzey İşçiliği'
     ]
   };
-  return fallbacks[kategori] || fallbacks['Yatak Odası'];
+  return fallbacks[kategori] || fallbacks['Kahve Köşesi Koleksiyonları'];
+}
+
+function buildCategoryFallbackPromo(title, kategori) {
+  const safeTitle = String(title || 'Global Mobilya Tasarımı').trim();
+  const lowerCat = String(kategori || '').toLocaleLowerCase('tr-TR');
+  if (lowerCat.includes('kahve')) {
+    return `${safeTitle}, mekânınıza sıcak bir barista atmosferi kazandıran mimari hatlarıyla günlük kahve ritüellerini keyfe dönüştürür. Dengeli depolama bölmeleri, ferah tezgâh yüzeyi ve ince detay işçiliğiyle estetik ile işlevselliği tek potada buluşturur. İstanbul atölyemizde ölçülerinize özel olarak uyarlanabilen yapısıyla her yaşam alanına kusursuz uyum sağlar.`;
+  }
+  if (lowerCat.includes('dolap')) {
+    return `${safeTitle}, mimari sade çizgileri ve sistemli iç kurgusuyla yaşam alanlarınıza düzenli bir zarafet kazandırır. Özenle seçilen yüzey dokuları ve sessiz mekanizmaları sayesinde uzun yıllar konforlu bir kullanım deneyimi sunar. Mekânınızın yüksekliğine ve genişliğine özel üretilebilen yapısıyla bütüncül bir uyum yaratır.`;
+  }
+  return `${safeTitle}, zamansız tasarım dili ve özenli atölye işçiliğiyle yaşam alanınıza karakter kazandırır. Doğal doku uyumu, dengeli oranları ve fonksiyonel saklama detaylarıyla hem estetik hem günlük kullanımda yüksek konfor sunar. Özel ölçü seçenekleriyle evinizin mimarisine birebir uyarlanır.`;
+}
+
+function buildCategoryFallbackHashtags(title = '', kategori = '') {
+  const slugTag = (s) => '#' + String(s || '').toLocaleLowerCase('tr-TR').replace(/[^a-zçğıöşü0-9]+/g, '');
+  const tags = [
+    slugTag(title),
+    '#globalmobilya',
+    '#özelölçümobilya',
+    '#mimaritasarım',
+    '#içmimari',
+    '#evdekorasyonu',
+    '#mobilyatasarım',
+    '#yaşamalanı'
+  ];
+  const low = `${title} ${kategori}`.toLocaleLowerCase('tr-TR');
+  if (low.includes('kahve')) tags.push('#kahveköşesi', '#kahvekosesi', '#coffeebar');
+  if (low.includes('dolap')) tags.push('#gardırop', '#modülerdolap', '#depolamaçözümleri');
+  if (low.includes('portmanto')) tags.push('#portmanto', '#antredekorasyon');
+  if (low.includes('şifonyer') || low.includes('sifonyer')) tags.push('#şifonyer', '#yatakodası');
+  return [...new Set(tags.filter(t => t.length > 2))].slice(0, 12);
+}
+
+async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, pieceCountHint = 0 }) {
+  const geminiKey = process.env.GEMINI_API_KEY || '';
+  const inlineImagePart = await extractInlineImagePart(imageInput);
+  let geminiError = '';
+
+  if (geminiKey && inlineImagePart?.inline_data?.data) {
+    try {
+      const plan = await analyzeHeroWithGeminiVision({
+        imageBase64: inlineImagePart.inline_data.data,
+        mimeType: inlineImagePart.inline_data.mime_type || 'image/jpeg',
+        title,
+        category: kategori,
+        pieceCountHint,
+        apiKey: geminiKey
+      });
+      const details = (Array.isArray(plan.details) && plan.details.length >= 2)
+        ? plan.details.slice(0, 5)
+        : getCategoryFallbackFeatures(kategori);
+      const promoText = plan.promoText && plan.promoText.length >= 30
+        ? plan.promoText
+        : buildCategoryFallbackPromo(title, kategori);
+      const hashtags = (Array.isArray(plan.hashtags) && plan.hashtags.length >= 3)
+        ? plan.hashtags
+        : buildCategoryFallbackHashtags(title, kategori);
+
+      return {
+        ok: true,
+        source: plan.source || 'gemini_vision',
+        model: plan.model || null,
+        fallback: false,
+        promo_text: promoText,
+        details,
+        features: details,
+        hashtags,
+        video_callouts: plan.videoCallouts || [],
+        focal_plan: plan
+      };
+    } catch (err) {
+      geminiError = err?.message || 'Gemini Vision geçici hatası';
+    }
+  } else if (!geminiKey) {
+    geminiError = 'GEMINI_API_KEY tanımlı değil';
+  } else {
+    geminiError = 'Ana görsel okunamadı';
+  }
+
+  const fbDetails = getCategoryFallbackFeatures(kategori);
+  const fbPromo = buildCategoryFallbackPromo(title, kategori);
+  const fbHashtags = buildCategoryFallbackHashtags(title, kategori);
+  const fbPlan = buildGeometricFocalPlan({
+    pieceCountHint,
+    promoText: fbPromo,
+    details: fbDetails,
+    hashtags: fbHashtags,
+    source: 'fallback_heuristic',
+    notes: geminiError || 'Kategori tabanlı güvenli yedek üretildi.'
+  });
+
+  return {
+    ok: true,
+    source: 'fallback_heuristic',
+    model: null,
+    fallback: true,
+    warning: geminiError,
+    promo_text: fbPromo,
+    details: fbDetails,
+    features: fbDetails,
+    hashtags: fbHashtags,
+    video_callouts: fbPlan.videoCallouts || [],
+    focal_plan: fbPlan
+  };
 }
 
 async function generateFeatures(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
+  await authenticateRoles(req, ['admin', 'product_manager', 'content_manager']);
   const body = req.body || {};
   const title = String(body.title || '').trim();
   const kategori = String(body.kategori || '').trim();
-  const promoQuote = String(body.promo_quote || '').trim();
+  const pieceCountHint = Number(body.piece_count_hint || 0) || 0;
   const imageInput = String(body.image_data || body.image_url || body.ana_resim || '').trim();
 
-  const features = await analyzeMainImageAndGenerateFeatures({
+  const bundle = await analyzeMainImageAndGenerateBundle({
     imageInput,
     title,
     kategori,
-    promoQuote
+    pieceCountHint
   });
-  return res.status(200).json({ ok: true, features });
+  return res.status(200).json(bundle);
 }
 
 // ── 10. CLERK SESSION DOĞRULAMA, B2C LAZY REGISTRATION & CRM MÜŞTERİLER ──────
@@ -2195,17 +2356,32 @@ async function handleB2CPublicCatalog(req, res) {
       .map(cp => {
         const pcProd = prodBySlug.get(cp.product_slug) || {};
         const pcMeta = extStore.product_meta?.[cp.product_slug] || {};
+        const rawPieceImgs = normalizeGalleryList(
+          Array.isArray(cp.gallery_images) && cp.gallery_images.length ? cp.gallery_images : pcMeta.gallery_images,
+          pcProd.ana_resim || cp.image_url || baseProd.ana_resim || ''
+        ).map(u => normalizePublicR2Url(u)).filter(Boolean);
+        const pieceFeatures = (Array.isArray(pcMeta.ai_details) && pcMeta.ai_details.length)
+          ? pcMeta.ai_details
+          : ((Array.isArray(pcProd.ozellikler) && pcProd.ozellikler.length)
+              ? pcProd.ozellikler
+              : ((Array.isArray(c.ai_details) && c.ai_details.length) ? c.ai_details : (c.features || baseProd.ozellikler || [])));
         return {
           slug: cp.product_slug,
           name: pcProd.title || cp.title || cp.product_slug,
           dimensions: cp.dimensions || pcProd.body || 'Özel Mimari Ölçü',
           material: '1. Sınıf E1 Ahşap Gövde & Mimari İşçilik',
-          image_url: normalizePublicR2Url(pcProd.ana_resim || cp.image_url || baseProd.ana_resim || ''),
+          description: pcProd.kisa_aciklama || c.promo_quote || c.design_story || '',
+          features: pieceFeatures,
+          image_url: rawPieceImgs[0] || normalizePublicR2Url(pcProd.ana_resim || cp.image_url || baseProd.ana_resim || ''),
+          gallery_images: rawPieceImgs,
           model_3d_url: normalizePublicR2Url(pcMeta.model_3d_url || model3dBySlug.get(cp.product_slug) || '') || null
         };
       });
 
     const resolvedCol3d = normalizePublicR2Url(c.model_3d_url || meta.model_3d_url || model3dBySlug.get(c.slug) || '') || null;
+    const colFeatures = (Array.isArray(c.ai_details) && c.ai_details.length)
+      ? c.ai_details
+      : (Array.isArray(c.features) && c.features.length ? c.features : (baseProd.ozellikler || []));
     colMap.set(c.slug, {
       id: c.slug,
       slug: c.slug,
@@ -2214,7 +2390,7 @@ async function handleB2CPublicCatalog(req, res) {
       design_story: c.design_story || c.promo_quote || baseProd.kisa_aciklama || baseProd.body || '',
       architecture_style: c.category ? `${c.category} Koleksiyonu` : 'Modern Mimari & Zanaat',
       color_palette: Array.isArray(c.color_palette) && c.color_palette.length ? c.color_palette : (baseProd.renkler || ['Kaşmir', 'Doğal Meşe', 'Antrasit']),
-      features: Array.isArray(c.features) && c.features.length ? c.features : (baseProd.ozellikler || []),
+      features: colFeatures,
       city: c.city || '',
       country: c.country || '',
       coords: c.coords || '',
@@ -2244,11 +2420,21 @@ async function handleB2CPublicCatalog(req, res) {
     })
     .map(p => {
       const meta = extStore.product_meta?.[p.slug] || {};
+      const indGallery = normalizeGalleryList(meta.gallery_images || p.galeri, p.ana_resim)
+        .map(u => normalizePublicR2Url(u))
+        .filter(Boolean);
+      const indFeatures = (Array.isArray(meta.ai_details) && meta.ai_details.length)
+        ? meta.ai_details
+        : (Array.isArray(p.ozellikler) ? p.ozellikler : []);
       return {
         ...p,
         id: p.slug,
         title: p.title || p.baslik || p.slug,
-        ana_resim: normalizePublicR2Url(p.ana_resim),
+        ana_resim: indGallery[0] || normalizePublicR2Url(p.ana_resim),
+        galeri: indGallery,
+        gallery_images: indGallery,
+        ozellikler: indFeatures,
+        features: indFeatures,
         target_site: VALID_TARGET_SITES.has(meta.target_site) ? meta.target_site : 'mobilya_web',
         model_3d_url: normalizePublicR2Url(meta.model_3d_url || model3dBySlug.get(p.slug) || '') || null,
         model_usdz_url: normalizePublicR2Url(meta.model_usdz_url || '') || null,

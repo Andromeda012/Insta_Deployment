@@ -249,6 +249,16 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
     if (!promo && isCollection && slug.startsWith('viyana')) {
       promo = 'Zarafet, geçmişin en şık detaylarıyla yatak odanızda.';
     }
+    const resolvedAiDetails = (Array.isArray(m.ai_details) && m.ai_details.length)
+      ? m.ai_details.map(clean).filter(Boolean)
+      : ((Array.isArray(col?.ai_details) && col.ai_details.length) ? col.ai_details.map(clean).filter(Boolean) : []);
+    const resolvedSocialHashtags = (Array.isArray(m.social_hashtags) && m.social_hashtags.length)
+      ? m.social_hashtags.map(clean).filter(Boolean)
+      : ((Array.isArray(col?.social_hashtags) && col.social_hashtags.length) ? col.social_hashtags.map(clean).filter(Boolean) : []);
+    const resolvedFocalPlan = (m.ai_focal_plan && typeof m.ai_focal_plan === 'object')
+      ? m.ai_focal_plan
+      : ((col?.ai_focal_plan && typeof col.ai_focal_plan === 'object') ? col.ai_focal_plan : null);
+
     const base = {
       slug,
       title: clean(p.title || col?.title || slug),
@@ -256,7 +266,11 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
       promoQuote: promo,
       shortDescription: clean(p.kisa_aciklama || col?.short_description || ''),
       heroUrl: absoluteUrl(p.ana_resim || col?.hero_image || col?.hero_image_url),
-      features: (Array.isArray(p.ozellikler) ? p.ozellikler : (col?.features || [])).map(clean).filter(Boolean),
+      features: (resolvedAiDetails.length ? resolvedAiDetails : (Array.isArray(p.ozellikler) ? p.ozellikler : (col?.features || []))).map(clean).filter(Boolean),
+      aiDetails: resolvedAiDetails,
+      aiHashtags: resolvedSocialHashtags,
+      aiFocalPlan: resolvedFocalPlan,
+      price: m.price ?? col?.price ?? p.price ?? null,
       colors: (Array.isArray(p.renkler) ? p.renkler : (col?.color_palette || [])).map(clean).filter(Boolean),
       materials: (Array.isArray(m.materials) ? m.materials : []).map(clean).filter(Boolean),
       dimensions: clean(p.body || ''),
@@ -311,6 +325,11 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
         }
         const rawDims = clean(pc.dimensions || pc.olculer || row.body || '');
         const finalDims = rawDims || DEFAULT_PIECE_DIMS[role] || '';
+        const galleryUrls = [
+          ...(Array.isArray(pc.gallery_images) ? pc.gallery_images : []),
+          ...(Array.isArray(meta[pc.slug]?.gallery_images) ? meta[pc.slug].gallery_images : []),
+          pc.ana_resim || pc.image_url || row.ana_resim
+        ].map(absoluteUrl).filter(Boolean);
         return {
           slug: pc.slug || `${slug}-parca-${i + 1}`,
           role,
@@ -318,7 +337,9 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
           title: displayTitle,
           rawTitle,
           dimensions: finalDims,
-          imageUrl: absoluteUrl(pc.ana_resim || pc.image_url || row.ana_resim),
+          price: pc.price ?? meta[pc.slug]?.price ?? null,
+          imageUrl: absoluteUrl(pc.ana_resim || pc.image_url || row.ana_resim) || galleryUrls[0] || '',
+          imageUrls: [...new Set(galleryUrls)],
           presentation: pc.presentation_mode || 'carousel_and_video'
         };
       }).filter(pc => pc.title || pc.imageUrl);
@@ -378,6 +399,7 @@ export function entitySignature(entity, extra = '') {
   const payload = JSON.stringify({
     v: ENGINE_VERSION, k: entity.kind, t: entity.title, c: entity.category, q: entity.promoQuote,
     h: entity.heroUrl, s: entity.sourceImageUrl || '', d: entity.dimensions, f: entity.features,
+    ad: entity.aiDetails || [], ah: entity.aiHashtags || [], af: entity.aiFocalPlan?.focusXNorm || null,
     p: (entity.pieces || []).map(x => [x.title, x.dimensions, x.imageUrl, x.presentation]),
     m: entity.prefs?.music_preference || entity.prefs?.music, mu: entity.prefs?.custom_music_url, cam: entity.prefs?.camera,
     b: BRAND.name, w: BRAND.whatsapp, extra
@@ -1436,12 +1458,16 @@ export function buildHashtags(entity, platform, aiPlan = null) {
   if (entity.kind === 'collection') tags.push(slugTag(entity.title) + 'koleksiyonu');
   else tags.push(slugTag(entity.title));
 
-  // Tek seferlik Gemini Vision görsel analizinden gelen bu koleksiyona özel hashtagleri öncelikle harmanla
-  if (Array.isArray(aiPlan?.hashtags) && aiPlan.hashtags.length > 0) {
-    for (const rawTag of aiPlan.hashtags) {
-      const t = String(rawTag || '').trim().toLocaleLowerCase('tr-TR');
-      if (t.startsWith('#') && t.length > 2) tags.push(t);
-    }
+  // Tek seferlik Modül 7 / Gemini Vision analizinden gelen bu koleksiyona özel hashtagleri öncelikle harmanla
+  const aiHashtagSources = [
+    ...(Array.isArray(aiPlan?.hashtags) ? aiPlan.hashtags : []),
+    ...(Array.isArray(entity?.aiHashtags) ? entity.aiHashtags : []),
+    ...(Array.isArray(entity?.aiFocalPlan?.hashtags) ? entity.aiFocalPlan.hashtags : [])
+  ];
+  for (const rawTag of aiHashtagSources) {
+    const t = String(rawTag || '').trim().toLocaleLowerCase('tr-TR');
+    const normalized = t ? (t.startsWith('#') ? t : `#${t}`) : '';
+    if (normalized.length > 2) tags.push(normalized);
   }
 
   for (const [k, list] of Object.entries(CATEGORY_TAGS)) if (cat.includes(k)) tags.push(...list);
@@ -1493,9 +1519,12 @@ export function buildCaption(entity, platform, format, intro = '') {
   return lines.join('\n').slice(0, platform === 'youtube' ? 4800 : 2100);
 }
 
-/** İsteğe bağlı: Gemini ile giriş paragrafını markaya uygun biçimde cilalar. Hata → boş döner. */
+/** İsteğe bağlı: Modül 7'de üretilen tanıtım metni varsa Gemini çağrısı yapılmaz; yoksa cilalar. */
 export async function polishIntroWithGemini(entity, apiKey, log = () => {}) {
   if (!apiKey || !entity.promoQuote) return '';
+  if (entity.aiFocalPlan || (Array.isArray(entity.aiDetails) && entity.aiDetails.length > 0)) {
+    return '';
+  }
   const model = env('GEMINI_TEXT_MODEL', 'gemini-flash-lite-latest');
   const prompt = [
     'Bir mobilya markası için Instagram gönderisinin GİRİŞ paragrafını yaz.',
@@ -1624,6 +1653,26 @@ export async function resolveCollectionHeroFocalPlan(entity, heroBuf = null, {
   forceRefresh = false,
   skipRemoteCache = false
 } = {}) {
+  // 0. ÖNCELİKLE Modül 7'de kayıt sırasında tek seferlik Gemini analizinden kaydedilen planı kullan (ekstra Gemini çağrısı yapılmaz!)
+  const preSavedPlan = entity?.aiFocalPlan;
+  if (!forceRefresh && preSavedPlan && typeof preSavedPlan === 'object' && (preSavedPlan.leftCropPx !== undefined || Array.isArray(preSavedPlan.units))) {
+    const mergedDetails = (Array.isArray(entity.aiDetails) && entity.aiDetails.length)
+      ? entity.aiDetails.slice(0, 5)
+      : (Array.isArray(preSavedPlan.details) ? preSavedPlan.details : []);
+    const mergedHashtags = (Array.isArray(entity.aiHashtags) && entity.aiHashtags.length)
+      ? entity.aiHashtags
+      : (Array.isArray(preSavedPlan.hashtags) ? preSavedPlan.hashtags : []);
+    log(`[AI Odak] "${entity?.title || 'Koleksiyon'}" -> Modül 7 kayıtlı odak planı kullanılıyor (ek Gemini API çağrısı yok).`);
+    return {
+      ...preSavedPlan,
+      details: mergedDetails,
+      hashtags: mergedHashtags,
+      promoText: entity.promoQuote || preSavedPlan.promoText || '',
+      source: preSavedPlan.source || 'module7_saved',
+      cached: true
+    };
+  }
+
   const sharp = await getSharp();
   const buf = heroBuf || await loadImage(entity.heroUrl);
   const hashKey = computeHeroFocalHash(buf);
@@ -3205,10 +3254,14 @@ export function buildCollectionPostCaption(entity, postIndex = 1, platform = 'in
   const name = trUpper(entity.title);
   const story = clean(entity.promoQuote || entity.shortDescription || '');
   const cta = `📩 Fiyat ve sipariş bilgisi için DM'den ulaşabilir veya WhatsApp hattımızdan yazabilirsiniz: ${BRAND.whatsapp}`;
-  // Tek seferlik Gemini Vision görsel analizinden gelen bu fotoğrafa özel 4-5 madde (yoksa Modül 7 özellikleri)
+  // Modül 7 veya tek seferlik Gemini Vision görsel analizinden gelen bu fotoğrafa özel 4-5 madde
   const visualDetails = (Array.isArray(focalPlan?.details) && focalPlan.details.length >= 3)
     ? focalPlan.details.slice(0, 5)
-    : (Array.isArray(entity.features) ? entity.features.slice(0, 5) : []);
+    : ((Array.isArray(entity.aiDetails) && entity.aiDetails.length >= 2)
+        ? entity.aiDetails.slice(0, 5)
+        : ((Array.isArray(entity?.aiFocalPlan?.details) && entity.aiFocalPlan.details.length >= 2)
+            ? entity.aiFocalPlan.details.slice(0, 5)
+            : (Array.isArray(entity.features) ? entity.features.slice(0, 5) : [])));
 
   if (postIndex === 1) {
     // POST 01 — ÜRÜN & ÖLÇÜ TANITIMI

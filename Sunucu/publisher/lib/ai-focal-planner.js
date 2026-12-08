@@ -213,13 +213,27 @@ function sanitizeHashtagsList(rawTags) {
   return out;
 }
 
+function sanitizePromoText(rawText) {
+  const cleaned = String(rawText || '')
+    .replace(/\s+/g, ' ')
+    .replace(/#[^\s#]+/g, '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .trim();
+  if (cleaned.length < 30) return '';
+  if (/(?:₺|\bTL\b|indirim|kampanya|\b\d+\s*(?:cm|mm|mt)\b)/i.test(cleaned)) {
+    return cleaned.replace(/\b\d+\s*(?:cm|mm|mt)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 650);
+  }
+  return cleaned.slice(0, 650);
+}
+
 /**
- * Doğrulanmış ünite listesi + isteğe bağlı AI detay noktaları, 4-5 görsel özellik maddesi,
- * video callout etiketleri ve hashtaglerden eksiksiz plan üretir.
+ * Doğrulanmış ünite listesi + isteğe bağlı AI detay noktaları, 3-4 cümlelik tanıtım metni,
+ * 4-5 görsel özellik maddesi, video callout etiketleri ve hashtaglerden eksiksiz plan üretir.
  */
 export function buildGeometricFocalPlan({
   units: rawUnits = [],
   detailPoints: rawDetailPoints = [],
+  promoText: rawPromoText = '',
   details: rawDetails = [],
   videoCallouts: rawVideoCallouts = [],
   hashtags: rawHashtags = [],
@@ -415,6 +429,7 @@ export function buildGeometricFocalPlan({
         ? `3 bağımsız ünite tespit edildi. Kamera merkezdeki 2. üniteye (x=${focusXNorm}) kilitlendi.`
         : `${units.length} ünite tespit edildi. Kamera merkeze en yakın #${focusedUnitIndex + 1} üniteye (x=${focusXNorm}) kilitlendi.`;
 
+  const promoText = sanitizePromoText(rawPromoText);
   const details = sanitizeDetailsList(rawDetails);
   const videoCallouts = sanitizeVideoCallouts(rawVideoCallouts);
   const hashtags = sanitizeHashtagsList(rawHashtags);
@@ -437,6 +452,7 @@ export function buildGeometricFocalPlan({
     cropNormRange: { x1: round3(cropX1Norm), x2: round3(cropX2Norm) },
     pan,
     callouts,
+    promoText,
     details,
     videoCallouts,
     hashtags,
@@ -528,14 +544,15 @@ export async function analyzeHeroWithGeminiVision({
     '- COORDINATE FORMAT: Integer coordinates 0..1000 as [ymin, xmin, ymax, xmax] (0=top/left, 1000=bottom/right). Sort units strictly LEFT to RIGHT by xmin.',
     '- Identify 3 visual zoom/detail points [y, x] (0..1000) strictly INSIDE the TARGET unit (2 units -> LEFT unit index 0; 3 units -> CENTER unit index 1; 1 unit -> single unit index 0): (1) upper detail, (2) middle detail, (3) lower detail.',
     '',
-    'JOB 2 — PHOTO-SPECIFIC SOCIAL MEDIA DETAILS, CALLOUT LABELS & HASHTAGS (TURKISH):',
-    '- "details": Write 4 or 5 concise, elegant Turkish bullet points (each 45-120 chars, NO bullet symbol, NO emojis, NO hashtags) describing ONLY the visible design details unique to THIS exact furniture photo (e.g., exact door profile/grooves, glass frame color/arch shape, interior warm LED lighting if visible, handle style/metal finish, wood countertop texture, color palette, modular structure). Make every bullet specific to THIS photo so two different coffee bars never get identical generic bullets.',
+    'JOB 2 — PROMO PARAGRAPH, PHOTO-SPECIFIC DETAILS, CALLOUT LABELS & HASHTAGS (TURKISH):',
+    '- "promo_text": Write an architectural, refined Turkish promotional introduction paragraph (strictly 3 or 4 natural sentences, ~320-560 characters total, NO emojis, NO hashtags) specifically tailored to the exact name/title above and what is visually showcased in THIS photo (form, atmosphere, surface tones, spatial elegance).',
+    '- "details": Write 4 or 5 concise, elegant Turkish bullet points (each 45-120 chars, NO bullet symbol, NO emojis, NO hashtags) describing ONLY the visible design details unique to THIS exact furniture photo (e.g., exact door profile/grooves, glass frame color/arch shape, interior warm LED lighting if visible, handle style/metal finish, wood countertop texture, color palette, modular structure). Make every bullet specific to THIS photo so two different pieces never get identical generic bullets.',
     '- STRICT HONESTY RULE: NEVER invent numeric dimensions (cm/mm), prices, discounts, warranty, or invisible hardware specs.',
     '- "video_callouts": Write 3 ultra-short Turkish callout pairs matching the 3 detail_points (upper, middle, lower) on the target unit: each {"title":"MAX 24 CHARS UPPERCASE","detail":"max 38 chars concise description"}.',
     '- "hashtags": Generate 8 to 11 relevant Turkish social media hashtags (starting with #, lowercase, no spaces) tailored specifically to THIS furniture design, style, color, and category (do not repeat brand names; brand tags are merged in code).',
     '',
     'Respond ONLY with strict JSON matching this exact schema:',
-    '{"layout_type":"single|double|triple|multi","units":[{"label":"short Turkish name","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"details":["detail 1","detail 2","detail 3","detail 4","detail 5"],"video_callouts":[{"title":"UPPER TITLE","detail":"short detail"},{"title":"MIDDLE TITLE","detail":"short detail"},{"title":"LOWER TITLE","detail":"short detail"}],"hashtags":["#tag1","#tag2"],"notes":"1 short Turkish sentence"}'
+    '{"layout_type":"single|double|triple|multi","units":[{"label":"short Turkish name","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"promo_text":"3-4 sentence Turkish intro paragraph","details":["detail 1","detail 2","detail 3","detail 4","detail 5"],"video_callouts":[{"title":"UPPER TITLE","detail":"short detail"},{"title":"MIDDLE TITLE","detail":"short detail"},{"title":"LOWER TITLE","detail":"short detail"}],"hashtags":["#tag1","#tag2"],"notes":"1 short Turkish sentence"}'
   ].join('\n');
 
   const discovered = await discoverActiveGeminiFlashModels(key);
@@ -563,7 +580,7 @@ export async function analyzeHeroWithGeminiVision({
       try {
         const generationConfig = {
           temperature: 0.25,
-          maxOutputTokens: 2400,
+          maxOutputTokens: 3000,
           responseMimeType: 'application/json'
         };
 
@@ -614,6 +631,7 @@ export async function analyzeHeroWithGeminiVision({
         return buildGeometricFocalPlan({
           units: Array.isArray(parsed.units) ? parsed.units : [],
           detailPoints: Array.isArray(parsed.detail_points) ? parsed.detail_points : [],
+          promoText: parsed.promo_text || '',
           details: Array.isArray(parsed.details) ? parsed.details : [],
           videoCallouts: Array.isArray(parsed.video_callouts) ? parsed.video_callouts : [],
           hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags : [],

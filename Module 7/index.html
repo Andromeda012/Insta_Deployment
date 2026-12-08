@@ -204,6 +204,51 @@
       width: 52px; height: 52px; border-radius: 8px; object-fit: cover;
       background: #111b2e; border: 1px solid var(--card-border); flex-shrink: 0;
     }
+    .piece-gallery-strip {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;
+    }
+    .piece-thumb-tile {
+      position: relative; width: 68px; height: 68px; border-radius: 9px; overflow: hidden;
+      border: 1.5px solid rgba(148, 163, 184, 0.25); background: #111b2e; flex-shrink: 0;
+    }
+    .piece-thumb-tile.is-primary {
+      border-color: #34d399; box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.45);
+    }
+    .piece-thumb-tile img {
+      width: 100%; height: 100%; object-fit: contain; display: block; padding: 3px;
+    }
+    .piece-thumb-badge {
+      position: absolute; top: 3px; left: 3px; font-size: 8.5px; font-weight: 800;
+      padding: 1px 5px; border-radius: 4px; background: rgba(16, 185, 129, 0.92); color: #052e16;
+    }
+    .piece-thumb-actions {
+      position: absolute; bottom: 2px; right: 2px; left: 2px; display: flex; justify-content: space-between; gap: 2px;
+    }
+    .piece-mini-btn {
+      border: none; border-radius: 4px; font-size: 9px; font-weight: 800; cursor: pointer;
+      padding: 1px 4px; background: rgba(10, 15, 29, 0.86); color: #f8fafc;
+    }
+    .piece-mini-btn:hover { background: #d4af37; color: #090e1a; }
+    .piece-mini-btn.del:hover { background: #ef4444; color: #fff; }
+    .gemini-studio-card {
+      background: linear-gradient(145deg, rgba(212, 175, 55, 0.08), rgba(56, 189, 248, 0.06));
+      border: 1px solid rgba(212, 175, 55, 0.36);
+      border-radius: 13px; padding: 14px; margin-bottom: 12px;
+    }
+    .gemini-studio-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      margin-bottom: 10px; padding-bottom: 9px; border-bottom: 1px solid rgba(212, 175, 55, 0.2);
+    }
+    .focal-summary-bar {
+      font-size: 11px; color: #cbd5e1; background: rgba(9, 14, 26, 0.72);
+      border: 1px dashed rgba(56, 189, 248, 0.3); border-radius: 8px; padding: 8px 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .prod-price-tag {
+      display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800;
+      padding: 2px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.38); color: #6ee7b7; font-family: 'JetBrains Mono', monospace;
+    }
 
     /* DETAY ROZET SEÇİCİLERİ */
     .badge-check-grid {
@@ -346,14 +391,20 @@
           </div>
         </div>
 
-        <div class="form-group">
-          <label id="lblMainCategory">Koleksiyon Ana Kategorisi: <span style="color:#f87171;">*</span></label>
-          <select id="prod_main_category" class="form-control" required>
-            <option value="Yatak Odası">Yatak Odası</option>
-            <option value="Genç Odası">Genç Odası</option>
-            <option value="Dolap Koleksiyonları">Dolap Koleksiyonları</option>
-            <option value="Kahve Köşesi Koleksiyonları">Kahve Köşesi Koleksiyonları</option>
-          </select>
+        <div style="display:grid; grid-template-columns: 1.45fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label id="lblMainCategory">Koleksiyon Ana Kategorisi: <span style="color:#f87171;">*</span></label>
+            <select id="prod_main_category" class="form-control" required>
+              <option value="Yatak Odası">Yatak Odası</option>
+              <option value="Genç Odası">Genç Odası</option>
+              <option value="Dolap Koleksiyonları">Dolap Koleksiyonları</option>
+              <option value="Kahve Köşesi Koleksiyonları">Kahve Köşesi Koleksiyonları</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Fiyat (₺ — Opsiyonel)</label>
+            <input type="number" min="0" step="any" id="prod_price" class="form-control" placeholder="Örn: 48500">
+          </div>
         </div>
 
         <!-- ANA GÖRSEL -->
@@ -370,40 +421,62 @@
               <img id="imagePreview" class="dropzone-preview" alt="Önizleme">
             </div>
           </div>
+          <div id="independentGalleryExtrasWrap" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed rgba(56,189,248,0.25);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <label style="font-size:10.5px; color:#bae6fd; margin:0; text-transform:uppercase; font-weight:700;">Ek Açı Fotoğrafları (Opsiyonel Çoklu Görsel)</label>
+              <button type="button" class="btn btn-outline" style="padding:4px 10px; font-size:10.5px;" onclick="document.getElementById('indGalleryFileInput').click()">+ Açı Görseli Ekle</button>
+              <input type="file" id="indGalleryFileInput" accept="image/*" multiple style="display:none;" onchange="handleIndependentExtrasSelect(event)">
+            </div>
+            <div id="indGalleryExtrasGrid" class="piece-gallery-strip"></div>
+          </div>
         </div>
 
         <!-- BÖLÜM 2: ALT ÜRÜNLER / KOLEKSİYON PARÇALARI -->
         <div id="collectionPiecesSection">
           <div class="form-section-tag tag-pieces">
-            <span>2. Alt Ürünler — Her Alt Ürünün Adı, Ölçüsü ve Görseli Zorunludur <span style="color:#f87171;">*</span></span>
+            <span>2. Alt Ürünler — Tür, Ad, Ölçü ve Çoklu Görseller (Fiyat Opsiyonel) <span style="color:#f87171;">*</span></span>
             <button type="button" class="btn btn-emerald" style="padding:4px 10px; font-size:11px;" onclick="addCollectionPieceRow()">
               + Alt Ürün Ekle
             </button>
           </div>
           <p style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">
-            POST 02 (Dijital Ürün Kataloğu) ve POST 01/03 yakın plan geçişleri için her alt ürünün <strong>türü, adı, doğrulanmış ölçüsü ve kendi fotoğrafı</strong> eksiksiz girilmelidir:
+            Her alt ürün için <strong>tür, ad, ölçü ve en az 1 görsel</strong> zorunludur; web ürün sayfası farklı açılardan gösterim için birden fazla görsel ekleyebilirsiniz:
           </p>
           <div id="collectionPiecesContainer" class="pieces-list"></div>
         </div>
 
-        <!-- KOLEKSİYONA ÖZEL TANITIM CÜMLESİ / HİKAYESİ -->
-        <div class="form-group" style="background:rgba(212,175,55,0.06); border:1px solid rgba(212,175,55,0.3); border-radius:10px; padding:10px 12px;">
-          <label style="color:#fde68a;">📜 Özel Tanıtım Cümlesi &amp; Tasarım Hikayesi (Zorunlu): <span style="color:#f87171;">*</span></label>
-          <textarea id="prod_promo_quote" class="form-control" required style="min-height:75px; resize:vertical;" placeholder="Koleksiyonunuzu veya ürününüzü anlatan tasarım hikayesini yazın..."></textarea>
-          <small style="color:var(--text-muted); font-size:10.5px; display:block; margin-top:4px;">
-            📌 <strong>POST 03 (Design Story)</strong> ve <strong>POST 01 (Collection Reveal)</strong> kurgularında doğrudan kullanılır. Boş bırakılamaz.
-          </small>
-        </div>
+        <!-- GEMİNİ AI WEB & SOSYAL MEDYA İÇERİK STÜDYOSU -->
+        <div class="gemini-studio-card" id="geminiBundleSection">
+          <div class="gemini-studio-head">
+            <div>
+              <div style="font-size:12px; font-weight:800; color:#fde68a; letter-spacing:0.3px;">🤖 Gemini AI Web &amp; Sosyal Medya İçerikleri</div>
+              <div id="aiFeaturesStatusBadge" style="font-size:10.5px; color:#94a3b8; margin-top:2px;">Görsel, ad ve türü girdikten sonra tek tıkla üretin</div>
+            </div>
+            <button type="button" class="btn btn-gold" id="btnGenerateGeminiBundle" style="padding:8px 14px; font-size:12px; box-shadow:0 4px 14px rgba(212,175,55,0.28);" onclick="generateAiFeatures(false)">
+              ✨ Gemini ile Üret
+            </button>
+          </div>
 
-        <div class="form-group" style="background:rgba(56,189,248,0.05); border:1px solid rgba(56,189,248,0.25); border-radius:10px; padding:10px 12px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <label style="margin-bottom:0; color:#38bdf8;">🤖 Genel Özellikler (Yapay Zeka Ana Görselden Otomatik Üretir)</label>
-            <span id="aiFeaturesStatusBadge" style="font-size:10.5px; color:#34d399; font-weight:700;">✨ Otomatik Aktif</span>
+          <div class="form-group">
+            <label style="color:#fde68a;">1. Tanıtım Metni (3–4 Cümle — Web &amp; Sosyal Medya Girişi) <span style="color:#f87171;">*</span></label>
+            <textarea id="prod_promo_quote" class="form-control" required rows="4" placeholder="Koleksiyon adı ve ana görsel üzerinden 3–4 cümlelik tanıtım metni üretilir veya buradan doğrudan düzenleyebilirsiniz..."></textarea>
           </div>
-          <div id="aiFeaturesPreviewBox" style="font-size:11.5px; color:var(--text-muted); line-height:1.5; background:rgba(15,23,42,0.55); border:1px dashed rgba(148,163,184,0.25); border-radius:8px; padding:8px 10px;">
-            Ana tanıtım fotoğrafı seçildiğinde ve kayıt sırasında yapay zeka görseli inceleyerek ürünün genel özelliklerini otomatik oluşturur.
+
+          <div class="form-group">
+            <label style="color:#38bdf8;">2. Görsele Özel Detaylar (4–5 Madde — Sosyal Medya &amp; Web)</label>
+            <textarea id="prod_ai_details" class="form-control" rows="5" placeholder="Her satıra 1 madde gelecek şekilde 4–5 adet ürün/koleksiyon detayı (Gemini ile üretilebilir ve düzenlenebilir)..." oninput="syncDetailsToHiddenFeatures()"></textarea>
+            <input type="hidden" id="prod_features" value="">
           </div>
-          <input type="hidden" id="prod_features" value="">
+
+          <div class="form-group">
+            <label style="color:#a7f3d0;">3. Sosyal Medya Hashtagleri</label>
+            <textarea id="prod_social_hashtags" class="form-control" rows="2" placeholder="#mobilya #özelölçümobilya #kahveköşesi ... (Gemini ile üretilebilir ve düzenlenebilir)"></textarea>
+          </div>
+
+          <div class="focal-summary-bar" id="aiFocalPlanSummaryBar">
+            <span id="aiFocalPlanSummaryText">📐 Kamera odak &amp; zoom noktaları: "Gemini ile Üret" tıklandığında otomatik hesaplanır.</span>
+            <span id="aiFocalPlanSourceTag" style="font-size:10px; color:#38bdf8; font-weight:700;">HAZIR DEĞİL</span>
+          </div>
         </div>
 
         <!-- OPSİYONEL: WEB DAĞITIMI, 3D MODEL & SOSYAL MEDYA TERCİHLERİ -->
@@ -849,6 +922,8 @@
     let cachedFoils = [];
     let currentEntityCreationType = 'collection';
     let currentImageBase64 = '';
+    let independentGalleryState = [];
+    let currentAiFocalPlan = null;
     let furniture3dFileObj = null;
     let furniture3dObjectUrl = '';
     let doorImageFileData = '';
@@ -862,17 +937,80 @@
       return String(str || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     }
 
-    function renderAiFeaturesPreview(features = []) {
-      const box = document.getElementById('aiFeaturesPreviewBox');
+    function syncDetailsToHiddenFeatures() {
+      const detailsEl = document.getElementById('prod_ai_details');
       const hidden = document.getElementById('prod_features');
-      const clean = (Array.isArray(features) ? features : []).map(s => String(s || '').trim()).filter(Boolean);
+      if (!detailsEl || !hidden) return;
+      const lines = detailsEl.value
+        .split('\n')
+        .map(s => s.replace(/^[\s•✦*\-–—]+/, '').trim())
+        .filter(Boolean);
+      hidden.value = lines.join('\n');
+    }
+
+    function renderAiFeaturesPreview(features = []) {
+      const detailsEl = document.getElementById('prod_ai_details');
+      const hidden = document.getElementById('prod_features');
+      const clean = (Array.isArray(features) ? features : [])
+        .map(s => String(s || '').replace(/^[\s•✦*\-–—]+/, '').trim())
+        .filter(Boolean);
+      if (detailsEl) detailsEl.value = clean.join('\n');
       if (hidden) hidden.value = clean.join('\n');
-      if (!box) return;
-      if (!clean.length) {
-        box.innerHTML = 'Ana tanıtım fotoğrafı seçildiğinde ve kayıt sırasında yapay zeka görseli inceleyerek ürünün genel özelliklerini otomatik oluşturur.';
+    }
+
+    function renderFocalPlanSummary(plan = null) {
+      currentAiFocalPlan = (plan && typeof plan === 'object') ? plan : null;
+      const txtEl = document.getElementById('aiFocalPlanSummaryText');
+      const srcEl = document.getElementById('aiFocalPlanSourceTag');
+      if (!txtEl || !srcEl) return;
+      if (!currentAiFocalPlan) {
+        txtEl.textContent = '📐 Kamera odak & zoom noktaları: "Gemini ile Üret" tıklandığında otomatik hesaplanır.';
+        srcEl.textContent = 'HAZIR DEĞİL';
+        srcEl.style.color = '#94a3b8';
         return;
       }
-      box.innerHTML = clean.map(f => `<div style="color:#f8fafc; font-weight:600; padding:2px 0;">✨ ${escapeHtml(f)}</div>`).join('');
+      const layoutMap = { single: "Tekli Düzen", double: "2'li Düzen", triple: "3'lü Düzen", multi: "Çoklu Düzen" };
+      const layoutLbl = layoutMap[currentAiFocalPlan.layoutType] || 'Özel Düzen';
+      const uCount = currentAiFocalPlan.unitCount ?? (currentAiFocalPlan.units?.length || 1);
+      const focX = currentAiFocalPlan.focusXNorm !== undefined ? ` • Odak X=${currentAiFocalPlan.focusXNorm}` : '';
+      const calloutCnt = Array.isArray(currentAiFocalPlan.callouts) ? currentAiFocalPlan.callouts.length : 0;
+      txtEl.textContent = `📐 ${layoutLbl} (${uCount} ünite${focX}) • ${calloutCnt} video callout noktası hazır`;
+      const isLiveAi = currentAiFocalPlan.source && currentAiFocalPlan.source !== 'fallback_heuristic';
+      srcEl.textContent = isLiveAi ? `✅ ${currentAiFocalPlan.model || 'GEMINI VISION'}` : '⚠️ GÜVENLİ YEDEK';
+      srcEl.style.color = isLiveAi ? '#34d399' : '#fde68a';
+    }
+
+    function renderIndependentGalleryExtras() {
+      const grid = document.getElementById('indGalleryExtrasGrid');
+      if (!grid) return;
+      if (!independentGalleryState.length) {
+        grid.innerHTML = '<span style="font-size:10.5px; color:var(--text-muted);">Ek açı görseli eklenmedi (opsiyonel).</span>';
+        return;
+      }
+      grid.innerHTML = independentGalleryState.map((src, i) => `
+        <div class="piece-thumb-tile">
+          <img src="${escapeHtml(src)}" alt="Açı ${i + 1}">
+          <div class="piece-thumb-actions" style="justify-content:flex-end;">
+            <button type="button" class="piece-mini-btn del" title="Kaldır" onclick="removeIndependentExtraImage(${i})">×</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function handleIndependentExtrasSelect(event) {
+      const files = Array.from(event.target.files || []);
+      if (!files.length) return;
+      const dataUrls = await Promise.all(files.map(readFileAsDataUrl));
+      dataUrls.forEach(u => {
+        if (u && !independentGalleryState.includes(u)) independentGalleryState.push(u);
+      });
+      event.target.value = '';
+      renderIndependentGalleryExtras();
+    }
+
+    function removeIndependentExtraImage(idx) {
+      independentGalleryState.splice(idx, 1);
+      renderIndependentGalleryExtras();
     }
 
     function createVisionThumbnailDataUrl(srcDataUrl, maxDim = 960) {
@@ -897,7 +1035,7 @@
             canvas.height = h;
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, w, h);
-            resolve(canvas.toDataURL('image/jpeg', 0.8));
+            resolve(canvas.toDataURL('image/jpeg', 0.82));
           } catch (_) {
             resolve(srcDataUrl);
           }
@@ -909,19 +1047,29 @@
       });
     }
 
-    async function generateAiFeatures(silent = true, explicitImageUrl = '') {
+    async function generateAiFeatures(silent = false, explicitImageUrl = '') {
       const badge = document.getElementById('aiFeaturesStatusBadge');
+      const btn = document.getElementById('btnGenerateGeminiBundle');
       const title = (document.getElementById('prod_title')?.value || '').trim();
-      const kategori = document.getElementById('prod_main_category')?.value || 'Yatak Odası';
-      const promo = (document.getElementById('prod_promo_quote')?.value || '').trim();
-      const rawImg = explicitImageUrl || currentImageBase64 || '';
+      const kategori = document.getElementById('prod_main_category')?.value || 'Kahve Köşesi Koleksiyonları';
+      const rawImg = explicitImageUrl || currentImageBase64 || (document.getElementById('prod_image_url')?.value || '').trim();
 
+      if (!rawImg) {
+        if (!silent) showCustomToast('⚠️ Lütfen önce Ana Tanıtım Fotoğrafını yükleyin veya seçin.', 'warning');
+        return null;
+      }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Gemini Analiz Ediyor...';
+      }
       if (badge) {
-        badge.textContent = '⏳ Görsel İnceleniyor...';
+        badge.textContent = '⏳ Görsel + İsim Gemini ile analiz ediliyor (tek çağrı)...';
         badge.style.color = '#fde68a';
       }
 
       try {
+        syncPieceRowsFromDOM();
         const visionImage = rawImg.startsWith('data:image')
           ? await createVisionThumbnailDataUrl(rawImg, 960)
           : rawImg;
@@ -931,28 +1079,58 @@
           body: JSON.stringify({
             title,
             kategori,
-            promo_quote: promo,
+            piece_count_hint: currentEntityCreationType === 'collection' ? pieceRowsState.length : 1,
             image_data: visionImage.startsWith('data:image') ? visionImage : undefined,
             image_url: !visionImage.startsWith('data:image') ? visionImage : undefined
           })
         });
-        if (res.ok && Array.isArray(res.features) && res.features.length) {
-          renderAiFeaturesPreview(res.features);
-          if (badge) {
-            badge.textContent = '✅ Görselden Üretildi';
-            badge.style.color = '#34d399';
-          }
-          if (!silent) showCustomToast('✨ Genel özellikler ana görsel incelenerek yapay zeka tarafından üretildi!', 'success');
-          return res.features;
+
+        const promoEl = document.getElementById('prod_promo_quote');
+        if (promoEl && res.promo_text) {
+          promoEl.value = res.promo_text;
         }
+        const detailsList = Array.isArray(res.details) && res.details.length
+          ? res.details
+          : (Array.isArray(res.features) ? res.features : []);
+        if (detailsList.length) {
+          renderAiFeaturesPreview(detailsList);
+        }
+        const hashEl = document.getElementById('prod_social_hashtags');
+        if (hashEl && Array.isArray(res.hashtags) && res.hashtags.length) {
+          hashEl.value = res.hashtags.join(' ');
+        }
+        if (res.focal_plan) {
+          renderFocalPlanSummary(res.focal_plan);
+        }
+
+        if (badge) {
+          badge.textContent = res.fallback
+            ? `⚠️ Yedek şablon dolduruldu (${res.warning || 'Gemini erişilemedi'}) — düzenleyebilirsiniz`
+            : `✅ Tek Gemini Vision çağrısı ile üretildi (${res.model || 'Gemini'}) — düzenleyebilirsiniz`;
+          badge.style.color = res.fallback ? '#fde68a' : '#34d399';
+        }
+        if (!silent) {
+          showCustomToast(
+            res.fallback
+              ? `⚠️ Gemini API uyarısı (${res.warning || 'Billing/kota kontrol edin'}); alanlar akıllı şablonla dolduruldu.`
+              : '✨ Tanıtım metni, 4–5 görsel detay, hashtagler ve kamera odak noktaları tek seferde hazırlandı!',
+            res.fallback ? 'warning' : 'success'
+          );
+        }
+        return res;
       } catch (err) {
-        if (!silent) showCustomToast(`Gemini özelliği oluşturulamadı: ${err.message}`, 'warning');
+        if (badge) {
+          badge.textContent = `❌ Üretim hatası: ${err.message}`;
+          badge.style.color = '#fca5a5';
+        }
+        if (!silent) showCustomToast(`Gemini üretimi tamamlanamadı: ${err.message}`, 'error');
+        return null;
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '✨ Gemini ile Üret';
+        }
       }
-      if (badge) {
-        badge.textContent = '✨ Otomatik Aktif';
-        badge.style.color = '#34d399';
-      }
-      return null;
     }
 
     async function getActiveClerkToken() {
@@ -1023,6 +1201,7 @@
       }
 
       const piecesSection = document.getElementById('collectionPiecesSection');
+      const indExtrasWrap = document.getElementById('independentGalleryExtrasWrap');
       const badge = document.getElementById('entityTypeLabelBadge');
       const lblTitle = document.getElementById('lblProdTitle');
       const lblMainCategory = document.getElementById('lblMainCategory');
@@ -1033,6 +1212,7 @@
 
       if (currentEntityCreationType === 'collection') {
         piecesSection.style.display = 'block';
+        if (indExtrasWrap) indExtrasWrap.style.display = 'none';
         badge.textContent = 'Koleksiyon + Alt Ürünleri';
         lblTitle.textContent = 'Koleksiyon Adı:';
         if (lblMainCategory) lblMainCategory.textContent = 'Koleksiyon Ana Kategorisi:';
@@ -1043,6 +1223,10 @@
         }
       } else {
         piecesSection.style.display = 'none';
+        if (indExtrasWrap) {
+          indExtrasWrap.style.display = 'block';
+          renderIndependentGalleryExtras();
+        }
         badge.textContent = 'Bağımsız Ürün';
         lblTitle.textContent = 'Bağımsız Ürün Adı:';
         if (lblMainCategory) lblMainCategory.textContent = 'Bağımsız Ürün Ana Kategorisi:';
@@ -1076,20 +1260,26 @@
 
     function initDefaultCollectionPieceRows() {
       pieceRowsState = [
-        { piece_role: '6_kapili_dolap', title: '', dimensions: '', ana_resim: '' },
-        { piece_role: 'komodin', title: '', dimensions: '', ana_resim: '' }
+        { piece_role: '6_kapili_dolap', title: '', dimensions: '', price: '', ana_resim: '', gallery_images: [] },
+        { piece_role: 'komodin', title: '', dimensions: '', price: '', ana_resim: '', gallery_images: [] }
       ];
       renderCollectionPieceRows();
     }
 
     function addCollectionPieceRow(initial = null) {
       syncPieceRowsFromDOM();
-      pieceRowsState.push(initial || {
+      const row = initial || {
         piece_role: 'sifonyer',
         title: '',
         dimensions: '',
-        ana_resim: ''
-      });
+        price: '',
+        ana_resim: '',
+        gallery_images: []
+      };
+      if (!Array.isArray(row.gallery_images)) {
+        row.gallery_images = row.ana_resim ? [row.ana_resim] : [];
+      }
+      pieceRowsState.push(row);
       renderCollectionPieceRows();
     }
 
@@ -1106,20 +1296,50 @@
         pieceRowsState[idx].piece_role = card.querySelector('.p-role')?.value || '6_kapili_dolap';
         pieceRowsState[idx].title = card.querySelector('.p-title')?.value || '';
         pieceRowsState[idx].dimensions = card.querySelector('.p-dims')?.value || '';
-        pieceRowsState[idx].ana_resim = card.querySelector('.p-img-url')?.value || pieceRowsState[idx].ana_resim || '';
+        pieceRowsState[idx].price = card.querySelector('.p-price')?.value ?? '';
+        const hiddenPrimary = card.querySelector('.p-img-url')?.value || '';
+        if (!Array.isArray(pieceRowsState[idx].gallery_images)) {
+          pieceRowsState[idx].gallery_images = hiddenPrimary ? [hiddenPrimary] : [];
+        }
+        pieceRowsState[idx].ana_resim = pieceRowsState[idx].gallery_images[0] || hiddenPrimary || pieceRowsState[idx].ana_resim || '';
       });
     }
 
-    function handlePieceFileSelect(idx, event) {
+    async function handlePieceFileSelect(idx, event) {
       syncPieceRowsFromDOM();
-      const file = event.target.files?.[0];
-      if (!file || !pieceRowsState[idx]) return;
-      const reader = new FileReader();
-      reader.onload = function(e) {
-        pieceRowsState[idx].ana_resim = e.target.result;
-        renderCollectionPieceRows();
-      };
-      reader.readAsDataURL(file);
+      const files = Array.from(event.target.files || []);
+      if (!files.length || !pieceRowsState[idx]) return;
+      const dataUrls = await Promise.all(files.map(readFileAsDataUrl));
+      if (!Array.isArray(pieceRowsState[idx].gallery_images)) {
+        pieceRowsState[idx].gallery_images = pieceRowsState[idx].ana_resim ? [pieceRowsState[idx].ana_resim] : [];
+      }
+      dataUrls.forEach(u => {
+        if (u && !pieceRowsState[idx].gallery_images.includes(u)) {
+          pieceRowsState[idx].gallery_images.push(u);
+        }
+      });
+      pieceRowsState[idx].ana_resim = pieceRowsState[idx].gallery_images[0] || '';
+      event.target.value = '';
+      renderCollectionPieceRows();
+    }
+
+    function setPiecePrimaryImage(idx, imgIdx) {
+      syncPieceRowsFromDOM();
+      const pr = pieceRowsState[idx];
+      if (!pr || !Array.isArray(pr.gallery_images) || !pr.gallery_images[imgIdx]) return;
+      const [picked] = pr.gallery_images.splice(imgIdx, 1);
+      pr.gallery_images.unshift(picked);
+      pr.ana_resim = pr.gallery_images[0] || '';
+      renderCollectionPieceRows();
+    }
+
+    function removePieceImage(idx, imgIdx) {
+      syncPieceRowsFromDOM();
+      const pr = pieceRowsState[idx];
+      if (!pr || !Array.isArray(pr.gallery_images)) return;
+      pr.gallery_images.splice(imgIdx, 1);
+      pr.ana_resim = pr.gallery_images[0] || '';
+      renderCollectionPieceRows();
     }
 
     function renderCollectionPieceRows() {
@@ -1131,14 +1351,16 @@
       }
 
       container.innerHTML = pieceRowsState.map((p, idx) => {
-        const thumbSrc = p.ana_resim || 'https://globalmobilyaweb.vercel.app/resim/logo.png';
+        const imgs = Array.isArray(p.gallery_images) && p.gallery_images.length
+          ? p.gallery_images
+          : (p.ana_resim ? [p.ana_resim] : []);
         return `
           <div class="piece-item-card" data-idx="${idx}">
             <div class="piece-item-header">
-              <strong style="font-size:11.5px; color:#34d399;">🧩 Alt Ürün #${idx + 1} (Tüm Alanlar Zorunludur)</strong>
+              <strong style="font-size:11.5px; color:#34d399;">🧩 Alt Ürün #${idx + 1} (${imgs.length} Görsel)</strong>
               <button type="button" class="btn btn-danger" style="padding:3px 8px; font-size:10.5px;" onclick="removeCollectionPieceRow(${idx})">Kaldır</button>
             </div>
-            <div style="display:grid; grid-template-columns: 1fr 1.3fr 0.9fr; gap:8px; margin-bottom:8px;">
+            <div style="display:grid; grid-template-columns: 1fr 1.25fr 0.9fr 0.75fr; gap:8px; margin-bottom:8px;">
               <div>
                 <label style="font-size:10px; color:var(--text-muted); display:block; margin-bottom:3px;">Alt Ürün Türü <span style="color:#f87171;">*</span></label>
                 <select class="form-control p-role" required style="padding:7px 9px; font-size:11.5px;">
@@ -1147,24 +1369,41 @@
               </div>
               <div>
                 <label style="font-size:10px; color:var(--text-muted); display:block; margin-bottom:3px;">Alt Ürün Adı <span style="color:#f87171;">*</span></label>
-                <input type="text" class="form-control p-title" required style="padding:7px 9px; font-size:11.5px;" placeholder="Örn: Viyana 6 Kapılı Dolap" value="${escapeHtml(p.title)}">
+                <input type="text" class="form-control p-title" required style="padding:7px 9px; font-size:11.5px;" placeholder="Örn: Bergamo Orta Modül" value="${escapeHtml(p.title)}">
               </div>
               <div>
                 <label style="font-size:10px; color:var(--text-muted); display:block; margin-bottom:3px;">Ölçü (Zorunlu) <span style="color:#f87171;">*</span></label>
-                <input type="text" class="form-control p-dims" required style="padding:7px 9px; font-size:11.5px;" placeholder="240x215x60 cm" value="${escapeHtml(p.dimensions)}">
+                <input type="text" class="form-control p-dims" required style="padding:7px 9px; font-size:11.5px;" placeholder="120x200x45 cm" value="${escapeHtml(p.dimensions)}">
+              </div>
+              <div>
+                <label style="font-size:10px; color:var(--text-muted); display:block; margin-bottom:3px;">Fiyat (₺ Ops.)</label>
+                <input type="number" min="0" step="any" class="form-control p-price" style="padding:7px 9px; font-size:11.5px;" placeholder="Opsiyonel" value="${escapeHtml(p.price ?? '')}">
               </div>
             </div>
-            <div style="display:flex; align-items:center; gap:12px; margin-top:6px;">
-              <img src="${escapeHtml(thumbSrc)}" class="piece-thumb-mini" onerror="this.src='https://globalmobilyaweb.vercel.app/resim/logo.png'" alt="">
-              <div style="flex:1;">
-                <label style="font-size:10px; color:var(--text-muted); display:block; margin-bottom:3px;">Alt Ürün Fotoğrafı (Zorunlu) <span style="color:#f87171;">*</span></label>
+            <div style="margin-top:6px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <label style="font-size:10px; color:var(--text-muted); margin:0;">Alt Ürün Fotoğrafları (İlk görsel vitrin kapağıdır, çoklu açı ekleyebilirsiniz) <span style="color:#f87171;">*</span></label>
                 <div style="display:flex; align-items:center; gap:8px;">
-                  <button type="button" class="btn btn-outline" style="padding:6px 12px; font-size:11px; white-space:nowrap;" onclick="document.getElementById('pieceFile_${idx}').click()">📷 Fotoğraf Seç</button>
-                  <input type="file" id="pieceFile_${idx}" accept="image/*" style="display:none;" onchange="handlePieceFileSelect(${idx}, event)">
-                  <span style="font-size:10.5px; color:${p.ana_resim ? '#34d399' : '#fca5a5'}; font-weight:700;">${p.ana_resim ? '✅ Fotoğraf yüklendi' : '⚠️ Fotoğraf seçilmedi (Zorunlu)'}</span>
-                  <input type="hidden" class="p-img-url" value="${escapeHtml(p.ana_resim || '')}">
+                  <button type="button" class="btn btn-outline" style="padding:5px 11px; font-size:11px; white-space:nowrap;" onclick="document.getElementById('pieceFile_${idx}').click()">📷 + Görsel Ekle (Çoklu)</button>
+                  <input type="file" id="pieceFile_${idx}" accept="image/*" multiple style="display:none;" onchange="handlePieceFileSelect(${idx}, event)">
+                  <span style="font-size:10.5px; color:${imgs.length ? '#34d399' : '#fca5a5'}; font-weight:700;">${imgs.length ? `✅ ${imgs.length} görsel` : '⚠️ En az 1 görsel zorunlu'}</span>
+                  <input type="hidden" class="p-img-url" value="${escapeHtml(imgs[0] || '')}">
                 </div>
               </div>
+              ${imgs.length ? `
+                <div class="piece-gallery-strip">
+                  ${imgs.map((src, imgIdx) => `
+                    <div class="piece-thumb-tile ${imgIdx === 0 ? 'is-primary' : ''}">
+                      ${imgIdx === 0 ? '<span class="piece-thumb-badge">ANA</span>' : ''}
+                      <img src="${escapeHtml(src)}" onerror="this.src='https://beta.globalkapakmobilya.com/resim/logo.png'" alt="">
+                      <div class="piece-thumb-actions">
+                        ${imgIdx > 0 ? `<button type="button" class="piece-mini-btn" title="Ana görsel yap" onclick="setPiecePrimaryImage(${idx}, ${imgIdx})">★ Ana</button>` : '<span></span>'}
+                        <button type="button" class="piece-mini-btn del" title="Görseli kaldır" onclick="removePieceImage(${idx}, ${imgIdx})">×</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
             </div>
           </div>
         `;
@@ -1245,6 +1484,13 @@
           return;
         }
 
+        const colAiDetails = (Array.isArray(c.ai_details) && c.ai_details.length)
+          ? c.ai_details
+          : ((Array.isArray(matchingProd.ai_details) && matchingProd.ai_details.length) ? matchingProd.ai_details : (Array.isArray(c.features) ? c.features : (matchingProd.ozellikler || [])));
+        const colSocialHashtags = (Array.isArray(c.social_hashtags) && c.social_hashtags.length)
+          ? c.social_hashtags
+          : (Array.isArray(matchingProd.social_hashtags) ? matchingProd.social_hashtags : []);
+
         unified.push({
           entityType: 'collection',
           isCollection: true,
@@ -1253,13 +1499,18 @@
           title: c.title || c.name || matchingProd.title || c.slug,
           sku: c.code || matchingProd.sku || c.slug.toUpperCase(),
           kategori: c.category || matchingProd.kategori || 'Koleksiyon',
+          price: c.price ?? matchingProd.price ?? null,
           ana_resim: c.hero_image || c.hero_image_url || matchingProd.ana_resim || '',
+          gallery_images: Array.isArray(matchingProd.gallery_images) ? matchingProd.gallery_images : [],
           kisa_aciklama: c.short_description || c.design_story || matchingProd.kisa_aciklama || '',
           design_story: c.design_story || matchingProd.design_story || '',
           promo_quote: c.promo_quote || c.design_story || matchingProd.promo_quote || matchingProd.design_story || '',
           intro_story_text: c.intro_story_text || c.promo_quote || c.design_story || matchingProd.intro_story_text || '',
           renkler: Array.isArray(c.color_palette) && c.color_palette.length ? c.color_palette : (matchingProd.renkler || []),
-          ozellikler: Array.isArray(c.features) && c.features.length ? c.features : (matchingProd.ozellikler || []),
+          ozellikler: colAiDetails,
+          ai_details: colAiDetails,
+          social_hashtags: colSocialHashtags,
+          ai_focal_plan: c.ai_focal_plan || matchingProd.ai_focal_plan || null,
           materials: Array.isArray(c.materials) ? c.materials : (matchingProd.materials || []),
           olculer: c.dimensions?.raw || matchingProd.body || '',
           target_site: c.target_site || matchingProd.target_site || 'mobilya_web',
@@ -1280,10 +1531,16 @@
           title: p.title,
           sku: p.sku || p.slug.toUpperCase(),
           kategori: p.kategori || 'Koleksiyon',
+          price: p.price ?? null,
           ana_resim: p.ana_resim || '',
+          gallery_images: Array.isArray(p.gallery_images) ? p.gallery_images : [],
           kisa_aciklama: p.kisa_aciklama || p.design_story || '',
+          promo_quote: p.promo_quote || p.intro_story_text || p.design_story || '',
           renkler: Array.isArray(p.renkler) ? p.renkler : [],
-          ozellikler: Array.isArray(p.ozellikler) ? p.ozellikler : [],
+          ozellikler: Array.isArray(p.ai_details) && p.ai_details.length ? p.ai_details : (Array.isArray(p.ozellikler) ? p.ozellikler : []),
+          ai_details: Array.isArray(p.ai_details) ? p.ai_details : (Array.isArray(p.ozellikler) ? p.ozellikler : []),
+          social_hashtags: Array.isArray(p.social_hashtags) ? p.social_hashtags : [],
+          ai_focal_plan: p.ai_focal_plan || null,
           materials: Array.isArray(p.materials) ? p.materials : [],
           olculer: p.body || '',
           target_site: p.target_site || 'mobilya_web',
@@ -1304,10 +1561,16 @@
           title: p.title,
           sku: p.sku || p.slug.slice(0, 8).toUpperCase(),
           kategori: p.kategori || 'Bağımsız Ürün',
+          price: p.price ?? null,
           ana_resim: p.ana_resim || '',
+          gallery_images: Array.isArray(p.gallery_images) ? p.gallery_images : (Array.isArray(p.galeri) ? p.galeri : []),
           kisa_aciklama: p.kisa_aciklama || p.design_story || '',
+          promo_quote: p.promo_quote || p.intro_story_text || p.design_story || '',
           renkler: Array.isArray(p.renkler) ? p.renkler : [],
-          ozellikler: Array.isArray(p.ozellikler) ? p.ozellikler : [],
+          ozellikler: Array.isArray(p.ai_details) && p.ai_details.length ? p.ai_details : (Array.isArray(p.ozellikler) ? p.ozellikler : []),
+          ai_details: Array.isArray(p.ai_details) ? p.ai_details : (Array.isArray(p.ozellikler) ? p.ozellikler : []),
+          social_hashtags: Array.isArray(p.social_hashtags) ? p.social_hashtags : [],
+          ai_focal_plan: p.ai_focal_plan || null,
           materials: Array.isArray(p.materials) ? p.materials : [],
           olculer: p.body || '',
           target_site: p.target_site || 'mobilya_web',
@@ -1379,7 +1642,10 @@
               <img class="prod-thumb" src="${escapeHtml(imgUrl)}" onerror="this.src='https://beta.globalkapakmobilya.com/resim/logo.png'" alt="${escapeHtml(item.title)}">
             </div>
             <div class="prod-body">
-              <div class="prod-cat">${escapeHtml(item.kategori)}${item.fsd_model_code ? ` · <span style="color:#38bdf8;">FSD: ${escapeHtml(item.fsd_model_code)}</span>` : ''}</div>
+              <div class="prod-cat" style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+                <span>${escapeHtml(item.kategori)}${item.fsd_model_code ? ` · <span style="color:#38bdf8;">FSD: ${escapeHtml(item.fsd_model_code)}</span>` : ''}</span>
+                ${item.price !== null && item.price !== undefined && item.price !== '' ? `<span class="prod-price-tag">🏷️ ${Number.isFinite(Number(item.price)) ? Number(item.price).toLocaleString('tr-TR') + ' ₺' : escapeHtml(item.price)}</span>` : ''}
+              </div>
               <div class="prod-title">${escapeHtml(item.title)}</div>
               <div class="prod-desc">${escapeHtml(item.kisa_aciklama || 'Açıklama girilmemiş.')}</div>
               ${item.isDoor ? `
@@ -1402,9 +1668,13 @@
                   ${parts.length ? parts.map(p => {
                     const roleLbl = PIECE_ROLE_LABELS[p.role_in_collection || p.piece_role] || 'Alt Ürün';
                     const dimsLbl = p.dimensions || p.olculer || '';
+                    const imgCnt = Array.isArray(p.gallery_images) && p.gallery_images.length ? p.gallery_images.length : (p.ana_resim ? 1 : 0);
+                    const pPriceLbl = (p.price !== null && p.price !== undefined && p.price !== '')
+                      ? ` · ${Number.isFinite(Number(p.price)) ? Number(p.price).toLocaleString('tr-TR') + ' ₺' : p.price}`
+                      : '';
                     return `<div class="linked-piece-row">
                       <span style="color:#f8fafc; font-weight:600;">${escapeHtml(roleLbl)}: ${escapeHtml(p.title || p.product_slug)}</span>
-                      ${dimsLbl ? `<span style="color:#fde68a; font-size:10px;">📐 ${escapeHtml(dimsLbl)}</span>` : ''}
+                      <span style="color:#fde68a; font-size:10px; white-space:nowrap;">${dimsLbl ? `📐 ${escapeHtml(dimsLbl)}` : ''}${imgCnt > 1 ? ` · 📷 ${imgCnt}` : ''}${escapeHtml(pPriceLbl)}</span>
                     </div>`;
                   }).join('') : '<span style="color:#94a3b8;">Alt ürün eklenmemiş.</span>'}
                 </div>
@@ -1436,8 +1706,11 @@
         showImagePreview(currentImageBase64);
         const urlInput = document.getElementById('prod_image_url');
         if (urlInput) urlInput.value = '';
-        // Ana tanıtım fotoğrafı seçildiğinde yapay zeka görseli inceleyip genel özellikleri otomatik üretir
-        generateAiFeatures(true, currentImageBase64);
+        const badge = document.getElementById('aiFeaturesStatusBadge');
+        if (badge) {
+          badge.textContent = '📸 Ana görsel hazır — Hazır olduğunuzda "✨ Gemini ile Üret" butonuna basın';
+          badge.style.color = '#38bdf8';
+        }
       };
       reader.readAsDataURL(file);
     }
@@ -1447,7 +1720,11 @@
       if (val) {
         currentImageBase64 = val;
         showImagePreview(val);
-        generateAiFeatures(true, val);
+        const badge = document.getElementById('aiFeaturesStatusBadge');
+        if (badge) {
+          badge.textContent = '📸 Ana görsel hazır — Hazır olduğunuzda "✨ Gemini ile Üret" butonuna basın';
+          badge.style.color = '#38bdf8';
+        }
       }
     }
 
@@ -1966,9 +2243,12 @@
       const title = document.getElementById('prod_title').value.trim();
       const sku = document.getElementById('prod_sku').value.trim();
       const mainCategory = document.getElementById('prod_main_category').value;
+      const rawPriceVal = (document.getElementById('prod_price')?.value || '').trim();
       const materialsInput = (document.getElementById('prod_category')?.value || '').trim();
       const shortDesc = (document.getElementById('prod_short_desc')?.value || '').trim();
       const promoQuote = (document.getElementById('prod_promo_quote')?.value || '').trim();
+      const rawAiDetails = (document.getElementById('prod_ai_details')?.value || '').trim();
+      const rawSocialHashtags = (document.getElementById('prod_social_hashtags')?.value || '').trim();
       const rawColors = (document.getElementById('prod_colors')?.value || '').trim();
       const rawFeatures = (document.getElementById('prod_features')?.value || '').trim();
       const editSlug = document.getElementById('edit_slug').value.trim();
@@ -1999,7 +2279,7 @@
       }
 
       if (!promoQuote) {
-        showCustomToast('⚠️ Lütfen Özel Tanıtım Cümlesi & Tasarım Hikayesi alanını doldurun (Zorunludur).', 'warning');
+        showCustomToast('⚠️ Lütfen Tanıtım Metni alanını doldurun veya "Gemini ile Üret" butonuna basın (Zorunludur).', 'warning');
         document.getElementById('prod_promo_quote')?.focus();
         return;
       }
@@ -2015,6 +2295,9 @@
         for (let i = 0; i < pieceRowsState.length; i++) {
           const pr = pieceRowsState[i];
           const rowNum = i + 1;
+          const imgs = Array.isArray(pr.gallery_images) && pr.gallery_images.length
+            ? pr.gallery_images
+            : (pr.ana_resim ? [pr.ana_resim] : []);
           if (!pr.piece_role || !PIECE_ROLE_LABELS[pr.piece_role]) {
             showCustomToast(`⚠️ Alt Ürün #${rowNum} için geçerli bir Alt Ürün Türü seçilmelidir.`, 'warning');
             return;
@@ -2027,45 +2310,68 @@
             showCustomToast(`⚠️ Alt Ürün #${rowNum} ("${pr.title.trim()}") için doğrulanmış Ölçü bilgisi girilmelidir (Zorunlu).`, 'warning');
             return;
           }
-          if (!pr.ana_resim || !pr.ana_resim.trim()) {
-            showCustomToast(`⚠️ Alt Ürün #${rowNum} ("${pr.title.trim()}") için kendi Alt Ürün Fotoğrafı yüklenmelidir (Görseli olmayan alt ürün kaydedilemez).`, 'warning');
+          if (!imgs.length || !String(imgs[0] || '').trim()) {
+            showCustomToast(`⚠️ Alt Ürün #${rowNum} ("${pr.title.trim()}") için en az 1 Alt Ürün Fotoğrafı yüklenmelidir (Zorunlu).`, 'warning');
             return;
           }
         }
       }
 
       btn.disabled = true;
-      btn.textContent = '⏳ Görsel Analiz Ediliyor ve Ürün Kaydediliyor...';
+      btn.textContent = '⏳ Görseller Yükleniyor ve Kayıt Tamamlanıyor...';
 
       try {
         const slug = editSlug || slugify(title) + '-' + Math.random().toString(36).substring(2, 6);
         const ana_resim = await uploadImageIfNeeded(slug, rawMainImg);
 
-        // Genel Özellikler tamamen yapay zeka tarafından ana tanıtım görseline bakılarak üretilir
-        let ozellikler = rawFeatures ? rawFeatures.split('\n').map(s => s.trim()).filter(Boolean) : [];
-        if (ozellikler.length === 0) {
-          const aiGen = await generateAiFeatures(true, rawMainImg || ana_resim);
-          if (Array.isArray(aiGen) && aiGen.length) {
-            ozellikler = aiGen;
+        let mainGalleryUploaded = [ana_resim];
+        if (currentEntityCreationType === 'independent' && independentGalleryState.length) {
+          for (let gIdx = 0; gIdx < independentGalleryState.length; gIdx++) {
+            const upUrl = await uploadImageIfNeeded(`${slug}-ang-${gIdx + 1}`, independentGalleryState[gIdx]);
+            if (upUrl && !mainGalleryUploaded.includes(upUrl)) mainGalleryUploaded.push(upUrl);
           }
         }
+
+        // Kullanıcının girdiği veya Gemini ile üretip düzenlediği detaylar ve hashtagler (kayıtta ekstra Gemini çağrısı yapılmaz)
+        const aiDetails = (rawAiDetails || rawFeatures)
+          .split('\n')
+          .map(s => s.replace(/^[\s•✦*\-–—]+/, '').trim())
+          .filter(Boolean);
+        const socialHashtags = rawSocialHashtags
+          .split(/[\s,;\n]+/)
+          .map(s => s.trim())
+          .filter(Boolean)
+          .map(s => (s.startsWith('#') ? s : `#${s}`).toLocaleLowerCase('tr-TR'));
+        const ozellikler = aiDetails;
 
         const renkler = rawColors ? rawColors.split(',').map(s => s.trim()).filter(Boolean) : [];
         const materials = materialsInput ? materialsInput.split(',').map(s => s.trim()).filter(Boolean) : [];
 
-        // Koleksiyon parçalarını oku ve her birinin kendi fotoğrafını yükle
+        // Koleksiyon parçalarını oku ve her birinin tüm açı görsellerini R2'ye yükle
         let uploadedPieces = [];
         if (currentEntityCreationType === 'collection') {
           for (let i = 0; i < pieceRowsState.length; i++) {
             const pr = pieceRowsState[i];
-            const pieceSlug = `${slug}-${pr.piece_role}-${i + 1}`.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-            const pieceImgUrl = await uploadImageIfNeeded(pieceSlug, pr.ana_resim);
+            const pieceSlug = pr.slug || `${slug}-${pr.piece_role}-${i + 1}`.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+            const rawImgs = Array.isArray(pr.gallery_images) && pr.gallery_images.length
+              ? pr.gallery_images
+              : (pr.ana_resim ? [pr.ana_resim] : []);
+            const uploadedPieceGallery = [];
+            for (let gIdx = 0; gIdx < rawImgs.length; gIdx++) {
+              const suffix = gIdx === 0 ? pieceSlug : `${pieceSlug}-v${gIdx + 1}`;
+              const url = await uploadImageIfNeeded(suffix, rawImgs[gIdx]);
+              if (url && !uploadedPieceGallery.includes(url)) uploadedPieceGallery.push(url);
+            }
+            const rawPiecePrice = String(pr.price ?? '').trim();
             uploadedPieces.push({
               slug: pieceSlug,
+              sku: pr.sku || undefined,
               piece_role: pr.piece_role,
               title: pr.title.trim(),
               dimensions: pr.dimensions.trim(),
-              ana_resim: pieceImgUrl
+              price: rawPiecePrice !== '' ? Number(rawPiecePrice) : null,
+              ana_resim: uploadedPieceGallery[0] || '',
+              gallery_images: uploadedPieceGallery
             });
           }
         }
@@ -2084,16 +2390,30 @@
           social_auto_publish
         };
 
+        const ai_focal_plan = currentAiFocalPlan
+          ? {
+              ...currentAiFocalPlan,
+              promoText: promoQuote,
+              details: aiDetails.length ? aiDetails : (currentAiFocalPlan.details || []),
+              hashtags: socialHashtags.length ? socialHashtags : (currentAiFocalPlan.hashtags || [])
+            }
+          : null;
+
         const finalDescription = promoQuote || shortDesc || `${title} (${mainCategory})`;
         const payload = {
           slug,
           title,
           sku: sku || slug.toUpperCase(),
           kategori: mainCategory,
+          price: rawPriceVal !== '' ? Number(rawPriceVal) : null,
           kisa_aciklama: finalDescription,
           ana_resim,
+          gallery_images: mainGalleryUploaded,
           renkler,
           ozellikler,
+          ai_details: aiDetails,
+          social_hashtags: socialHashtags,
+          ai_focal_plan,
           body: promoQuote || '',
           product_type: currentEntityCreationType,
           design_story: promoQuote || shortDesc,
@@ -2136,6 +2456,9 @@
       document.getElementById('edit_slug').value = item.slug;
       document.getElementById('prod_title').value = item.title || '';
       document.getElementById('prod_sku').value = item.sku || '';
+      if (document.getElementById('prod_price')) {
+        document.getElementById('prod_price').value = item.price !== null && item.price !== undefined ? item.price : '';
+      }
       if (document.getElementById('prod_category')) document.getElementById('prod_category').value = Array.isArray(item.materials) ? item.materials.join(', ') : '';
       if (document.getElementById('prod_short_desc')) document.getElementById('prod_short_desc').value = item.kisa_aciklama || '';
       if (document.getElementById('prod_promo_quote')) {
@@ -2143,7 +2466,27 @@
         document.getElementById('prod_promo_quote').value = candidateQuote;
       }
       if (document.getElementById('prod_colors')) document.getElementById('prod_colors').value = Array.isArray(item.renkler) ? item.renkler.join(', ') : '';
-      renderAiFeaturesPreview(Array.isArray(item.ozellikler) ? item.ozellikler : []);
+      const loadedDetails = (Array.isArray(item.ai_details) && item.ai_details.length)
+        ? item.ai_details
+        : (Array.isArray(item.ozellikler) ? item.ozellikler : []);
+      renderAiFeaturesPreview(loadedDetails);
+
+      if (document.getElementById('prod_social_hashtags')) {
+        const rawTags = (Array.isArray(item.social_hashtags) && item.social_hashtags.length)
+          ? item.social_hashtags
+          : (Array.isArray(item.ai_focal_plan?.hashtags) ? item.ai_focal_plan.hashtags : []);
+        document.getElementById('prod_social_hashtags').value = rawTags.join(' ');
+      }
+      renderFocalPlanSummary(item.ai_focal_plan || null);
+
+      const badge = document.getElementById('aiFeaturesStatusBadge');
+      if (badge) {
+        badge.textContent = item.ai_focal_plan
+          ? '✅ Kayıtlı AI içeriği yüklendi — düzenleyebilir veya yeniden üretebilirsiniz'
+          : 'Kayıt yüklendi — isterseniz "✨ Gemini ile Üret" ile oluşturabilirsiniz';
+        badge.style.color = '#34d399';
+      }
+
       if (document.getElementById('prod_dimensions')) document.getElementById('prod_dimensions').value = item.olculer || '';
       if (document.getElementById('prod_target_site')) document.getElementById('prod_target_site').value = item.target_site || 'mobilya_web';
       if (document.getElementById('prod_3d_url')) {
@@ -2167,15 +2510,30 @@
         showImagePreview(item.ana_resim);
       }
 
+      if (!isCollection) {
+        independentGalleryState = (Array.isArray(item.gallery_images) ? item.gallery_images : [])
+          .filter(u => u && u !== item.ana_resim);
+        renderIndependentGalleryExtras();
+      } else {
+        independentGalleryState = [];
+      }
+
       if (isCollection) {
         const parts = Array.isArray(item.parts) ? item.parts : [];
         pieceRowsState = parts.map(p => {
           const rawRole = p.role_in_collection || p.piece_role || '6_kapili_dolap';
+          const pGallery = (Array.isArray(p.gallery_images) && p.gallery_images.length)
+            ? [...p.gallery_images]
+            : (p.ana_resim ? [p.ana_resim] : []);
           return {
+            slug: p.product_slug || p.slug || '',
+            sku: p.sku || '',
             piece_role: PIECE_ROLE_LABELS[rawRole] ? rawRole : '6_kapili_dolap',
             title: p.title || p.product_slug || '',
             dimensions: p.dimensions || p.olculer || '',
-            ana_resim: p.ana_resim || ''
+            price: p.price !== null && p.price !== undefined ? p.price : '',
+            ana_resim: pGallery[0] || p.ana_resim || '',
+            gallery_images: pGallery
           };
         });
         if (pieceRowsState.length === 0) initDefaultCollectionPieceRows();
@@ -2230,8 +2588,11 @@
       document.getElementById('edit_slug').value = '';
       document.getElementById('prod_title').value = '';
       document.getElementById('prod_sku').value = '';
+      if (document.getElementById('prod_price')) document.getElementById('prod_price').value = '';
       if (document.getElementById('prod_short_desc')) document.getElementById('prod_short_desc').value = '';
       if (document.getElementById('prod_promo_quote')) document.getElementById('prod_promo_quote').value = '';
+      if (document.getElementById('prod_ai_details')) document.getElementById('prod_ai_details').value = '';
+      if (document.getElementById('prod_social_hashtags')) document.getElementById('prod_social_hashtags').value = '';
       if (document.getElementById('prod_colors')) document.getElementById('prod_colors').value = '';
       if (document.getElementById('prod_target_site')) document.getElementById('prod_target_site').value = 'mobilya_web';
       if (document.getElementById('prod_3d_url')) document.getElementById('prod_3d_url').value = '';
@@ -2240,7 +2601,15 @@
       if (document.getElementById('prod3dPreviewBox')) document.getElementById('prod3dPreviewBox').style.display = 'none';
       if (document.getElementById('prod_social_auto')) document.getElementById('prod_social_auto').checked = true;
       furniture3dFileObj = null;
+      independentGalleryState = [];
+      renderIndependentGalleryExtras();
       renderAiFeaturesPreview([]);
+      renderFocalPlanSummary(null);
+      const badge = document.getElementById('aiFeaturesStatusBadge');
+      if (badge) {
+        badge.textContent = 'Görsel, ad ve türü girdikten sonra tek tıkla üretin';
+        badge.style.color = '#94a3b8';
+      }
       if (document.getElementById('prod_dimensions')) document.getElementById('prod_dimensions').value = '';
       const urlInput = document.getElementById('prod_image_url');
       if (urlInput) urlInput.value = '';
