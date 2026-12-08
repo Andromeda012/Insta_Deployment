@@ -520,6 +520,7 @@
         <div style="font-size:12px;color:var(--muted);">Yukarıdan hedef parçayı seçip görsel üzerinde farenizle dikdörtgen çizin.</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnHingeToggle" style="display:none;border-color:#facc15;color:#fde047;" onclick="toggleEditorHingeSide()">◧ Menteşe: Sol</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnBoxAutoAi" onclick="autoFillEditorBoxes()">✨ AI ile Öner</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnBoxAddProd" style="display:none;" onclick="addSceneProductSlot()">+ Ürün Kutusu</button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="clearActiveEditorSlot()">Sil / Boşalt</button>
@@ -835,7 +836,8 @@ window.handlePiecesFiles = async function (fileList) {
       apiDataUrl: info.apiDataUrl,
       fullImg: info.fullImg,
       bitmapUrl: info.bitmapUrl,
-      customZoomBoxes: {}
+      customZoomBoxes: {},
+      hingeSide: 'left'
     });
   }
   renderPiecesList();
@@ -897,11 +899,11 @@ function renderPiecesList() {
   }
   wrap.innerHTML = subPieces.map((p) => {
     const effType = p.subType === 'inherit' ? mainType : p.subType;
-    const zoomViews = getViewsForType(effType).filter(v => ZOOM_VIEW_KEYS.has(v.key));
-    const configuredCount = zoomViews.filter(v => Array.isArray(p.customZoomBoxes?.[v.key])).length;
-    const zoomBtn = zoomViews.length
-      ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openPieceZoomEditor('${p.id}')" title="Zoom bölgelerini görsel üstünde işaretleyin" style="${configuredCount ? 'border-color:#22c55e;color:#86efac;' : ''}">🎯 Zoom (${configuredCount}/${zoomViews.length})</button>`
-      : `<span style="font-size:11px;color:var(--muted);padding:0 4px;">Zoom yok</span>`;
+    const editorViews = getViewsForType(effType).filter(v => ZOOM_VIEW_KEYS.has(v.key) || v.key === 'kapak_acik' || v.key === 'cekmece_acik');
+    const configuredCount = editorViews.filter(v => Array.isArray(p.customZoomBoxes?.[v.key])).length;
+    const zoomBtn = editorViews.length
+      ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openPieceZoomEditor('${p.id}')" title="Kapak/çekmece sınırını ve zoom bölgelerini işaretleyin" style="${configuredCount ? 'border-color:#22c55e;color:#86efac;' : ''}">🎯 Sınır &amp; Zoom (${configuredCount}/${editorViews.length})</button>`
+      : `<span style="font-size:11px;color:var(--muted);padding:0 4px;">Ek yok</span>`;
     return `
     <div class="piece-row">
       <img src="${p.thumbUrl}" alt="">
@@ -1031,11 +1033,12 @@ async function ensureBgRemover() {
   return bgRemoveModule;
 }
 
-async function applyGeminiMaskCutout(cropCanvas, label) {
+async function applyGeminiMaskCutout(cropCanvas, label, solidInterior = false) {
   const scaledCropDataUrl = await shrinkDataUrlToJpeg(cropCanvas.toDataURL('image/jpeg', 0.92), 1024, 0.9);
   const seg = await callModule9Api('segment-crop', 'POST', {
     cropBase64: scaledCropDataUrl,
-    label
+    label,
+    solidInterior
   });
   if (seg.cutout_base64) {
     return await dataUrlToBlob(seg.cutout_base64);
@@ -1074,13 +1077,13 @@ async function applyGeminiMaskCutout(cropCanvas, label) {
   return await new Promise(r => outCanvas.toBlob(r, 'image/png'));
 }
 
-async function removeBackgroundSmart(cropCanvas, label) {
+async function removeBackgroundSmart(cropCanvas, label, solidInterior = false) {
   const cropBlob = await new Promise(r => cropCanvas.toBlob(r, 'image/png'));
 
   // Yerel RTX 5070 Ti modunda once BiRefNet sunucu dekupesini dene (daha keskin ve offline)
   if (_isLocalMode) {
     try {
-      return await applyGeminiMaskCutout(cropCanvas, label);
+      return await applyGeminiMaskCutout(cropCanvas, label, solidInterior);
     } catch (err) {
       logLine(`Not (${label}): Yerel BiRefNet yedeğe düşüyor -> ${err?.message || 'browser'}`);
     }
@@ -1101,12 +1104,41 @@ async function removeBackgroundSmart(cropCanvas, label) {
 
   if (!_isLocalMode) {
     try {
-      return await applyGeminiMaskCutout(cropCanvas, label);
+      return await applyGeminiMaskCutout(cropCanvas, label, solidInterior);
     } catch (err2) {
       logLine(`Uyarı (${label}): Şeffaf maske alınamadı, ham kesim eklendi (${err2.message})`);
     }
   }
   return cropBlob;
+}
+
+async function cutoutWithContext(fullImg, box, label, solidInterior = false) {
+  const iw = fullImg.naturalWidth;
+  const ih = fullImg.naturalHeight;
+  const tight = cropBoxToCanvas(fullImg, box, 0.015);
+  const padCtx = solidInterior ? 0.14 : 0.03;
+  const padded = cropBoxToCanvas(fullImg, box, padCtx);
+
+  const rawOutBlob = await removeBackgroundSmart(padded.canvas, label, solidInterior);
+  const cutImg = await loadHtmlImage(URL.createObjectURL(rawOutBlob));
+
+  const tx = (tight.coords.leftPct / 100) * iw;
+  const ty = ih - ((tight.coords.bottomPct + tight.coords.heightPct) / 100) * ih;
+  const px = (padded.coords.leftPct / 100) * iw;
+  const py = ih - ((padded.coords.bottomPct + padded.coords.heightPct) / 100) * ih;
+
+  const relX = Math.max(0, Math.round(((tx - px) / Math.max(1, padded.coords.pixelWidth)) * cutImg.naturalWidth));
+  const relY = Math.max(0, Math.round(((ty - py) / Math.max(1, padded.coords.pixelHeight)) * cutImg.naturalHeight));
+  const relW = Math.max(2, Math.min(cutImg.naturalWidth - relX, Math.round((tight.coords.pixelWidth / Math.max(1, padded.coords.pixelWidth)) * cutImg.naturalWidth)));
+  const relH = Math.max(2, Math.min(cutImg.naturalHeight - relY, Math.round((tight.coords.pixelHeight / Math.max(1, padded.coords.pixelHeight)) * cutImg.naturalHeight)));
+
+  const finalCanvas = document.createElement('canvas');
+  finalCanvas.width = tight.canvas.width;
+  finalCanvas.height = tight.canvas.height;
+  finalCanvas.getContext('2d').drawImage(cutImg, relX, relY, relW, relH, 0, 0, finalCanvas.width, finalCanvas.height);
+  try { URL.revokeObjectURL(cutImg.src); } catch (_) {}
+  const finalBlob = await new Promise(r => finalCanvas.toBlob(r, 'image/png'));
+  return { blob: finalBlob, coords: tight.coords };
 }
 
 const BOX_COLORS = ['#38bdf8', '#22c55e', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6'];
@@ -1142,6 +1174,16 @@ function drawBoxEditorCanvas() {
     ctx.strokeRect(x, y, w, h);
     ctx.setLineDash([]);
 
+    if (slot.key === 'kapak_acik') {
+      const hx = _boxEditorState.hingeSide === 'right' ? (x + w) : x;
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(hx, y);
+      ctx.lineTo(hx, y + h);
+      ctx.stroke();
+    }
+
     ctx.font = 'bold 12px "Plus Jakarta Sans", sans-serif';
     const tag = `${slot.label}${isSel ? ' (Seçili)' : ''}`;
     const tw = ctx.measureText(tag).width + 12;
@@ -1161,7 +1203,25 @@ function renderBoxEditorSlots() {
     const has = Array.isArray(s.box_2d) ? ' ✓' : '';
     return `<button type="button" class="box-slot-pill ${idx === _boxEditorState.activeIdx ? 'active' : ''}" onclick="selectBoxEditorSlot(${idx})"><span style="width:9px;height:9px;border-radius:50%;background:${c};display:inline-block;"></span>${s.label}${has}</button>`;
   }).join('');
+  const hBtn = document.getElementById('btnHingeToggle');
+  const active = _boxEditorState.slots[_boxEditorState.activeIdx];
+  if (hBtn) {
+    if (_boxEditorState.mode === 'zoom' && active?.key === 'kapak_acik') {
+      const isRight = _boxEditorState.hingeSide === 'right';
+      hBtn.style.display = 'inline-flex';
+      hBtn.textContent = isRight ? '◨ Menteşe: Sağ Kenar' : '◧ Menteşe: Sol Kenar';
+    } else {
+      hBtn.style.display = 'none';
+    }
+  }
 }
+
+window.toggleEditorHingeSide = function () {
+  if (!_boxEditorState) return;
+  _boxEditorState.hingeSide = _boxEditorState.hingeSide === 'right' ? 'left' : 'right';
+  renderBoxEditorSlots();
+  drawBoxEditorCanvas();
+};
 
 window.selectBoxEditorSlot = function (idx) {
   if (!_boxEditorState) return;
@@ -1262,16 +1322,16 @@ window.openPieceZoomEditor = function (pieceId) {
   if (!piece?.fullImg) return;
   const mainType = document.getElementById('packType')?.value || 'kahve_kosesi';
   const effType = piece.subType === 'inherit' ? mainType : piece.subType;
-  const zoomViews = getViewsForType(effType).filter(v => ZOOM_VIEW_KEYS.has(v.key));
-  if (!zoomViews.length) return;
-  const slots = zoomViews.map(v => ({
+  const editorViews = getViewsForType(effType).filter(v => ZOOM_VIEW_KEYS.has(v.key) || v.key === 'kapak_acik' || v.key === 'cekmece_acik');
+  if (!editorViews.length) return;
+  const slots = editorViews.map(v => ({
     key: v.key,
-    kind: 'zoom',
-    label: v.label,
+    kind: (v.key === 'kapak_acik' || v.key === 'cekmece_acik') ? 'door' : 'zoom',
+    label: v.key === 'kapak_acik' ? 'Açılacak Kapak Sınırı' : (v.key === 'cekmece_acik' ? 'Açılacak Çekmece Sınırı' : v.label),
     box_2d: piece.customZoomBoxes?.[v.key] || null
   }));
-  _boxEditorState = { mode: 'zoom', piece, effType, img: piece.fullImg, slots, activeIdx: 0 };
-  document.getElementById('boxEditorTitle').textContent = `🎯 Zoom Bölgeleri — ${piece.name}`;
+  _boxEditorState = { mode: 'zoom', piece, effType, img: piece.fullImg, slots, activeIdx: 0, hingeSide: piece.hingeSide || 'left' };
+  document.getElementById('boxEditorTitle').textContent = `🎯 Kapak/Çekmece Sınırı & Zoom — ${piece.name}`;
   document.getElementById('btnBoxAddProd').style.display = 'none';
   renderBoxEditorSlots();
   drawBoxEditorCanvas();
@@ -1300,6 +1360,7 @@ window.saveBoxEditor = function () {
       if (Array.isArray(s.box_2d)) map[s.key] = s.box_2d;
     });
     _boxEditorState.piece.customZoomBoxes = map;
+    _boxEditorState.piece.hingeSide = _boxEditorState.hingeSide || 'left';
     renderPiecesList();
   }
   window.closeBoxEditor();
@@ -1493,32 +1554,35 @@ window.startGenerationPipeline = async function () {
       );
     }
 
-    // 2-3. YALNIZCA KOLEKSİYON MODUNDA: Sahne analizi, boş arka plan, sağ/sol dekor ve sahne ürün kesimleri
+    // 2-3. YALNIZCA KOLEKSİYON MODUNDA: Sahne analizi, boş arka plan (maskeli koruma), sağ/sol dekor ve sahne ürün kesimleri
     if (!isSingle && masterInfo) {
-      logLine('Koleksiyon modu: Ana tanıtım görseli analiz ediliyor ve boş arka plan hazırlanıyor...');
-      const scenePromise = masterCustomBoxes
-        ? Promise.resolve({ ...masterCustomBoxes, room_summary: 'Kullanıcı kutuları' }).then(res => { tick('Kullanıcı sahne kutuları yüklendi'); return res; })
-        : callModule9Api('detect-scene', 'POST', {
+      logLine('Koleksiyon modu: Sahne kutuları alınıyor ve maskeli boş oda arka planı hazırlanıyor...');
+      const sceneData = masterCustomBoxes
+        ? { ...masterCustomBoxes, room_summary: 'Kullanıcı kutuları' }
+        : await callModule9Api('detect-scene', 'POST', {
             imageBase64: masterInfo.apiDataUrl,
             packType: mainType,
             packName: packNameRaw,
             pieceCountHint: subPieces.length
-          }).then(res => {
-            if (res?.fallback) logLine('Not: Ücretsiz Gemini Key girilmediği için tahmini sahne kutuları kullanıldı — kesimleri düzeltmek için "🎯 Sahne Kutularını Seç" ile işaretleyebilirsiniz.');
-            tick('Sahne kutuları tespit edildi');
-            return res;
           });
+      if (sceneData?.fallback) logLine('Not: Ücretsiz Gemini Key girilmediği için tahmini sahne kutuları kullanıldı — kesimleri düzeltmek için "🎯 Sahne Kutularını Seç" ile işaretleyebilirsiniz.');
+      tick(masterCustomBoxes ? 'Kullanıcı sahne kutuları yüklendi' : 'Sahne kutuları tespit edildi');
 
-      const [sceneData, emptyBgRes] = await Promise.all([
-        scenePromise,
-        callModule9Api('generate-empty-bg', 'POST', {
-          imageBase64: masterInfo.apiDataUrl,
-          width: masterInfo.origWidth,
-          height: masterInfo.origHeight,
-          packType: mainType,
-          packName: packNameRaw
-        }).then(res => { tick('Boş oda arka planı üretildi'); return res; })
-      ]);
+      const maskRects = [
+        sceneData.left_decor?.box_2d,
+        sceneData.right_decor?.box_2d,
+        ...(sceneData.products || []).map(p => p.box_2d)
+      ].filter(b => Array.isArray(b) && b.length === 4);
+
+      const emptyBgRes = await callModule9Api('generate-empty-bg', 'POST', {
+        imageBase64: masterInfo.apiDataUrl,
+        width: masterInfo.origWidth,
+        height: masterInfo.origHeight,
+        packType: mainType,
+        packName: packNameRaw,
+        maskRects
+      });
+      tick('Orijinal çevre kilitli boş oda arka planı üretildi');
 
       const bgBlob = await dataUrlToBlob(emptyBgRes.image_data_url);
       const retryBg = async () => {
@@ -1527,7 +1591,8 @@ window.startGenerationPipeline = async function () {
           width: masterInfo.origWidth,
           height: masterInfo.origHeight,
           packType: mainType,
-          packName: packNameRaw
+          packName: packNameRaw,
+          maskRects
         });
         registerGeneratedFile('WEB/arka_plan.jpg', await dataUrlToBlob(r2.image_data_url), 'Boş Oda Arka Planı', false, retryBg);
       };
@@ -1560,12 +1625,11 @@ window.startGenerationPipeline = async function () {
       totalSteps += cutoutItems.length;
       logLine(`${cutoutItems.length} adet sahne kesimi şeffaf PNG olarak hazırlanıyor...`);
       for (const cItem of cutoutItems) {
-        const { canvas, coords } = cropBoxToCanvas(masterInfo.fullImg, cItem.box);
-        const cleanPngBlob = await removeBackgroundSmart(canvas, cItem.label);
+        const isSolidProduct = cItem.kind === 'product';
+        const { blob: cleanPngBlob, coords } = await cutoutWithContext(masterInfo.fullImg, cItem.box, cItem.label, isSolidProduct);
         const retryCutout = async () => {
-          const { canvas: c2 } = cropBoxToCanvas(masterInfo.fullImg, cItem.box);
-          const b = await applyGeminiMaskCutout(c2, cItem.label);
-          registerGeneratedFile(cItem.zipPath, b, cItem.label, true, retryCutout);
+          const { blob: b2 } = await cutoutWithContext(masterInfo.fullImg, cItem.box, cItem.label, isSolidProduct);
+          registerGeneratedFile(cItem.zipPath, b2, cItem.label, true, retryCutout);
         };
         registerGeneratedFile(cItem.zipPath, cleanPngBlob, cItem.label, true, retryCutout);
 
@@ -1646,6 +1710,7 @@ window.startGenerationPipeline = async function () {
       const generateOneView = async (v) => {
         const zipPath = `${folder}/${v.file}`;
         const runAiCall = async () => {
+          const targetBox = piece.customZoomBoxes?.[v.key] || null;
           const res = await callModule9Api('generate-view', 'POST', {
             frontImageBase64: piece.apiDataUrl,
             width: piece.origWidth,
@@ -1653,10 +1718,12 @@ window.startGenerationPipeline = async function () {
             packName: packNameRaw,
             pieceName: piece.name,
             pieceType: effType,
-            viewKey: v.key
+            viewKey: v.key,
+            targetBox: Array.isArray(targetBox) ? targetBox : undefined,
+            hingeSide: piece.hingeSide || 'left'
           });
           const blob = await dataUrlToBlob(res.image_data_url);
-          const qaTag = res.qa_pass === false ? ' [Düşük Skor]' : '';
+          const qaTag = res.qa_pass === false ? ' [Düşük Skor]' : (res.boundary_locked ? ' [Sınır Kilitli]' : '');
           registerGeneratedFile(zipPath, blob, `${piece.name} — ${v.label}${qaTag}`, false, async () => {
             await runAiCall();
           });
