@@ -455,7 +455,7 @@
           <span id="piecesFieldLabel">Alt Ürünlerin Önden Fotoğrafları *</span>
           <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('piecesInput').click()">+ Önden Fotoğraf Ekle (Çoklu)</button>
         </label>
-        <input type="file" id="piecesInput" accept="image/*" multiple style="display:none;" onchange="handlePiecesFiles(this.files); this.value='';">
+        <input type="file" id="piecesInput" accept="image/*" multiple style="display:none;" onchange="handlePiecesFiles(this.files)">
         <div class="pieces-list" id="piecesList">
           <div style="padding:14px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">
             Henüz alt ürün eklenmedi. Üstteki butondan önden fotoğrafları seçin (tekil ürün ise 1 adet önden fotoğraf yeterlidir).
@@ -764,8 +764,21 @@ window.saveGeminiKey = async function () {
   }
 };
 
-window.handleMasterFile = async function (file) {
-  if (!file) return;
+async function materializeFileInMemory(file) {
+  try {
+    const buf = await file.arrayBuffer();
+    return new File([buf], file.name, {
+      type: file.type || 'image/jpeg',
+      lastModified: file.lastModified || Date.now()
+    });
+  } catch (_) {
+    return file;
+  }
+}
+
+window.handleMasterFile = async function (rawFile) {
+  if (!rawFile) return;
+  const file = await materializeFileInMemory(rawFile);
   if (masterInfo?.bitmapUrl) {
     try { URL.revokeObjectURL(masterInfo.bitmapUrl); } catch (_) {}
   }
@@ -774,12 +787,17 @@ window.handleMasterFile = async function (file) {
   const info = await fileToScaledDataUrl(file, 1536, 'image/jpeg', 0.9);
   masterInfo = info;
   document.getElementById('masterThumb').src = info.apiDataUrl;
+  const inp = document.getElementById('masterImageInput');
+  if (inp) inp.value = '';
   window.refreshTreePreview();
 };
 
 window.handlePiecesFiles = async function (fileList) {
-  const files = Array.from(fileList || []);
-  for (const f of files) {
+  const rawFiles = Array.from(fileList || []);
+  const memFiles = await Promise.all(rawFiles.map(materializeFileInMemory));
+  const inp = document.getElementById('piecesInput');
+  if (inp) inp.value = '';
+  for (const f of memFiles) {
     const info = await fileToScaledDataUrl(f, 1280, 'image/jpeg', 0.9);
     const cleanBase = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
     subPieces.push({
@@ -1250,18 +1268,34 @@ window.downloadBuiltZip = async function () {
   const rootName = sanitizeFolderName(document.getElementById('packName').value || 'PAKET', true);
   const zip = new JSZip();
   for (const [relPath, entry] of generatedFiles.entries()) {
-    zip.file(`${rootName}/${relPath}`, entry.blob);
+    let data = entry.blob;
+    try {
+      data = await entry.blob.arrayBuffer();
+    } catch (err1) {
+      if (entry.url) {
+        try {
+          const r = await fetch(entry.url);
+          data = await r.arrayBuffer();
+        } catch (err2) {
+          throw new Error(`${relPath} dosyası okunamadı: ${err2?.message || err1?.message || 'dosya kayıp'}`);
+        }
+      } else {
+        throw err1;
+      }
+    }
+    zip.file(`${rootName}/${relPath}`, data);
   }
   const content = await zip.generateAsync({ type: 'blob' });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(content);
+  const dlUrl = URL.createObjectURL(content);
+  a.href = dlUrl;
   a.download = `${rootName}.zip`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => {
-    URL.revokeObjectURL(a.href);
+    URL.revokeObjectURL(dlUrl);
     a.remove();
-  }, 1500);
+  }, 60000);
 };
 
 async function runPool(tasks, concurrency = 2) {
