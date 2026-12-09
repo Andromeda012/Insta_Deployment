@@ -17,9 +17,30 @@ echo [1/2] ComfyUI baslatiliyor (ilk acilista 10-15 saniye surebilir)...
 start "ComfyUI RTX 5070 Ti" /D "%COMFY_DIR%" cmd /k python_embeded\python.exe -s ComfyUI\main.py --windows-standalone-build --listen 127.0.0.1 --port 8188
 
 :start_bridge
-echo [2/2] Modul 9 Yerel Koprusu (http://127.0.0.1:8199) baslatiliyor...
+echo [2/2] Modul 9 Yerel Koprusu (http://127.0.0.1:8199) hazirlaniyor...
 set "BRIDGE_SCRIPT=%~dp0bridge.py"
 if not exist "%BRIDGE_SCRIPT%" set "BRIDGE_SCRIPT=C:\ComfyUI\modul9_yerel\bridge.py"
+for %%F in ("%BRIDGE_SCRIPT%") do set "BRIDGE_DIR=%%~dpF"
+
+curl.exe -fsSL -m 5 "https://erp.globalkapakmobilya.com/Module%%209/local-kit/bridge.py" -o "%TEMP%\m9_bridge_new.py" >nul 2>&1
+if exist "%TEMP%\m9_bridge_new.py" (
+  findstr /C:"Module9LocalHandler" "%TEMP%\m9_bridge_new.py" >nul 2>&1
+  if not errorlevel 1 (
+    copy /Y "%TEMP%\m9_bridge_new.py" "%BRIDGE_SCRIPT%" >nul
+    echo       Guncel bridge.py senkronize edildi.
+  )
+  del /Q "%TEMP%\m9_bridge_new.py" >nul 2>&1
+)
+
+curl.exe -fsSL -m 5 "https://erp.globalkapakmobilya.com/Module%%209/index.html" -o "%TEMP%\m9_index_new.html" >nul 2>&1
+if exist "%TEMP%\m9_index_new.html" (
+  findstr /C:"defaultSourceAngle" "%TEMP%\m9_index_new.html" >nul 2>&1
+  if not errorlevel 1 (
+    copy /Y "%TEMP%\m9_index_new.html" "%BRIDGE_DIR%index.html" >nul
+  )
+  del /Q "%TEMP%\m9_index_new.html" >nul 2>&1
+)
+
 if not exist "%BRIDGE_SCRIPT%" goto missing_bridge
 
 start "" cmd /c "timeout /t 3 /nobreak >nul && start http://127.0.0.1:8199/"

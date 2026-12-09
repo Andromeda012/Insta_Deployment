@@ -586,6 +586,7 @@ let generatedFiles = new Map(); // zipPath -> { blob, url, path, label, meta, re
 let isRunning = false;
 let _isLocalMode = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
 let _visionReady = !_isLocalMode;
+let _bridgeSupportsAngleMode = !_isLocalMode;
 let _boxEditorState = null;
 
 function sanitizeFolderName(name, upper = true) {
@@ -701,6 +702,7 @@ window.checkApiStatus = async function () {
     const st = await callModule9Api('status', 'GET');
     if (st.local_mode) _isLocalMode = true;
     _visionReady = _isLocalMode ? Boolean(st.vision_ready) : Boolean(st.key_valid);
+    _bridgeSupportsAngleMode = _isLocalMode ? Boolean(st.supports_angle_mode) : true;
     if (_isLocalMode) {
       if (kitBtn) kitBtn.style.display = 'none';
       if (keyBtn) keyBtn.textContent = '🔑 Opsiyonel Kutu Keyi';
@@ -1490,17 +1492,25 @@ window.startGenerationPipeline = async function () {
         // Kaynak fotoğraf sağdan/soldan açılıysa önce tam 0° Önden Düz üretilir
         logLine(`${piece.name}: Kaynak fotoğraf açılı (${formatAngleName(effAngle)}, ~${sourceDeg}°) — önce Önden Düz (0°) üretiliyor...`);
         const runStraightFrontCall = async () => {
-          const resF = await callModule9Api('generate-view', 'POST', {
-            frontImageBase64: piece.apiDataUrl,
-            width: piece.origWidth,
-            height: piece.origHeight,
-            packName: packNameRaw,
-            pieceName: piece.name,
-            pieceType: effType,
-            viewKey: 'onden',
-            sourceAngle: effAngle,
-            angleDeg: sourceDeg
-          });
+          let resF;
+          try {
+            resF = await callModule9Api('generate-view', 'POST', {
+              frontImageBase64: piece.apiDataUrl,
+              width: piece.origWidth,
+              height: piece.origHeight,
+              packName: packNameRaw,
+              pieceName: piece.name,
+              pieceType: effType,
+              viewKey: 'onden',
+              sourceAngle: effAngle,
+              angleDeg: sourceDeg
+            });
+          } catch (e) {
+            if (/geçersiz görünüm/i.test(String(e?.message || ''))) {
+              throw new Error('Bilgisayarınızdaki bridge.py dosyası eski sürümde. Güncel bridge.py dosyasını (https://erp.globalkapakmobilya.com/Module%209/local-kit/bridge.py) indirip mevcut bridge.py üzerine kaydedin ve 2_BASLAT_MODUL9_YEREL.bat penceresini kapatıp yeniden açın.');
+            }
+            throw e;
+          }
           piece.generatedFrontDataUrl = resF.image_data_url;
           const frontBlob = await dataUrlToBlob(resF.image_data_url);
           const qaTagF = resF.qa_pass === false ? ' [Düşük Skor]' : '';

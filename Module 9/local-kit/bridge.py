@@ -714,10 +714,20 @@ def fallback_scene_boxes(piece_count_hint: int):
 
 
 def load_module9_html() -> bytes:
+    try:
+        fresh = http_bytes(REMOTE_HTML_URL, timeout=3)
+        if b"<html" in fresh.lower() and b"module" in fresh.lower():
+            try:
+                (HERE / "index.html").write_bytes(fresh)
+            except Exception:
+                pass
+            return fresh
+    except Exception:
+        pass
     for p in [HERE / "index.html", HERE.parent / "index.html"]:
         if p.exists():
             return p.read_bytes()
-    return http_bytes(REMOTE_HTML_URL, timeout=15)
+    raise RuntimeError("index.html bulunamadı ve canlı sunucuya erişilemedi.")
 
 
 class Module9LocalHandler(BaseHTTPRequestHandler):
@@ -804,6 +814,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         "key_configured": True,
                         "key_valid": True,
                         "vision_ready": bool(gkey),
+                        "supports_angle_mode": True,
                         "image_ready": ready,
                         "active_image_model": "RTX 5070 Ti Yerel (Qwen-Image-Edit)",
                         "message": msg,
@@ -816,6 +827,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         "key_configured": True,
                         "key_valid": False,
                         "vision_ready": bool(gkey),
+                        "supports_angle_mode": True,
                         "image_ready": False,
                         "message": "ComfyUI (127.0.0.1:8188) henüz açılmadı veya 15 sn bekliyor...",
                     })
