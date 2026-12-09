@@ -392,7 +392,7 @@
   <div class="header-bar">
     <div>
       <h1>📦 Modül 9 — Katalog Görsel & ZIP Fabrikası <span style="font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(223,199,147,0.15);color:var(--gold);border:1px solid rgba(223,199,147,0.35);">Geçici Üretim Aracı</span></h1>
-      <p>Tek ana tanıtım görseli + alt ürünlerin önden fotoğraflarından otomatik olarak <strong>WEB</strong> (arka plan, dekor kesimleri, ürün kesimleri, açılar & detay zoomlar) ve <strong>SOSYAL MEDYA</strong> klasörlü ZIP paketi oluşturur.</p>
+      <p>Yüklenen önden fotoğraflardan otomatik olarak <strong>WEB</strong> (sağ/sol çapraz açılar &amp; merkez zoom) ve <strong>SOSYAL MEDYA</strong> klasörlü ZIP paketi oluşturur.</p>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <div class="status-pill" id="apiStatusPill">
@@ -415,10 +415,10 @@
       <h2>1. Koleksiyon / Ürün Bilgileri & Görseller</h2>
 
       <div class="field">
-        <label for="packScope">Kapsam (Web Animasyonu Durumu) *</label>
+        <label for="packScope">Kapsam (Klasör Yapısı) *</label>
         <select id="packScope" class="select" onchange="onScopeChange()">
-          <option value="collection">Koleksiyon (Web Animasyonu Var: Arka Plan + Dekor + Ürün Kesimleri + Alt Ürünler)</option>
-          <option value="single">Tekil Ürün (Web Animasyonu Yok: Sadece Açılar, Zoom ve Sosyal Medya)</option>
+          <option value="collection">Koleksiyon (Çoklu Alt Ürün: Klasörlü Çıktılar + Sosyal Medya)</option>
+          <option value="single">Tekil Ürün (Tek Ürün: Doğrudan WEB + Sosyal Medya)</option>
         </select>
       </div>
 
@@ -430,26 +430,22 @@
       <div class="field">
         <label for="packType">Ürün / Koleksiyon Türü *</label>
         <select id="packType" class="select" onchange="onMainTypeChange()">
-          <option value="kahve_kosesi">Kahve Köşesi (Önden + Sağ/Sol Çapraz + Cam Vitrin Zoom + Tezgâh Zoom + Kapak Açık)</option>
-          <option value="dolap">Dolap (Önden + Sağ/Sol Çapraz + Kapak Zoom + Kapak Açık)</option>
-          <option value="sifonyer">Şifonyer (Önden + Sağ/Sol Çapraz + Üst Kısım Zoom + Çekmece Açık)</option>
-          <option value="komodin">Komodin (Önden + Sağ/Sol Çapraz + Çekmece Açık)</option>
-          <option value="portmanto">Portmanto (Önden + Sağ/Sol Çapraz + Kapak Açık)</option>
+          <option value="kahve_kosesi">Kahve Köşesi (Önden + Sağ/Sol Çapraz + Cam Vitrin Zoom + Tezgâh Zoom)</option>
+          <option value="dolap">Dolap (Önden + Sağ/Sol Çapraz + Kapak Zoom)</option>
+          <option value="sifonyer">Şifonyer (Önden + Sağ/Sol Çapraz + Üst Kısım Zoom)</option>
+          <option value="komodin">Komodin (Önden + Sağ/Sol Çapraz)</option>
+          <option value="portmanto">Portmanto (Önden + Sağ/Sol Çapraz)</option>
         </select>
       </div>
 
       <div class="field" id="masterImageField">
-        <label id="masterImageLabel">Ana Tanıtım Görseli (1 Adet) *</label>
+        <label id="masterImageLabel">Ana Tanıtım Görseli (Opsiyonel — Yalnızca SOSYAL MEDYA İçin)</label>
         <div class="upload-box" onclick="document.getElementById('masterImageInput').click()">
           <img id="masterThumb" class="master-thumb" alt="Önizleme" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
           <div>
             <div id="masterFileName" style="font-size:13px;font-weight:700;color:#fff;">Ana tanıtım görselini seçin (JPG / PNG / WebP)</div>
-            <div id="masterFileHint" style="font-size:11.5px;color:var(--muted);margin-top:2px;">Buradan hem boş arka plan + sol/sağ dekor + sahne ürünleri kesilir, hem de orijinali SOSYAL MEDYA klasörüne konur.</div>
+            <div id="masterFileHint" style="font-size:11.5px;color:var(--muted);margin-top:2px;">Yüklenirse yalnızca SOSYAL MEDYA klasörüne 00_ANA_TANITIM olarak orijinali konur.</div>
           </div>
-        </div>
-        <div id="masterBoxTools" style="display:none;margin-top:8px;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <span id="masterBoxStatus" style="font-size:11.5px;color:var(--muted);">Dekor ve sahne ürünlerini farenizle işaretleyebilirsiniz</span>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="openSceneBoxEditor()">🎯 Sahne Kutularını Seç / Düzenle</button>
         </div>
         <input type="file" id="masterImageInput" accept="image/*" style="display:none;" onchange="handleMasterFile(this.files[0])">
       </div>
@@ -496,7 +492,7 @@
       </h2>
       <div class="tree-preview" id="treePreview"></div>
       <div style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);font-size:11.5px;color:#bae6fd;">
-        <strong>Not:</strong> Şeffaf kesimler tarayıcı içi yapay zekâ segmentasyonu ile orijinal piksellerden çıkarılır. Üretilen açılardan beğenmediğiniz tek bir kare olursa sağ üstündeki <strong>↻ Yenile</strong> butonuna basıp paketi baştan üretmeden sadece o kareyi yenileyebilirsiniz.
+        <strong>Not:</strong> Merkez zoom kareleri seçtiğiniz noktadan orijinal piksellerle birebir oranda kesilir. Üretilen açılardan beğenmediğiniz tek bir kare olursa sağ üstündeki <strong>↻ Yenile</strong> butonuna basıp paketi baştan üretmeden sadece o kareyi yenileyebilirsiniz.
       </div>
     </div>
   </div>
@@ -511,30 +507,27 @@
   </div>
 </div>
 
-<!-- GÖRSEL KUTU SEÇİCİ MODALI (Sahne Dekor/Ürün & Zoom Bölgeleri) -->
+<!-- GÖRSEL MERKEZ ZOOM SEÇİCİ MODALI -->
 <div class="box-modal-wrap" id="boxEditorModal" onclick="if(event.target===this) closeBoxEditor()">
   <div class="box-modal">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
       <div>
-        <h2 id="boxEditorTitle" style="margin:0;font-size:16px;">🎯 Kırpma &amp; Zoom Kutuları</h2>
-        <div id="boxEditorHint" style="font-size:12px;color:var(--muted);">Yukarıdan hedef parçayı seçip görsel üzerinde farenizle dikdörtgen çizin.</div>
+        <h2 id="boxEditorTitle" style="margin:0;font-size:16px;">🎯 Merkez Zoom Seçimi</h2>
+        <div id="boxEditorHint" style="font-size:12px;color:var(--muted);">Yukarıdan zoom karesini seçip yakınlaştırmak istediğiniz noktanın MERKEZİNE tıklayın.</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <div id="zoomScaleGroup" style="display:none;align-items:center;gap:4px;">
+        <div id="zoomScaleGroup" style="display:inline-flex;align-items:center;gap:4px;">
           <span style="font-size:11px;color:var(--muted);margin-right:2px;">Yakınlık:</span>
           <button type="button" class="btn btn-secondary btn-sm zoom-scale-btn" data-scale="0.40" onclick="setEditorZoomScale(0.40)">Yakın (%40)</button>
           <button type="button" class="btn btn-secondary btn-sm zoom-scale-btn" data-scale="0.50" onclick="setEditorZoomScale(0.50)">Dengeli (%50)</button>
           <button type="button" class="btn btn-secondary btn-sm zoom-scale-btn" data-scale="0.62" onclick="setEditorZoomScale(0.62)">Geniş (%62)</button>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="btnHingeToggle" style="display:none;border-color:#facc15;color:#fde047;" onclick="toggleEditorHingeSide()">◧ Menteşe: Sol</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnBoxAutoAi" onclick="autoFillEditorBoxes()">✨ AI ile Öner</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="btnBoxAddProd" style="display:none;" onclick="addSceneProductSlot()">+ Ürün Kutusu</button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="clearActiveEditorSlot()">Sil / Boşalt</button>
         <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="saveBoxEditor()">✓ Kaydet &amp; Kapat</button>
       </div>
     </div>
     <div class="box-slots-bar" id="boxSlotsBar"></div>
-    <div class="box-slots-bar" id="sceneNamesBar" style="display:none;gap:8px;align-items:center;"></div>
     <div class="box-canvas-stage">
       <canvas id="boxEditorCanvas"></canvas>
     </div>
@@ -552,32 +545,23 @@ const ZOOM_VIEW_KEYS = new Set(['vitrin_zoom', 'tezgah_zoom', 'kapak_zoom', 'ust
 const TYPE_EXTRAS = {
   kahve_kosesi: [
     { key: 'vitrin_zoom', file: 'vitrin_zoom.jpg', label: 'Cam Vitrin Zoom' },
-    { key: 'tezgah_zoom', file: 'tezgah_zoom.jpg', label: 'Tezgâh Zoom' },
-    { key: 'kapak_acik', file: 'kapak_acik.jpg', label: 'Kapak Açık' }
+    { key: 'tezgah_zoom', file: 'tezgah_zoom.jpg', label: 'Tezgâh Zoom' }
   ],
   dolap: [
-    { key: 'kapak_zoom', file: 'kapak_zoom.jpg', label: 'Kapak Zoom' },
-    { key: 'kapak_acik', file: 'kapak_acik.jpg', label: 'Kapak Açık' }
+    { key: 'kapak_zoom', file: 'kapak_zoom.jpg', label: 'Kapak Zoom' }
   ],
   sifonyer: [
-    { key: 'ust_kisim_zoom', file: 'ust_kisim_zoom.jpg', label: 'Üst Kısım Zoom' },
-    { key: 'cekmece_acik', file: 'cekmece_acik.jpg', label: 'Çekmece Açık' }
+    { key: 'ust_kisim_zoom', file: 'ust_kisim_zoom.jpg', label: 'Üst Kısım Zoom' }
   ],
-  komodin: [
-    { key: 'cekmece_acik', file: 'cekmece_acik.jpg', label: 'Çekmece Açık' }
-  ],
-  portmanto: [
-    { key: 'kapak_acik', file: 'kapak_acik.jpg', label: 'Kapak Açık' }
-  ],
+  komodin: [],
+  portmanto: [],
   yatak_basligi: []
 };
 
 let masterFile = null;
 let masterInfo = null; // { origWidth, origHeight, apiDataUrl, fullImg }
-let masterCustomBoxes = null; // { left_decor, right_decor, products: [{ label, box_2d }] }
 let subPieces = []; // [{ id, file, name, subType, thumbUrl, origWidth, origHeight, apiDataUrl, customZoomBoxes }]
-let generatedFiles = new Map(); // zipPath -> { blob, url, path, label, isPng, meta, retryFn }
-let bgRemoveModule = null;
+let generatedFiles = new Map(); // zipPath -> { blob, url, path, label, meta, retryFn }
 let isRunning = false;
 let _isLocalMode = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
 let _boxEditorState = null;
@@ -623,18 +607,6 @@ function setProgress(done, total, label) {
   document.getElementById('progressFill').style.width = `${pct}%`;
   document.getElementById('progressLabel').textContent = label || '';
   document.getElementById('progressCount').textContent = `${done} / ${total}`;
-}
-
-async function shrinkDataUrlToJpeg(dataUrl, maxEdge = 896, quality = 0.82) {
-  const img = await loadHtmlImage(dataUrl);
-  const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-  const w = Math.max(1, Math.round(img.naturalWidth * scale));
-  const h = Math.max(1, Math.round(img.naturalHeight * scale));
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  c.getContext('2d').drawImage(img, 0, 0, w, h);
-  return c.toDataURL('image/jpeg', quality);
 }
 
 async function fileToScaledDataUrl(file, maxEdge = 1536, mime = 'image/jpeg', quality = 0.9) {
@@ -792,38 +764,16 @@ window.saveGeminiKey = async function () {
   }
 };
 
-function updateMasterBoxUi() {
-  const scope = document.getElementById('packScope')?.value || 'collection';
-  const tools = document.getElementById('masterBoxTools');
-  const st = document.getElementById('masterBoxStatus');
-  if (!tools || !st) return;
-  if (scope !== 'single' && masterInfo) {
-    tools.style.display = 'flex';
-    if (masterCustomBoxes) {
-      const cnt = (masterCustomBoxes.left_decor ? 1 : 0) + (masterCustomBoxes.right_decor ? 1 : 0) + (masterCustomBoxes.products?.length || 0);
-      st.textContent = `✓ ${cnt} sahne kutusu elle ayarlandı (öncelikli kullanılacak)`;
-      st.style.color = '#86efac';
-    } else {
-      st.textContent = 'İsteğe bağlı: Dekor ve sahne ürünlerini farenizle işaretleyin';
-      st.style.color = 'var(--muted)';
-    }
-  } else {
-    tools.style.display = 'none';
-  }
-}
-
 window.handleMasterFile = async function (file) {
   if (!file) return;
   if (masterInfo?.bitmapUrl) {
     try { URL.revokeObjectURL(masterInfo.bitmapUrl); } catch (_) {}
   }
   masterFile = file;
-  masterCustomBoxes = null;
   document.getElementById('masterFileName').textContent = `${file.name} (${Math.round(file.size / 1024)} KB)`;
   const info = await fileToScaledDataUrl(file, 1536, 'image/jpeg', 0.9);
   masterInfo = info;
   document.getElementById('masterThumb').src = info.apiDataUrl;
-  updateMasterBoxUi();
   window.refreshTreePreview();
 };
 
@@ -843,8 +793,7 @@ window.handlePiecesFiles = async function (fileList) {
       apiDataUrl: info.apiDataUrl,
       fullImg: info.fullImg,
       bitmapUrl: info.bitmapUrl,
-      customZoomBoxes: {},
-      hingeSide: 'left'
+      customZoomBoxes: {}
     });
   }
   renderPiecesList();
@@ -880,14 +829,9 @@ window.onScopeChange = function () {
   const lbl = document.getElementById('masterImageLabel');
   const hint = document.getElementById('masterFileHint');
   const pLbl = document.getElementById('piecesFieldLabel');
-  if (lbl) lbl.textContent = isSingle ? 'Ana Tanıtım Görseli (Opsiyonel — Yalnızca SOSYAL MEDYA İçin)' : 'Ana Tanıtım Görseli (1 Adet) *';
-  if (hint) {
-    hint.textContent = isSingle
-      ? 'Tekil üründe web sahne animasyonu/dekor kesimi yapılmaz. Yüklenirse sadece SOSYAL MEDYA klasörüne orijinali konur.'
-      : 'Buradan hem boş arka plan + sol/sağ dekor + sahne ürünleri kesilir, hem de orijinali SOSYAL MEDYA klasörüne konur.';
-  }
+  if (lbl) lbl.textContent = 'Ana Tanıtım Görseli (Opsiyonel — Yalnızca SOSYAL MEDYA İçin)';
+  if (hint) hint.textContent = 'Yüklenirse yalnızca SOSYAL MEDYA klasörüne 00_ANA_TANITIM olarak orijinali konur.';
   if (pLbl) pLbl.textContent = isSingle ? 'Tekil Ürünün Önden Fotoğrafı *' : 'Alt Ürünlerin Önden Fotoğrafları *';
-  updateMasterBoxUi();
   window.refreshTreePreview();
 };
 
@@ -906,11 +850,11 @@ function renderPiecesList() {
   }
   wrap.innerHTML = subPieces.map((p) => {
     const effType = p.subType === 'inherit' ? mainType : p.subType;
-    const editorViews = getViewsForType(effType).filter(v => ZOOM_VIEW_KEYS.has(v.key) || v.key === 'kapak_acik' || v.key === 'cekmece_acik');
+    const editorViews = getViewsForType(effType).filter(v => ZOOM_VIEW_KEYS.has(v.key));
     const configuredCount = editorViews.filter(v => Array.isArray(p.customZoomBoxes?.[v.key])).length;
     const zoomBtn = editorViews.length
-      ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openPieceZoomEditor('${p.id}')" title="Kapak/çekmece sınırını ve zoom bölgelerini işaretleyin" style="${configuredCount ? 'border-color:#22c55e;color:#86efac;' : ''}">🎯 Sınır &amp; Zoom (${configuredCount}/${editorViews.length})</button>`
-      : `<span style="font-size:11px;color:var(--muted);padding:0 4px;">Ek yok</span>`;
+      ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openPieceZoomEditor('${p.id}')" title="Zoom merkez noktalarını seçin" style="${configuredCount ? 'border-color:#22c55e;color:#86efac;' : ''}">🎯 Merkez Zoom (${configuredCount}/${editorViews.length})</button>`
+      : `<span style="font-size:11px;color:var(--muted);padding:0 4px;">${effType === 'yatak_basligi' ? 'Ek yok' : 'Sadece açılar'}</span>`;
     return `
     <div class="piece-row">
       <img src="${p.thumbUrl}" alt="">
@@ -942,16 +886,6 @@ window.refreshTreePreview = function () {
     `${rootName}/`,
     `├── WEB/`
   ];
-
-  if (!isSingle) {
-    lines.push(`│   ├── arka_plan.jpg             (Mobilyasız boş oda)`);
-    lines.push(`│   ├── dekor_sol.png             (Arka plansız sol dekor)`);
-    lines.push(`│   ├── dekor_sag.png             (Arka plansız sağ dekor)`);
-    lines.push(`│   ├── sahne_urun_1..N.png       (Tanıtım içi her ürün şeffaf PNG)`);
-    lines.push(`│   └── sahne_koordinatlar.json   (Konum yüzdeleri)`);
-  } else {
-    lines.push(`│   ├── (Tekil ürün: animasyon/dekor kesimi üretilmez)`);
-  }
 
   if (!subPieces.length) {
     lines.push(`│   └── [Önden fotoğraf eklenince açı/zoom dosyaları buraya gelir]`);
@@ -988,7 +922,7 @@ window.refreshTreePreview = function () {
   }
 
   lines.push(`└── SOSYAL MEDYA/`);
-  if (masterFile || !isSingle) {
+  if (masterFile) {
     lines.push(`    ${subPieces.length ? '├──' : '└──'} 00_ANA_TANITIM.${masterExt} (Değiştirilmemiş orijinal)`);
   }
   if (subPieces.length) {
@@ -996,157 +930,11 @@ window.refreshTreePreview = function () {
       const ext = fileExtensionOf(p.file);
       lines.push(`    ${idx === subPieces.length - 1 ? '└──' : '├──'} ${String(idx + 1).padStart(2, '0')}_${sanitizeFileSlug(p.name)}_ONDEN.${ext}`);
     });
+  } else if (!masterFile) {
+    lines.push(`    └── [Önden fotoğraflar / opsiyonel ana tanıtım buraya gelir]`);
   }
   document.getElementById('treePreview').textContent = lines.join('\n');
 };
-
-function cropBoxToCanvas(img, box, padPct = 0.015) {
-  const iw = img.naturalWidth;
-  const ih = img.naturalHeight;
-  let [ymin, xmin, ymax, xmax] = box;
-  const bw = xmax - xmin;
-  const bh = ymax - ymin;
-  xmin = Math.max(0, xmin - bw * padPct);
-  xmax = Math.min(1000, xmax + bw * padPct);
-  ymin = Math.max(0, ymin - bh * padPct);
-  ymax = Math.min(1000, ymax + bh * padPct);
-
-  const sx = Math.round((xmin / 1000) * iw);
-  const sy = Math.round((ymin / 1000) * ih);
-  const sw = Math.max(2, Math.round(((xmax - xmin) / 1000) * iw));
-  const sh = Math.max(2, Math.round(((ymax - ymin) / 1000) * ih));
-
-  const c = document.createElement('canvas');
-  c.width = sw;
-  c.height = sh;
-  const ctx = c.getContext('2d');
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-  return {
-    canvas: c,
-    coords: {
-      leftPct: Number(((sx / iw) * 100).toFixed(2)),
-      bottomPct: Number((((ih - (sy + sh)) / ih) * 100).toFixed(2)),
-      widthPct: Number(((sw / iw) * 100).toFixed(2)),
-      heightPct: Number(((sh / ih) * 100).toFixed(2)),
-      pixelWidth: sw,
-      pixelHeight: sh
-    }
-  };
-}
-
-async function ensureBgRemover() {
-  if (bgRemoveModule) return bgRemoveModule;
-  bgRemoveModule = await import('https://esm.sh/@imgly/background-removal@1.5.5');
-  return bgRemoveModule;
-}
-
-async function applyGeminiMaskCutout(cropCanvas, label, solidInterior = false) {
-  const scaledCropDataUrl = await shrinkDataUrlToJpeg(cropCanvas.toDataURL('image/jpeg', 0.92), 1024, 0.9);
-  const seg = await callModule9Api('segment-crop', 'POST', {
-    cropBase64: scaledCropDataUrl,
-    label,
-    solidInterior
-  });
-  if (seg.cutout_base64) {
-    return await dataUrlToBlob(seg.cutout_base64);
-  }
-  const maskImg = await loadHtmlImage(seg.mask_base64);
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = cropCanvas.width;
-  outCanvas.height = cropCanvas.height;
-  const ctx = outCanvas.getContext('2d');
-  ctx.drawImage(cropCanvas, 0, 0);
-
-  const mCanvas = document.createElement('canvas');
-  mCanvas.width = cropCanvas.width;
-  mCanvas.height = cropCanvas.height;
-  const mCtx = mCanvas.getContext('2d');
-  const [by1, bx1, by2, bx2] = seg.box_2d || [0, 0, 1000, 1000];
-  mCtx.fillStyle = '#000';
-  mCtx.fillRect(0, 0, mCanvas.width, mCanvas.height);
-  mCtx.drawImage(
-    maskImg,
-    (bx1 / 1000) * cropCanvas.width,
-    (by1 / 1000) * cropCanvas.height,
-    ((bx2 - bx1) / 1000) * cropCanvas.width,
-    ((by2 - by1) / 1000) * cropCanvas.height
-  );
-
-  const imgData = ctx.getImageData(0, 0, outCanvas.width, outCanvas.height);
-  const maskData = mCtx.getImageData(0, 0, outCanvas.width, outCanvas.height).data;
-  const px = imgData.data;
-  for (let i = 0; i < px.length; i += 4) {
-    const lum = maskData[i];
-    const alpha = lum >= 140 ? 255 : lum <= 60 ? 0 : Math.round(((lum - 60) / 80) * 255);
-    px[i + 3] = Math.min(px[i + 3], alpha);
-  }
-  ctx.putImageData(imgData, 0, 0);
-  return await new Promise(r => outCanvas.toBlob(r, 'image/png'));
-}
-
-async function removeBackgroundSmart(cropCanvas, label, solidInterior = false) {
-  const cropBlob = await new Promise(r => cropCanvas.toBlob(r, 'image/png'));
-
-  // Yerel RTX 5070 Ti modunda once BiRefNet sunucu dekupesini dene (daha keskin ve offline)
-  if (_isLocalMode) {
-    try {
-      return await applyGeminiMaskCutout(cropCanvas, label, solidInterior);
-    } catch (err) {
-      logLine(`Not (${label}): Yerel BiRefNet yedeğe düşüyor -> ${err?.message || 'browser'}`);
-    }
-  }
-
-  // Tarayici ici AI ONNX arka plan sokucu (@imgly/background-removal)
-  try {
-    const mod = await ensureBgRemover();
-    if (mod?.removeBackground) {
-      const outBlob = await mod.removeBackground(cropBlob, {
-        output: { format: 'image/png' }
-      });
-      if (outBlob && outBlob.size > 200) return outBlob;
-    }
-  } catch (err) {
-    logLine(`Not (${label}): Tarayıcı dekupe yedeğe geçiyor -> ${err?.message || 'fallback'}`);
-  }
-
-  if (!_isLocalMode) {
-    try {
-      return await applyGeminiMaskCutout(cropCanvas, label, solidInterior);
-    } catch (err2) {
-      logLine(`Uyarı (${label}): Şeffaf maske alınamadı, ham kesim eklendi (${err2.message})`);
-    }
-  }
-  return cropBlob;
-}
-
-async function cutoutWithContext(fullImg, box, label, solidInterior = false) {
-  const iw = fullImg.naturalWidth;
-  const ih = fullImg.naturalHeight;
-  const tight = cropBoxToCanvas(fullImg, box, 0.015);
-  const padCtx = solidInterior ? 0.14 : 0.03;
-  const padded = cropBoxToCanvas(fullImg, box, padCtx);
-
-  const rawOutBlob = await removeBackgroundSmart(padded.canvas, label, solidInterior);
-  const cutImg = await loadHtmlImage(URL.createObjectURL(rawOutBlob));
-
-  const tx = (tight.coords.leftPct / 100) * iw;
-  const ty = ih - ((tight.coords.bottomPct + tight.coords.heightPct) / 100) * ih;
-  const px = (padded.coords.leftPct / 100) * iw;
-  const py = ih - ((padded.coords.bottomPct + padded.coords.heightPct) / 100) * ih;
-
-  const relX = Math.max(0, Math.round(((tx - px) / Math.max(1, padded.coords.pixelWidth)) * cutImg.naturalWidth));
-  const relY = Math.max(0, Math.round(((ty - py) / Math.max(1, padded.coords.pixelHeight)) * cutImg.naturalHeight));
-  const relW = Math.max(2, Math.min(cutImg.naturalWidth - relX, Math.round((tight.coords.pixelWidth / Math.max(1, padded.coords.pixelWidth)) * cutImg.naturalWidth)));
-  const relH = Math.max(2, Math.min(cutImg.naturalHeight - relY, Math.round((tight.coords.pixelHeight / Math.max(1, padded.coords.pixelHeight)) * cutImg.naturalHeight)));
-
-  const finalCanvas = document.createElement('canvas');
-  finalCanvas.width = tight.canvas.width;
-  finalCanvas.height = tight.canvas.height;
-  finalCanvas.getContext('2d').drawImage(cutImg, relX, relY, relW, relH, 0, 0, finalCanvas.width, finalCanvas.height);
-  try { URL.revokeObjectURL(cutImg.src); } catch (_) {}
-  const finalBlob = await new Promise(r => finalCanvas.toBlob(r, 'image/png'));
-  return { blob: finalBlob, coords: tight.coords };
-}
 
 const BOX_COLORS = ['#38bdf8', '#22c55e', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6'];
 
@@ -1193,32 +981,22 @@ function drawBoxEditorCanvas() {
     ctx.strokeRect(x, y, w, h);
     ctx.setLineDash([]);
 
-    if (slot.key === 'kapak_acik') {
-      const hx = _boxEditorState.hingeSide === 'right' ? (x + w) : x;
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = '#facc15';
-      ctx.beginPath();
-      ctx.moveTo(hx, y);
-      ctx.lineTo(hx, y + h);
-      ctx.stroke();
-    } else if (slot.kind === 'zoom') {
-      const [cy, cx] = Array.isArray(slot.center) ? slot.center : [(ymin + ymax) / 2, (xmin + xmax) / 2];
-      const px = (cx / 1000) * canvas.width;
-      const py = (cy / 1000) * canvas.height;
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(px - 14, py); ctx.lineTo(px + 14, py);
-      ctx.moveTo(px, py - 14); ctx.lineTo(px, py + 14);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(px, py, 5, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-    }
+    const [cy, cx] = Array.isArray(slot.center) ? slot.center : [(ymin + ymax) / 2, (xmin + xmax) / 2];
+    const px = (cx / 1000) * canvas.width;
+    const py = (cy / 1000) * canvas.height;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(px - 14, py); ctx.lineTo(px + 14, py);
+    ctx.moveTo(px, py - 14); ctx.lineTo(px, py + 14);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(px, py, 5, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
 
     ctx.font = 'bold 12px "Plus Jakarta Sans", sans-serif';
-    const tag = `${(slot.label || '').trim() || 'Ürün'}${isSel ? ' (Seçili)' : ''}`;
+    const tag = `${(slot.label || '').trim() || 'Zoom'}${isSel ? ' (Seçili)' : ''}`;
     const tw = ctx.measureText(tag).width + 12;
     const ty = Math.max(20, y);
     ctx.fillStyle = color;
@@ -1234,26 +1012,12 @@ function renderBoxEditorSlots() {
   bar.innerHTML = _boxEditorState.slots.map((s, idx) => {
     const c = BOX_COLORS[idx % BOX_COLORS.length];
     const has = Array.isArray(s.box_2d) ? ' ✓' : '';
-    const displayLabel = escapeEditorAttr((s.label || '').trim() || 'Ana Ürün');
+    const displayLabel = escapeEditorAttr((s.label || '').trim() || 'Zoom');
     return `<button type="button" id="boxSlotPill_${idx}" class="box-slot-pill ${idx === _boxEditorState.activeIdx ? 'active' : ''}" onclick="selectBoxEditorSlot(${idx})"><span style="width:9px;height:9px;border-radius:50%;background:${c};display:inline-block;"></span><span class="slot-label">${displayLabel}${has}</span></button>`;
   }).join('');
 
-  const hBtn = document.getElementById('btnHingeToggle');
-  const active = _boxEditorState.slots[_boxEditorState.activeIdx];
-  if (hBtn) {
-    if (_boxEditorState.mode === 'zoom' && active?.key === 'kapak_acik') {
-      const isRight = _boxEditorState.hingeSide === 'right';
-      hBtn.style.display = 'inline-flex';
-      hBtn.textContent = isRight ? '◨ Menteşe: Sağ Kenar' : '◧ Menteşe: Sol Kenar';
-    } else {
-      hBtn.style.display = 'none';
-    }
-  }
-
   const zGroup = document.getElementById('zoomScaleGroup');
   if (zGroup) {
-    const showZoomScale = _boxEditorState.mode === 'zoom' && active?.kind === 'zoom';
-    zGroup.style.display = showZoomScale ? 'inline-flex' : 'none';
     const curScale = _boxEditorState.zoomScale || 0.50;
     zGroup.querySelectorAll('.zoom-scale-btn').forEach(btn => {
       const match = Math.abs(parseFloat(btn.dataset.scale || '0.5') - curScale) < 0.02;
@@ -1261,74 +1025,18 @@ function renderBoxEditorSlots() {
       btn.classList.toggle('btn-secondary', !match);
     });
   }
-
-  const hintEl = document.getElementById('boxEditorHint');
-  if (hintEl) {
-    if (_boxEditorState.mode === 'scene') {
-      hintEl.textContent = 'Sol/Sağ dekor ve kesilecek ürünü dikdörtgenle çizin; sahne ürününün dosya adını aşağıya yazın.';
-    } else if (active?.kind === 'zoom') {
-      hintEl.textContent = 'Yakınlaştırmak istediğiniz noktanın MERKEZİNE tıklayın — kamera tüm görsellerle birebir oranda yakınlaştırır.';
-    } else {
-      hintEl.textContent = 'Yalnızca açılacak kapak/çekmece kapağını sıkıca çizin (üstteki çekmece varsa dahil etmeyin) ve menteşe kenarını seçin.';
-    }
-  }
-
-  const namesBar = document.getElementById('sceneNamesBar');
-  if (namesBar) {
-    if (_boxEditorState.mode === 'scene') {
-      const prodSlots = _boxEditorState.slots
-        .map((s, idx) => ({ s, idx }))
-        .filter(item => item.s.kind === 'product');
-      namesBar.style.display = 'flex';
-      namesBar.innerHTML = prodSlots.map(({ s, idx }, pIdx) => {
-        const c = BOX_COLORS[idx % BOX_COLORS.length];
-        return `<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);background:rgba(255,255,255,0.04);padding:5px 9px;border-radius:8px;border:1px solid var(--border);"><span style="width:8px;height:8px;border-radius:50%;background:${c};display:inline-block;"></span><span style="color:var(--muted);">Ürün ${pIdx + 1} Adı:</span><input type="text" value="${escapeEditorAttr(s.label)}" placeholder="Örn: Lahey Kahve Köşesi" oninput="renameSceneSlot(${idx}, this.value)" style="background:#0b0e14;color:var(--text);border:1px solid rgba(255,255,255,0.16);border-radius:6px;padding:4px 8px;font-size:12px;width:190px;" />${prodSlots.length > 1 ? `<button type="button" onclick="removeSceneProductSlot(${idx})" title="Bu ürün kutusunu sil" style="background:none;border:none;color:#f87171;cursor:pointer;font-size:13px;padding:0 2px;">✕</button>` : ''}</label>`;
-      }).join('');
-    } else {
-      namesBar.style.display = 'none';
-      namesBar.innerHTML = '';
-    }
-  }
 }
 
 window.setEditorZoomScale = function (scale) {
   if (!_boxEditorState) return;
   _boxEditorState.zoomScale = Math.max(0.25, Math.min(0.85, Number(scale) || 0.50));
   _boxEditorState.slots.forEach(s => {
-    if (s.kind === 'zoom' && Array.isArray(s.box_2d)) {
+    if (Array.isArray(s.box_2d)) {
       const c = Array.isArray(s.center) ? s.center : [(s.box_2d[0] + s.box_2d[2]) / 2, (s.box_2d[1] + s.box_2d[3]) / 2];
       s.center = c;
       s.box_2d = computeCenterZoomBox(c[1], c[0], _boxEditorState.zoomScale);
     }
   });
-  renderBoxEditorSlots();
-  drawBoxEditorCanvas();
-};
-
-window.renameSceneSlot = function (idx, val) {
-  if (!_boxEditorState?.slots[idx]) return;
-  _boxEditorState.slots[idx].label = val;
-  const span = document.querySelector(`#boxSlotPill_${idx} .slot-label`);
-  if (span) {
-    const has = Array.isArray(_boxEditorState.slots[idx].box_2d) ? ' ✓' : '';
-    span.textContent = `${String(val || '').trim() || 'Ana Ürün'}${has}`;
-  }
-  drawBoxEditorCanvas();
-};
-
-window.removeSceneProductSlot = function (idx) {
-  if (!_boxEditorState || _boxEditorState.mode !== 'scene') return;
-  const prodCount = _boxEditorState.slots.filter(s => s.kind === 'product').length;
-  if (prodCount <= 1) return;
-  _boxEditorState.slots.splice(idx, 1);
-  _boxEditorState.activeIdx = Math.max(0, Math.min(_boxEditorState.activeIdx, _boxEditorState.slots.length - 1));
-  renderBoxEditorSlots();
-  drawBoxEditorCanvas();
-};
-
-window.toggleEditorHingeSide = function () {
-  if (!_boxEditorState) return;
-  _boxEditorState.hingeSide = _boxEditorState.hingeSide === 'right' ? 'left' : 'right';
   renderBoxEditorSlots();
   drawBoxEditorCanvas();
 };
@@ -1351,66 +1059,27 @@ window.clearActiveEditorSlot = function () {
   drawBoxEditorCanvas();
 };
 
-window.addSceneProductSlot = function () {
-  if (!_boxEditorState || _boxEditorState.mode !== 'scene') return;
-  const pCount = _boxEditorState.slots.filter(s => s.kind === 'product').length + 1;
-  _boxEditorState.slots.push({ key: `product_${pCount}`, kind: 'product', label: `Sahne Ürünü ${pCount}`, box_2d: null });
-  _boxEditorState.activeIdx = _boxEditorState.slots.length - 1;
-  renderBoxEditorSlots();
-  drawBoxEditorCanvas();
-};
-
 window.autoFillEditorBoxes = async function () {
-  if (!_boxEditorState) return;
+  if (!_boxEditorState?.piece) return;
   const btn = document.getElementById('btnBoxAutoAi');
   const orig = btn.textContent;
   btn.disabled = true;
   btn.textContent = '⏳ Taranıyor...';
   try {
-    if (_boxEditorState.mode === 'scene') {
-      const mainType = document.getElementById('packType')?.value || 'kahve_kosesi';
-      const existingProdLabels = _boxEditorState.slots
-        .filter(s => s.kind === 'product')
-        .map(s => String(s.label || '').trim());
-      const data = await callModule9Api('detect-scene', 'POST', {
-        imageBase64: masterInfo.apiDataUrl,
-        packType: mainType,
-        packName: document.getElementById('packName')?.value || '',
-        pieceCountHint: Math.max(1, existingProdLabels.length || 1)
+    const p = _boxEditorState.piece;
+    const effType = _boxEditorState.effType;
+    const zScale = _boxEditorState.zoomScale || 0.50;
+    for (const s of _boxEditorState.slots) {
+      const res = await callModule9Api('detect-macro', 'POST', {
+        imageBase64: p.apiDataUrl,
+        viewKey: s.key,
+        pieceType: effType
       });
-      const nextSlots = [
-        { key: 'left_decor', kind: 'left_decor', label: 'Sol Dekor', box_2d: data.left_decor?.box_2d || null },
-        { key: 'right_decor', kind: 'right_decor', label: 'Sağ Dekor', box_2d: data.right_decor?.box_2d || null }
-      ];
-      (data.products || []).forEach((p, idx) => {
-        const prevName = existingProdLabels[idx];
-        const useLabel = (prevName && !/^Sahne Ürünü \d+$/.test(prevName) && prevName !== 'Ana Ürün')
-          ? prevName
-          : (p.label || (idx === 0 ? 'Ana Ürün' : `Sahne Ürünü ${idx + 1}`));
-        nextSlots.push({ key: `product_${idx + 1}`, kind: 'product', label: useLabel, box_2d: p.box_2d || null });
-      });
-      _boxEditorState.slots = nextSlots;
-      _boxEditorState.activeIdx = Math.min(_boxEditorState.activeIdx, nextSlots.length - 1);
-    } else {
-      const p = _boxEditorState.piece;
-      const effType = _boxEditorState.effType;
-      const zScale = _boxEditorState.zoomScale || 0.50;
-      for (const s of _boxEditorState.slots) {
-        const res = await callModule9Api('detect-macro', 'POST', {
-          imageBase64: p.apiDataUrl,
-          viewKey: s.key,
-          pieceType: effType
-        });
-        if (Array.isArray(res.box_2d)) {
-          if (s.kind === 'zoom') {
-            const cy = Math.round((res.box_2d[0] + res.box_2d[2]) / 2);
-            const cx = Math.round((res.box_2d[1] + res.box_2d[3]) / 2);
-            s.center = [cy, cx];
-            s.box_2d = computeCenterZoomBox(cx, cy, zScale);
-          } else {
-            s.box_2d = res.box_2d;
-          }
-        }
+      if (Array.isArray(res.box_2d)) {
+        const cy = Math.round((res.box_2d[0] + res.box_2d[2]) / 2);
+        const cx = Math.round((res.box_2d[1] + res.box_2d[3]) / 2);
+        s.center = [cy, cx];
+        s.box_2d = computeCenterZoomBox(cx, cy, zScale);
       }
     }
     renderBoxEditorSlots();
@@ -1423,98 +1092,50 @@ window.autoFillEditorBoxes = async function () {
   }
 };
 
-window.openSceneBoxEditor = function () {
-  if (!masterInfo?.fullImg) return alert('Önce ana tanıtım görselini yükleyin.');
-  const existing = masterCustomBoxes;
-  const prodCount = existing?.products?.length ? existing.products.length : 1;
-  const defaultPackName = document.getElementById('packName')?.value?.trim() || '';
-  const slots = [
-    { key: 'left_decor', kind: 'left_decor', label: 'Sol Dekor', box_2d: existing?.left_decor?.box_2d || null },
-    { key: 'right_decor', kind: 'right_decor', label: 'Sağ Dekor', box_2d: existing?.right_decor?.box_2d || null }
-  ];
-  for (let i = 0; i < prodCount; i++) {
-    slots.push({
-      key: `product_${i + 1}`,
-      kind: 'product',
-      label: existing?.products?.[i]?.label || (i === 0 && defaultPackName ? defaultPackName : (prodCount === 1 ? 'Ana Ürün' : `Sahne Ürünü ${i + 1}`)),
-      box_2d: existing?.products?.[i]?.box_2d || null
-    });
-  }
-  _boxEditorState = { mode: 'scene', img: masterInfo.fullImg, slots, activeIdx: 2, zoomScale: 0.50 };
-  document.getElementById('boxEditorTitle').textContent = '🎯 Ana Sahne Kırpma Kutuları (Sol/Sağ Dekor & Ürünler)';
-  document.getElementById('btnBoxAddProd').style.display = 'inline-flex';
-  renderBoxEditorSlots();
-  drawBoxEditorCanvas();
-  document.getElementById('boxEditorModal').classList.add('open');
-};
-
 window.openPieceZoomEditor = function (pieceId) {
   const piece = subPieces.find(p => p.id === pieceId);
   if (!piece?.fullImg) return;
   const mainType = document.getElementById('packType')?.value || 'kahve_kosesi';
   const effType = piece.subType === 'inherit' ? mainType : piece.subType;
-  const editorViews = getViewsForType(effType).filter(v => ZOOM_VIEW_KEYS.has(v.key) || v.key === 'kapak_acik' || v.key === 'cekmece_acik');
+  const editorViews = getViewsForType(effType).filter(v => ZOOM_VIEW_KEYS.has(v.key));
   if (!editorViews.length) return;
   const zoomScale = piece.zoomScale || 0.50;
   const slots = editorViews.map(v => {
-    const isDoor = v.key === 'kapak_acik' || v.key === 'cekmece_acik';
     const rawBox = piece.customZoomBoxes?.[v.key] || null;
     const savedCenter = piece.customZoomCenters?.[v.key]
-      || (!isDoor && Array.isArray(rawBox) ? [Math.round((rawBox[0] + rawBox[2]) / 2), Math.round((rawBox[1] + rawBox[3]) / 2)] : null);
-    const box_2d = (!isDoor && Array.isArray(savedCenter))
+      || (Array.isArray(rawBox) ? [Math.round((rawBox[0] + rawBox[2]) / 2), Math.round((rawBox[1] + rawBox[3]) / 2)] : null);
+    const box_2d = Array.isArray(savedCenter)
       ? computeCenterZoomBox(savedCenter[1], savedCenter[0], zoomScale)
       : rawBox;
     return {
       key: v.key,
-      kind: isDoor ? 'door' : 'zoom',
-      label: v.key === 'kapak_acik' ? 'Açılacak Kapak Sınırı' : (v.key === 'cekmece_acik' ? 'Açılacak Çekmece Sınırı' : v.label),
+      kind: 'zoom',
+      label: v.label,
       box_2d,
       center: savedCenter
     };
   });
-  _boxEditorState = { mode: 'zoom', piece, effType, img: piece.fullImg, slots, activeIdx: 0, hingeSide: piece.hingeSide || 'left', zoomScale };
-  document.getElementById('boxEditorTitle').textContent = `🎯 Kapak/Çekmece Sınırı & Merkez Zoom — ${piece.name}`;
-  document.getElementById('btnBoxAddProd').style.display = 'none';
+  _boxEditorState = { mode: 'zoom', piece, effType, img: piece.fullImg, slots, activeIdx: 0, zoomScale };
+  document.getElementById('boxEditorTitle').textContent = `🎯 Merkez Zoom Seçimi — ${piece.name}`;
   renderBoxEditorSlots();
   drawBoxEditorCanvas();
   document.getElementById('boxEditorModal').classList.add('open');
 };
 
 window.saveBoxEditor = function () {
-  if (!_boxEditorState) return;
-  if (_boxEditorState.mode === 'scene') {
-    const left = _boxEditorState.slots.find(s => s.kind === 'left_decor' && Array.isArray(s.box_2d));
-    const right = _boxEditorState.slots.find(s => s.kind === 'right_decor' && Array.isArray(s.box_2d));
-    const prods = _boxEditorState.slots
-      .filter(s => s.kind === 'product' && Array.isArray(s.box_2d))
-      .map((s, idx) => ({
-        index: idx + 1,
-        label: String(s.label || '').trim() || (idx === 0 ? 'Ana Ürün' : `Sahne Ürünü ${idx + 1}`),
-        box_2d: s.box_2d
-      }));
-    masterCustomBoxes = (left || right || prods.length)
-      ? {
-          left_decor: left ? { label: 'Sol Dekor', box_2d: left.box_2d } : null,
-          right_decor: right ? { label: 'Sağ Dekor', box_2d: right.box_2d } : null,
-          products: prods
-        }
-      : null;
-    updateMasterBoxUi();
-  } else if (_boxEditorState.mode === 'zoom' && _boxEditorState.piece) {
-    const map = {};
-    const centers = {};
-    _boxEditorState.slots.forEach(s => {
-      if (Array.isArray(s.box_2d)) {
-        map[s.key] = s.box_2d;
-        if (s.kind === 'zoom' && Array.isArray(s.center)) centers[s.key] = s.center;
-      }
-    });
-    _boxEditorState.piece.customZoomBoxes = map;
-    _boxEditorState.piece.customZoomCenters = centers;
-    _boxEditorState.piece.zoomScale = _boxEditorState.zoomScale || 0.50;
-    _boxEditorState.piece.hingeSide = _boxEditorState.hingeSide || 'left';
-    renderPiecesList();
-  }
+  if (!_boxEditorState?.piece) return;
+  const map = {};
+  const centers = {};
+  _boxEditorState.slots.forEach(s => {
+    if (Array.isArray(s.box_2d)) {
+      map[s.key] = s.box_2d;
+      if (Array.isArray(s.center)) centers[s.key] = s.center;
+    }
+  });
+  _boxEditorState.piece.customZoomBoxes = map;
+  _boxEditorState.piece.customZoomCenters = centers;
+  _boxEditorState.piece.zoomScale = _boxEditorState.zoomScale || 0.50;
+  renderPiecesList();
   window.closeBoxEditor();
 };
 
@@ -1537,7 +1158,7 @@ window.closeBoxEditor = function () {
     canvas.setPointerCapture(ev.pointerId);
     dragStart = toNorm(ev);
     const slot = _boxEditorState.slots[_boxEditorState.activeIdx];
-    if (slot?.kind === 'zoom') {
+    if (slot) {
       const [cy, cx] = dragStart;
       slot.center = [cy, cx];
       slot.box_2d = computeCenterZoomBox(cx, cy, _boxEditorState.zoomScale || 0.50);
@@ -1549,22 +1170,12 @@ window.closeBoxEditor = function () {
     const [y2, x2] = toNorm(ev);
     const slot = _boxEditorState.slots[_boxEditorState.activeIdx];
     if (!slot) return;
-    if (slot.kind === 'zoom') {
-      slot.center = [y2, x2];
-      slot.box_2d = computeCenterZoomBox(x2, y2, _boxEditorState.zoomScale || 0.50);
-    } else {
-      const [y1, x1] = dragStart;
-      slot.box_2d = [Math.min(y1, y2), Math.min(x1, x2), Math.max(y1, y2), Math.max(x1, x2)];
-    }
+    slot.center = [y2, x2];
+    slot.box_2d = computeCenterZoomBox(x2, y2, _boxEditorState.zoomScale || 0.50);
     drawBoxEditorCanvas();
   });
   const finishDrag = (ev) => {
     if (!dragStart || !_boxEditorState) return;
-    const slot = _boxEditorState.slots[_boxEditorState.activeIdx];
-    if (slot && slot.kind !== 'zoom' && Array.isArray(slot.box_2d)) {
-      const [ymin, xmin, ymax, xmax] = slot.box_2d;
-      if (ymax - ymin < 25 || xmax - xmin < 25) slot.box_2d = null;
-    }
     dragStart = null;
     renderBoxEditorSlots();
     drawBoxEditorCanvas();
@@ -1674,7 +1285,6 @@ window.startGenerationPipeline = async function () {
   const mainType = document.getElementById('packType').value;
 
   if (!packNameRaw) return alert('Lütfen Koleksiyon veya Ürün İsmi girin.');
-  if (!isSingle && (!masterFile || !masterInfo)) return alert('Koleksiyon modunda Ana Tanıtım Görseli gereklidir.');
   if (!subPieces.length) return alert('Lütfen en az 1 ürün önden fotoğrafı ekleyin.');
 
   isRunning = true;
@@ -1686,13 +1296,12 @@ window.startGenerationPipeline = async function () {
   generatedFiles.clear();
 
   // Toplam adım sayısını hesapla
-  let angleTasksTotal = 0;
+  let totalSteps = 0;
   subPieces.forEach(p => {
     const effType = p.subType === 'inherit' ? mainType : p.subType;
     const views = getViewsForType(effType);
-    angleTasksTotal += views.length ? views.length : 1;
+    totalSteps += views.length ? views.length : 1;
   });
-  let totalSteps = (isSingle ? 0 : 2) + angleTasksTotal;
   let doneSteps = 0;
   const tick = (lbl) => {
     doneSteps++;
@@ -1716,105 +1325,6 @@ window.startGenerationPipeline = async function () {
         `Orijinal Önden (${p.name})`,
         false
       );
-    }
-
-    // 2-3. YALNIZCA KOLEKSİYON MODUNDA: Sahne analizi, boş arka plan (maskeli koruma), sağ/sol dekor ve sahne ürün kesimleri
-    if (!isSingle && masterInfo) {
-      logLine('Koleksiyon modu: Sahne kutuları alınıyor ve maskeli boş oda arka planı hazırlanıyor...');
-      const sceneData = masterCustomBoxes
-        ? { ...masterCustomBoxes, room_summary: 'Kullanıcı kutuları' }
-        : await callModule9Api('detect-scene', 'POST', {
-            imageBase64: masterInfo.apiDataUrl,
-            packType: mainType,
-            packName: packNameRaw,
-            pieceCountHint: subPieces.length
-          });
-      if (sceneData?.fallback) logLine('Not: Ücretsiz Gemini Key girilmediği için tahmini sahne kutuları kullanıldı — kesimleri düzeltmek için "🎯 Sahne Kutularını Seç" ile işaretleyebilirsiniz.');
-      tick(masterCustomBoxes ? 'Kullanıcı sahne kutuları yüklendi' : 'Sahne kutuları tespit edildi');
-
-      const maskRects = [
-        sceneData.left_decor?.box_2d,
-        sceneData.right_decor?.box_2d,
-        ...(sceneData.products || []).map(p => p.box_2d)
-      ].filter(b => Array.isArray(b) && b.length === 4);
-
-      const emptyBgRes = await callModule9Api('generate-empty-bg', 'POST', {
-        imageBase64: masterInfo.apiDataUrl,
-        width: masterInfo.origWidth,
-        height: masterInfo.origHeight,
-        packType: mainType,
-        packName: packNameRaw,
-        maskRects
-      });
-      tick('Orijinal çevre kilitli boş oda arka planı üretildi');
-
-      const bgBlob = await dataUrlToBlob(emptyBgRes.image_data_url);
-      const retryBg = async () => {
-        const r2 = await callModule9Api('generate-empty-bg', 'POST', {
-          imageBase64: masterInfo.apiDataUrl,
-          width: masterInfo.origWidth,
-          height: masterInfo.origHeight,
-          packType: mainType,
-          packName: packNameRaw,
-          maskRects
-        });
-        registerGeneratedFile('WEB/arka_plan.jpg', await dataUrlToBlob(r2.image_data_url), 'Boş Oda Arka Planı', false, retryBg);
-      };
-      registerGeneratedFile('WEB/arka_plan.jpg', bgBlob, 'Boş Oda Arka Planı', false, retryBg);
-
-      const coordsManifest = {
-        masterResolution: `${masterInfo.origWidth}x${masterInfo.origHeight}`,
-        dekor_sol: null,
-        dekor_sag: null,
-        sahne_urunler: []
-      };
-
-      const cutoutItems = [];
-      if (sceneData.left_decor?.box_2d) {
-        cutoutItems.push({ zipPath: 'WEB/dekor_sol.png', box: sceneData.left_decor.box_2d, label: sceneData.left_decor.label || 'Sol Dekor', kind: 'left_decor' });
-      }
-      if (sceneData.right_decor?.box_2d) {
-        cutoutItems.push({ zipPath: 'WEB/dekor_sag.png', box: sceneData.right_decor.box_2d, label: sceneData.right_decor.label || 'Sağ Dekor', kind: 'right_decor' });
-      }
-      (sceneData.products || []).forEach((prod, idx) => {
-        const cleanLabel = String(prod.label || (idx === 0 ? 'Ana Ürün' : `Sahne Ürünü ${idx + 1}`)).trim();
-        const fileName = `sahne_${idx + 1}_${sanitizeFileSlug(cleanLabel)}.png`;
-        cutoutItems.push({
-          zipPath: `WEB/${fileName}`,
-          fileName,
-          box: prod.box_2d,
-          label: cleanLabel,
-          kind: 'product',
-          index: idx + 1
-        });
-      });
-
-      totalSteps += cutoutItems.length;
-      logLine(`${cutoutItems.length} adet sahne kesimi şeffaf PNG olarak hazırlanıyor...`);
-      for (const cItem of cutoutItems) {
-        const isSolidProduct = cItem.kind === 'product';
-        const { blob: cleanPngBlob, coords } = await cutoutWithContext(masterInfo.fullImg, cItem.box, cItem.label, isSolidProduct);
-        const retryCutout = async () => {
-          const { blob: b2 } = await cutoutWithContext(masterInfo.fullImg, cItem.box, cItem.label, isSolidProduct);
-          registerGeneratedFile(cItem.zipPath, b2, cItem.label, true, retryCutout);
-        };
-        registerGeneratedFile(cItem.zipPath, cleanPngBlob, cItem.label, true, retryCutout);
-
-        if (cItem.kind === 'left_decor') coordsManifest.dekor_sol = { file: 'dekor_sol.png', ...coords };
-        else if (cItem.kind === 'right_decor') coordsManifest.dekor_sag = { file: 'dekor_sag.png', ...coords };
-        else coordsManifest.sahne_urunler.push({ file: cItem.fileName, label: cItem.label, ...coords });
-
-        tick(`Şeffaf kesim hazır: ${cItem.label}`);
-      }
-
-      registerGeneratedFile(
-        'WEB/sahne_koordinatlar.json',
-        new Blob([JSON.stringify(coordsManifest, null, 2)], { type: 'application/json' }),
-        'Koordinat JSON',
-        false
-      );
-    } else {
-      logLine('Tekil ürün modu: Web sahne/dekor animasyon kesimleri atlandı.');
     }
 
     // 4. Alt ürünler / tekil ürün için açı & tür bazlı görseller
@@ -1896,11 +1406,10 @@ window.startGenerationPipeline = async function () {
             pieceName: piece.name,
             pieceType: effType,
             viewKey: v.key,
-            targetBox: Array.isArray(targetBox) ? targetBox : undefined,
-            hingeSide: piece.hingeSide || 'left'
+            targetBox: Array.isArray(targetBox) ? targetBox : undefined
           });
           const blob = await dataUrlToBlob(res.image_data_url);
-          const qaTag = res.qa_pass === false ? ' [Düşük Skor]' : (res.boundary_locked ? ' [Sınır Kilitli]' : '');
+          const qaTag = res.qa_pass === false ? ' [Düşük Skor]' : '';
           registerGeneratedFile(zipPath, blob, `${piece.name} — ${v.label}${qaTag}`, false, async () => {
             await runAiCall();
           });
@@ -1919,7 +1428,7 @@ window.startGenerationPipeline = async function () {
             tick(`${piece.name}: ${v.label} (kırpma) hazır`);
             return null;
           }
-          logLine(`${piece.name} (${v.label}): Özel kutu işaretlenmediği için AI 85mm netleştirme çalışıyor...`);
+          logLine(`${piece.name} (${v.label}): Merkez seçilmediği için AI 85mm netleştirme çalışıyor...`);
         }
 
         const outUrl = await runAiCall();
@@ -1927,7 +1436,7 @@ window.startGenerationPipeline = async function () {
         return outUrl;
       };
 
-      // Tüm açılar ve kapak açma kareleri yalnızca saf önden fotoğraftan bağımsız üretilir (açı karışması olmaz)
+      // Tüm açılar yalnızca saf önden fotoğraftan bağımsız üretilir (açı karışması olmaz)
       const viewTasks = views.map(v => () => generateOneView(v));
       await runPool(viewTasks, _isLocalMode ? 1 : 2);
     }
