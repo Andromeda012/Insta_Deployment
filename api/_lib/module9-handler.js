@@ -34,6 +34,11 @@ const SUPPORTED_ASPECT_RATIOS = [
 ];
 
 const VIEW_RECIPES = {
+  onden: {
+    label: 'Önden Düz Görünüm (0°)',
+    instruction:
+      'Orbit the physical camera back horizontally inside the EXACT SAME static room from Image 1 until it faces the furniture unit strictly DEAD-ON 0-degree straight front view. Remove perspective skew so front doors/drawers sit horizontally symmetrical with side depth hidden, and keep 100% of furniture design, colors, wood grain, handles, and room background identical.'
+  },
   sag: {
     label: 'Sağ Yan Profil (65°-75°)',
     instruction:
@@ -381,6 +386,77 @@ CRITICAL RULES:
   });
 }
 
+function buildAngleAwareInstruction(viewKey, sourceAngle, angleDeg, baseInstruction) {
+  const sAng = String(sourceAngle || 'front').trim();
+  const deg = clamp(Math.round(Number(angleDeg || 25)), 12, 42);
+  if (sAng !== 'slight_right' && sAng !== 'slight_left') return baseInstruction;
+
+  if (viewKey === 'onden') {
+    const moveDir = sAng === 'slight_right' ? 'LEFT' : 'RIGHT';
+    const hiddenSide = sAng === 'slight_right' ? 'right' : 'left';
+    return `Orbit the physical camera ${deg} degrees back to the ${moveDir} inside the EXACT SAME room from Image 1 until it faces the furniture unit strictly DEAD-ON 0-degree straight front elevation symmetrically, completely flattening the front doors/drawers and hiding the visible ${hiddenSide} outer side wall. Keep the room wall, floor, lighting, handles, wood grain, and colors 100% identical.`;
+  }
+
+  if (viewKey === 'sag_capraz') {
+    if (sAng === 'slight_right') {
+      const delta = clamp(45 - deg, 12, 32);
+      return `Subtle camera orbit ONLY ${delta} degrees further to the RIGHT around this already right-angled furniture unit inside the EXACT SAME room from Image 1 to reach a balanced 35-45 degree right 3/4 view (do NOT over-rotate into a steep flat side profile; keep all front doors and handles clearly visible). Keep room walls, flooring, lighting, and furniture colors 100% unchanged.`;
+    }
+    const swing = Math.min(75, 45 + deg);
+    return `Orbit the physical camera ${swing} degrees to the RIGHT around this slightly left-angled furniture unit inside the EXACT SAME room from Image 1 to reach a clean 35-45 degree right 3/4 view showing both the front facade and right side panel cleanly. Keep room walls, flooring, lighting, door counts, handles, and furniture colors 100% unchanged.`;
+  }
+
+  if (viewKey === 'sol_capraz') {
+    if (sAng === 'slight_left') {
+      const delta = clamp(45 - deg, 12, 32);
+      return `Subtle camera orbit ONLY ${delta} degrees further to the LEFT around this already left-angled furniture unit inside the EXACT SAME room from Image 1 to reach a balanced 35-45 degree left 3/4 view (do NOT over-rotate into a steep flat side profile; keep all front doors and handles clearly visible). Keep room walls, flooring, lighting, and furniture colors 100% unchanged.`;
+    }
+    const swing = Math.min(75, 45 + deg);
+    return `Orbit the physical camera ${swing} degrees to the LEFT around this slightly right-angled furniture unit inside the EXACT SAME room from Image 1 to reach a clean 35-45 degree left 3/4 view showing both the front facade and left side panel cleanly. Keep room walls, flooring, lighting, door counts, handles, and furniture colors 100% unchanged.`;
+  }
+
+  return baseInstruction;
+}
+
+async function handleDetectAngle(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  const apiKey = await resolveGeminiKey(req);
+  if (!apiKey) return res.status(400).json({ ok: false, error: 'GEMINI_API_KEY bulunamadı.' });
+
+  const { mimeType, data } = stripDataUrl(req.body?.imageBase64 || '');
+  if (!data) return res.status(400).json({ ok: false, error: 'Görsel gönderilmedi.' });
+
+  try {
+    const prompt = `Inspect the main furniture piece camera shooting angle horizontally relative to its front facade:
+Return STRICT JSON ONLY: { "sourceAngle": "front|slight_right|slight_left", "angleDeg": 0, "reason": "kısa Türkçe not" }
+Rules:
+- "front": camera faces the front facade squarely (0-8 degrees; neither left nor right outer side wall is visibly angled).
+- "slight_right": camera stands to the RIGHT looking slightly left, so the RIGHT outer side panel/depth is visible (12-48 degrees).
+- "slight_left": camera stands to the LEFT looking slightly right, so the LEFT outer side panel/depth is visible (12-48 degrees).`;
+    const parsed = await callGeminiVisionJson(apiKey, prompt, [{ mimeType, data }], 0.1);
+    const rawAng = String(parsed?.sourceAngle || 'front').trim();
+    const sourceAngle = ['front', 'slight_right', 'slight_left'].includes(rawAng) ? rawAng : 'front';
+    const defDeg = sourceAngle === 'front' ? 0 : 25;
+    const angleDeg = sourceAngle === 'front'
+      ? 0
+      : clamp(Math.round(Number(parsed?.angleDeg ?? defDeg)), 12, 48);
+    return res.status(200).json({
+      ok: true,
+      sourceAngle,
+      angleDeg,
+      reason: String(parsed?.reason || '')
+    });
+  } catch (err) {
+    return res.status(200).json({
+      ok: true,
+      fallback: true,
+      sourceAngle: 'front',
+      angleDeg: 0,
+      reason: 'Açı algılanamadı, varsayılan Önden (0°) seçildi.'
+    });
+  }
+}
+
 async function handleDetectMacro(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const apiKey = await resolveGeminiKey(req);
@@ -525,6 +601,9 @@ async function handleGenerateView(req, res) {
   const anchorImg = req.body?.styleAnchorBase64 ? stripDataUrl(req.body.styleAnchorBase64) : null;
   const aspectRatio = pickClosestAspectRatio(req.body?.width, req.body?.height);
   const skipQa = Boolean(req.body?.skipQa);
+  const sourceAngle = String(req.body?.sourceAngle || 'front').trim();
+  const angleDeg = clamp(Number(req.body?.angleDeg ?? (sourceAngle === 'front' ? 0 : 25)), 0, 48);
+  const actionInstruction = buildAngleAwareInstruction(viewKey, sourceAngle, angleDeg, recipe.instruction);
 
   const buildParts = (extraCorrection = '') => {
     const parts = [
@@ -533,7 +612,7 @@ async function handleGenerateView(req, res) {
 [1. ROOM LOCK] Keep the EXACT room from Image 1 intact: identical wall color/texture/bricks/wainscoting, identical flooring/rug, identical window daylight direction, and identical surrounding/tabletop objects. Do NOT invent a new studio or replace the room.
 [2. PRODUCT LOCK] Keep 100% of the furniture design identical to Image 1: exact color finish, wood grain, door & drawer count, handle hardware, glass framing, lighting, and proportions.
 ${anchorImg?.data ? '[3. CAMERA COHERENCE] Image 2 shows an alternate angle inside the exact same scene; match its continuous room/lighting feel.' : ''}
-[4. CAMERA ACTION] ${recipe.instruction}
+[4. CAMERA ACTION] ${actionInstruction}
 ${extraCorrection ? `[CORRECTION REQUIRED] ${extraCorrection}` : ''}
 [FORBIDDEN] Do NOT redesign handles/doors, replace the room walls or floor, swap decorative props, or add any text/logos/watermarks.`
       },
@@ -606,6 +685,7 @@ export async function handleModule9(req, res) {
     await authenticateRoles(req, ['admin', 'factory', 'social_media']);
 
     if (action === 'save-key') return await handleSaveKey(req, res);
+    if (action === 'detect-angle') return await handleDetectAngle(req, res);
     if (action === 'detect-scene') return await handleDetectScene(req, res);
     if (action === 'detect-macro') return await handleDetectMacro(req, res);
     if (action === 'segment-crop') return await handleSegmentCrop(req, res);

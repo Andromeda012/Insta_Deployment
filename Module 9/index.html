@@ -159,17 +159,28 @@
     }
     .piece-row {
       display: grid;
-      grid-template-columns: 56px 1fr 165px auto 34px;
+      grid-template-columns: 56px 1fr auto 32px;
       gap: 8px;
       align-items: center;
       background: var(--panel-2);
       border: 1px solid var(--border);
-      padding: 8px 10px;
+      padding: 9px 10px;
       border-radius: 10px;
     }
+    .piece-subcontrols {
+      grid-column: 2 / -1;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .piece-subcontrols .select {
+      flex: 1 1 155px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+    }
     @media (max-width: 640px) {
-      .piece-row { grid-template-columns: 48px 1fr 34px; }
-      .piece-row select { grid-column: 1 / -1; }
+      .piece-row { grid-template-columns: 48px 1fr 32px; }
+      .piece-subcontrols { grid-column: 1 / -1; }
     }
     .piece-row img {
       width: 56px;
@@ -438,6 +449,16 @@
         </select>
       </div>
 
+      <div class="field">
+        <label for="defaultSourceAngle">Yüklenen Fotoğrafların Çekim Açısı *</label>
+        <select id="defaultSourceAngle" class="select" onchange="onDefaultAngleChange()">
+          <option value="front">Önden Düz (0° — Tam karşıdan çekilmiş)</option>
+          <option value="slight_right">Sağdan Hafif Açılı (Ürünün sağ yanı görünür)</option>
+          <option value="slight_left">Soldan Hafif Açılı (Ürünün sol yanı görünür)</option>
+          <option value="auto">✨ Otomatik Algıla (AI — Gemini Key varsa)</option>
+        </select>
+      </div>
+
       <div class="field" id="masterImageField">
         <label id="masterImageLabel">Ana Tanıtım Görseli (Opsiyonel — Yalnızca SOSYAL MEDYA İçin)</label>
         <div class="upload-box" onclick="document.getElementById('masterImageInput').click()">
@@ -564,6 +585,7 @@ let subPieces = []; // [{ id, file, name, subType, thumbUrl, origWidth, origHeig
 let generatedFiles = new Map(); // zipPath -> { blob, url, path, label, meta, retryFn }
 let isRunning = false;
 let _isLocalMode = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
+let _visionReady = !_isLocalMode;
 let _boxEditorState = null;
 
 function sanitizeFolderName(name, upper = true) {
@@ -678,6 +700,7 @@ window.checkApiStatus = async function () {
   try {
     const st = await callModule9Api('status', 'GET');
     if (st.local_mode) _isLocalMode = true;
+    _visionReady = _isLocalMode ? Boolean(st.vision_ready) : Boolean(st.key_valid);
     if (_isLocalMode) {
       if (kitBtn) kitBtn.style.display = 'none';
       if (keyBtn) keyBtn.textContent = '🔑 Opsiyonel Kutu Keyi';
@@ -805,6 +828,9 @@ window.handlePiecesFiles = async function (fileList) {
       file: f,
       name: cleanBase || `Ürün ${subPieces.length + 1}`,
       subType: 'inherit',
+      sourceAngle: 'inherit',
+      detectedDeg: 0,
+      generatedFrontDataUrl: null,
       thumbUrl: info.apiDataUrl,
       origWidth: info.origWidth,
       origHeight: info.origHeight,
@@ -822,7 +848,11 @@ window.updatePieceField = function (id, field, val) {
   const item = subPieces.find(p => p.id === id);
   if (!item) return;
   item[field] = val;
-  if (field === 'subType') renderPiecesList();
+  if (field === 'sourceAngle') {
+    item.detectedDeg = 0;
+    item.generatedFrontDataUrl = null;
+  }
+  if (field === 'subType' || field === 'sourceAngle') renderPiecesList();
   window.refreshTreePreview();
 };
 
@@ -841,6 +871,11 @@ window.onMainTypeChange = function () {
   window.refreshTreePreview();
 };
 
+window.onDefaultAngleChange = function () {
+  renderPiecesList();
+  window.refreshTreePreview();
+};
+
 window.onScopeChange = function () {
   const scope = document.getElementById('packScope')?.value || 'collection';
   const isSingle = scope === 'single';
@@ -849,9 +884,20 @@ window.onScopeChange = function () {
   const pLbl = document.getElementById('piecesFieldLabel');
   if (lbl) lbl.textContent = 'Ana Tanıtım Görseli (Opsiyonel — Yalnızca SOSYAL MEDYA İçin)';
   if (hint) hint.textContent = 'Yüklenirse yalnızca SOSYAL MEDYA klasörüne 00_ANA_TANITIM olarak orijinali konur.';
-  if (pLbl) pLbl.textContent = isSingle ? 'Tekil Ürünün Önden Fotoğrafı *' : 'Alt Ürünlerin Önden Fotoğrafları *';
+  if (pLbl) pLbl.textContent = isSingle ? 'Tekil Ürünün Fotoğrafı *' : 'Alt Ürünlerin Fotoğrafları *';
   window.refreshTreePreview();
 };
+
+function getEffectiveAngle(piece, mainAngle) {
+  return (piece?.sourceAngle && piece.sourceAngle !== 'inherit') ? piece.sourceAngle : (mainAngle || 'front');
+}
+
+function formatAngleName(ang) {
+  if (ang === 'slight_right') return 'Sağ Yanı Görünür';
+  if (ang === 'slight_left') return 'Sol Yanı Görünür';
+  if (ang === 'auto') return '✨ Otomatik (AI)';
+  return 'Önden Düz (0°)';
+}
 
 function getViewsForType(type) {
   if (type === 'yatak_basligi') return [];
@@ -862,32 +908,45 @@ function getViewsForType(type) {
 function renderPiecesList() {
   const wrap = document.getElementById('piecesList');
   const mainType = document.getElementById('packType')?.value || 'kahve_kosesi';
+  const mainAngle = document.getElementById('defaultSourceAngle')?.value || 'front';
   if (!subPieces.length) {
-    wrap.innerHTML = `<div style="padding:14px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">Henüz ürün önden fotoğrafı eklenmedi. Üstteki butondan seçin.</div>`;
+    wrap.innerHTML = `<div style="padding:14px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">Henüz ürün fotoğrafı eklenmedi. Üstteki butondan seçin.</div>`;
     return;
   }
   wrap.innerHTML = subPieces.map((p) => {
     const effType = p.subType === 'inherit' ? mainType : p.subType;
+    const effAngle = getEffectiveAngle(p, mainAngle);
+    const curAng = p.sourceAngle || 'inherit';
     const editorViews = getViewsForType(effType).filter(v => ZOOM_VIEW_KEYS.has(v.key));
     const configuredCount = editorViews.filter(v => Array.isArray(p.customZoomBoxes?.[v.key])).length;
     const zoomBtn = editorViews.length
       ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openPieceZoomEditor('${p.id}')" title="Zoom merkez noktalarını seçin" style="${configuredCount ? 'border-color:#22c55e;color:#86efac;' : ''}">🎯 Merkez Zoom (${configuredCount}/${editorViews.length})</button>`
       : `<span style="font-size:11px;color:var(--muted);padding:0 4px;">${effType === 'yatak_basligi' ? 'Ek yok' : 'Sadece açılar'}</span>`;
+    const angBorder = effAngle !== 'front' ? 'border-color:rgba(245,158,11,0.55);color:#fde68a;' : '';
     return `
     <div class="piece-row">
       <img src="${p.thumbUrl}" alt="">
       <input type="text" class="input" value="${p.name.replace(/"/g, '&quot;')}" oninput="updatePieceField('${p.id}','name',this.value)" placeholder="Alt ürün adı">
-      <select class="select" onchange="updatePieceField('${p.id}','subType',this.value)">
-        <option value="inherit" ${p.subType === 'inherit' ? 'selected' : ''}>Ana Türü Kullan</option>
-        <option value="kahve_kosesi" ${p.subType === 'kahve_kosesi' ? 'selected' : ''}>Kahve Köşesi</option>
-        <option value="dolap" ${p.subType === 'dolap' ? 'selected' : ''}>Dolap</option>
-        <option value="sifonyer" ${p.subType === 'sifonyer' ? 'selected' : ''}>Şifonyer</option>
-        <option value="komodin" ${p.subType === 'komodin' ? 'selected' : ''}>Komodin</option>
-        <option value="portmanto" ${p.subType === 'portmanto' ? 'selected' : ''}>Portmanto</option>
-        <option value="yatak_basligi" ${p.subType === 'yatak_basligi' ? 'selected' : ''}>Yatak Başlığı (Ek Üretim Yok)</option>
-      </select>
       ${zoomBtn}
       <button type="button" class="btn-del" onclick="removePiece('${p.id}')" title="Kaldır">✕</button>
+      <div class="piece-subcontrols">
+        <select class="select" onchange="updatePieceField('${p.id}','subType',this.value)">
+          <option value="inherit" ${p.subType === 'inherit' ? 'selected' : ''}>Ana Türü Kullan</option>
+          <option value="kahve_kosesi" ${p.subType === 'kahve_kosesi' ? 'selected' : ''}>Kahve Köşesi</option>
+          <option value="dolap" ${p.subType === 'dolap' ? 'selected' : ''}>Dolap</option>
+          <option value="sifonyer" ${p.subType === 'sifonyer' ? 'selected' : ''}>Şifonyer</option>
+          <option value="komodin" ${p.subType === 'komodin' ? 'selected' : ''}>Komodin</option>
+          <option value="portmanto" ${p.subType === 'portmanto' ? 'selected' : ''}>Portmanto</option>
+          <option value="yatak_basligi" ${p.subType === 'yatak_basligi' ? 'selected' : ''}>Yatak Başlığı (Ek Üretim Yok)</option>
+        </select>
+        <select class="select" style="${angBorder}" onchange="updatePieceField('${p.id}','sourceAngle',this.value)" title="Fotoğrafın çekim açısı (önden değilse sistem önce Önden Düz üretir)">
+          <option value="inherit" ${curAng === 'inherit' ? 'selected' : ''}>Ana Açıyı Kullan (${formatAngleName(mainAngle)})</option>
+          <option value="front" ${curAng === 'front' ? 'selected' : ''}>Önden Düz (0°)</option>
+          <option value="slight_right" ${curAng === 'slight_right' ? 'selected' : ''}>Sağ Yanı Görünür (Sağdan açılı)</option>
+          <option value="slight_left" ${curAng === 'slight_left' ? 'selected' : ''}>Sol Yanı Görünür (Soldan açılı)</option>
+          <option value="auto" ${curAng === 'auto' ? 'selected' : ''}>✨ Otomatik Algıla (AI)</option>
+        </select>
+      </div>
     </div>
   `;
   }).join('');
@@ -898,7 +957,15 @@ window.refreshTreePreview = function () {
   const isSingle = scope === 'single';
   const rootName = sanitizeFolderName(document.getElementById('packName').value || (isSingle ? 'URUN_ADI' : 'KOLEKSIYON_ADI'), true);
   const mainType = document.getElementById('packType').value;
+  const mainAngle = document.getElementById('defaultSourceAngle')?.value || 'front';
   const masterExt = masterFile ? fileExtensionOf(masterFile, 'jpg') : 'jpg';
+
+  const frontLineDesc = (p, ext) => {
+    const ang = getEffectiveAngle(p, mainAngle);
+    if (ang === 'slight_right' || ang === 'slight_left') return `onden.jpg (Önden Düzeltilmiş 0°)`;
+    if (ang === 'auto') return `onden.${ext} (Açılıysa 0° düzeltilir)`;
+    return `onden.${ext} (Orijinal önden)`;
+  };
 
   let lines = [
     `${rootName}/`,
@@ -906,7 +973,7 @@ window.refreshTreePreview = function () {
   ];
 
   if (!subPieces.length) {
-    lines.push(`│   └── [Önden fotoğraf eklenince açı/zoom dosyaları buraya gelir]`);
+    lines.push(`│   └── [Fotoğraf eklenince açı/zoom dosyaları buraya gelir]`);
   } else if (isSingle && subPieces.length === 1) {
     const p = subPieces[0];
     const effType = p.subType === 'inherit' ? mainType : p.subType;
@@ -915,7 +982,7 @@ window.refreshTreePreview = function () {
     if (!views.length) {
       lines.push(`│   └── kendi_gorseli.${ext} (Sadece kendisi)`);
     } else {
-      lines.push(`│   ├── onden.${ext} (Orijinal önden)`);
+      lines.push(`│   ├── ${frontLineDesc(p, ext)}`);
       views.forEach((v, vi) => {
         lines.push(`│   ${vi === views.length - 1 ? '└──' : '├──'} ${v.file} (${v.label})`);
       });
@@ -931,7 +998,7 @@ window.refreshTreePreview = function () {
       if (!views.length) {
         lines.push(`│   ${isLast ? '    ' : '│   '}└── kendi_gorseli.${ext} (Sadece kendisi)`);
       } else {
-        lines.push(`│   ${isLast ? '    ' : '│   '}├── onden.${ext} (Orijinal önden)`);
+        lines.push(`│   ${isLast ? '    ' : '│   '}├── ${frontLineDesc(p, ext)}`);
         views.forEach((v, vi) => {
           lines.push(`│   ${isLast ? '    ' : '│   '}${vi === views.length - 1 ? '└──' : '├──'} ${v.file} (${v.label})`);
         });
@@ -949,7 +1016,7 @@ window.refreshTreePreview = function () {
       lines.push(`    ${idx === subPieces.length - 1 ? '└──' : '├──'} ${String(idx + 1).padStart(2, '0')}_${sanitizeFileSlug(p.name)}_ONDEN.${ext}`);
     });
   } else if (!masterFile) {
-    lines.push(`    └── [Önden fotoğraflar / opsiyonel ana tanıtım buraya gelir]`);
+    lines.push(`    └── [Fotoğraflar / opsiyonel ana tanıtım buraya gelir]`);
   }
   document.getElementById('treePreview').textContent = lines.join('\n');
 };
@@ -1317,9 +1384,10 @@ window.startGenerationPipeline = async function () {
   const isSingle = scope === 'single';
   const packNameRaw = document.getElementById('packName').value.trim();
   const mainType = document.getElementById('packType').value;
+  const mainAngle = document.getElementById('defaultSourceAngle')?.value || 'front';
 
   if (!packNameRaw) return alert('Lütfen Koleksiyon veya Ürün İsmi girin.');
-  if (!subPieces.length) return alert('Lütfen en az 1 ürün önden fotoğrafı ekleyin.');
+  if (!subPieces.length) return alert('Lütfen en az 1 ürün fotoğrafı ekleyin.');
 
   isRunning = true;
   const btn = document.getElementById('btnGenerateZip');
@@ -1329,20 +1397,53 @@ window.startGenerationPipeline = async function () {
   for (const v of generatedFiles.values()) { if (v.url) URL.revokeObjectURL(v.url); }
   generatedFiles.clear();
 
-  // Toplam adım sayısını hesapla
-  let totalSteps = 0;
-  subPieces.forEach(p => {
-    const effType = p.subType === 'inherit' ? mainType : p.subType;
-    const views = getViewsForType(effType);
-    totalSteps += views.length ? views.length : 1;
-  });
-  let doneSteps = 0;
-  const tick = (lbl) => {
-    doneSteps++;
-    setProgress(doneSteps, Math.max(doneSteps, totalSteps), lbl);
-  };
-
   try {
+    setProgress(0, subPieces.length, 'Fotoğraf açıları ve ayarlar hazırlanıyor...');
+
+    // Otomatik açı algılama istenen parçaları önce kontrol et
+    let angleUpdated = false;
+    for (const p of subPieces) {
+      const reqAng = getEffectiveAngle(p, mainAngle);
+      if (reqAng === 'auto') {
+        if (_visionReady) {
+          try {
+            const det = await callModule9Api('detect-angle', 'POST', { imageBase64: p.apiDataUrl });
+            const resolved = ['front', 'slight_right', 'slight_left'].includes(det?.sourceAngle) ? det.sourceAngle : 'front';
+            p.sourceAngle = resolved;
+            p.detectedDeg = Number(det?.angleDeg) || (resolved === 'front' ? 0 : 25);
+            logLine(`${p.name}: AI açı tespiti -> ${formatAngleName(resolved)}${p.detectedDeg ? ` (~${p.detectedDeg}°)` : ''}`);
+          } catch (_) {
+            p.sourceAngle = 'front';
+            p.detectedDeg = 0;
+          }
+        } else {
+          p.sourceAngle = 'front';
+          p.detectedDeg = 0;
+          logLine(`Not (${p.name}): Otomatik açı algılama için Gemini Key girilmediğinden Önden Düz (0°) kabul edildi.`);
+        }
+        angleUpdated = true;
+      }
+    }
+    if (angleUpdated) {
+      renderPiecesList();
+      window.refreshTreePreview();
+    }
+
+    // Toplam adım sayısını hesapla (açılı fotoğraflarda +1 Önden Düz üretimi dahildir)
+    let totalSteps = 0;
+    subPieces.forEach(p => {
+      const effType = p.subType === 'inherit' ? mainType : p.subType;
+      const effAng = getEffectiveAngle(p, mainAngle);
+      const views = getViewsForType(effType);
+      if (!views.length) totalSteps += 1;
+      else totalSteps += views.length + (effAng !== 'front' ? 1 : 0);
+    });
+    let doneSteps = 0;
+    const tick = (lbl) => {
+      doneSteps++;
+      setProgress(doneSteps, Math.max(doneSteps, totalSteps), lbl);
+    };
+
     setProgress(0, totalSteps, 'SOSYAL MEDYA orijinalleri paketleniyor...');
 
     // 1. SOSYAL MEDYA orijinalleri (değiştirilmeden doğrudan konur)
@@ -1356,7 +1457,7 @@ window.startGenerationPipeline = async function () {
       registerGeneratedFile(
         `SOSYAL MEDYA/${String(i + 1).padStart(2, '0')}_${sanitizeFileSlug(p.name)}_ONDEN.${ext}`,
         p.file,
-        `Orijinal Önden (${p.name})`,
+        `Orijinal (${p.name})`,
         false
       );
     }
@@ -1365,11 +1466,15 @@ window.startGenerationPipeline = async function () {
     for (let i = 0; i < subPieces.length; i++) {
       const piece = subPieces[i];
       const effType = piece.subType === 'inherit' ? mainType : piece.subType;
+      const effAngle = getEffectiveAngle(piece, mainAngle);
+      const sourceDeg = piece.detectedDeg || (effAngle === 'front' ? 0 : 25);
       const views = getViewsForType(effType);
       const folder = (isSingle && subPieces.length === 1)
         ? 'WEB'
         : `WEB/${String(i + 1).padStart(2, '0')}_${sanitizeFileSlug(piece.name)}`;
       const ext = fileExtensionOf(piece.file);
+
+      piece.generatedFrontDataUrl = null;
 
       if (!views.length) {
         registerGeneratedFile(`${folder}/kendi_gorseli.${ext}`, piece.file, `${piece.name} (Kendisi)`, false);
@@ -1377,10 +1482,37 @@ window.startGenerationPipeline = async function () {
         continue;
       }
 
-      // Önden orijinal görseli web alt klasörüne de doğrudan dahil et
-      registerGeneratedFile(`${folder}/onden.${ext}`, piece.file, `${piece.name} — Önden (Orijinal)`, false);
+      if (effAngle === 'front') {
+        // Önden orijinal görseli web alt klasörüne doğrudan dahil et
+        registerGeneratedFile(`${folder}/onden.${ext}`, piece.file, `${piece.name} — Önden (Orijinal)`, false);
+        logLine(`${piece.name}: Görseller önden referansla üretiliyor (${views.length} kare)...`);
+      } else {
+        // Kaynak fotoğraf sağdan/soldan açılıysa önce tam 0° Önden Düz üretilir
+        logLine(`${piece.name}: Kaynak fotoğraf açılı (${formatAngleName(effAngle)}, ~${sourceDeg}°) — önce Önden Düz (0°) üretiliyor...`);
+        const runStraightFrontCall = async () => {
+          const resF = await callModule9Api('generate-view', 'POST', {
+            frontImageBase64: piece.apiDataUrl,
+            width: piece.origWidth,
+            height: piece.origHeight,
+            packName: packNameRaw,
+            pieceName: piece.name,
+            pieceType: effType,
+            viewKey: 'onden',
+            sourceAngle: effAngle,
+            angleDeg: sourceDeg
+          });
+          piece.generatedFrontDataUrl = resF.image_data_url;
+          const frontBlob = await dataUrlToBlob(resF.image_data_url);
+          const qaTagF = resF.qa_pass === false ? ' [Düşük Skor]' : '';
+          registerGeneratedFile(`${folder}/onden.jpg`, frontBlob, `${piece.name} — Önden Düz (0°)${qaTagF}`, false, async () => {
+            await runStraightFrontCall();
+          });
+          return resF.image_data_url;
+        };
+        await runStraightFrontCall();
+        tick(`${piece.name}: Önden Düz (0°) hazır`);
+      }
 
-      logLine(`${piece.name}: Görseller saf önden referansla üretiliyor (${views.length} kare)...`);
       const trySmartPixelMacroCrop = async (v) => {
         if (!ZOOM_VIEW_KEYS.has(v.key) || !piece.fullImg) return null;
         const customBox = piece.customZoomBoxes?.[v.key];
@@ -1432,14 +1564,24 @@ window.startGenerationPipeline = async function () {
         const zipPath = `${folder}/${v.file}`;
         const runAiCall = async () => {
           const targetBox = piece.customZoomBoxes?.[v.key] || null;
+          const isOppositeCross =
+            (effAngle === 'slight_right' && v.key === 'sol_capraz') ||
+            (effAngle === 'slight_left' && v.key === 'sag_capraz');
+          const useCanonicalFront = isOppositeCross && Boolean(piece.generatedFrontDataUrl);
+          const refDataUrl = useCanonicalFront ? piece.generatedFrontDataUrl : piece.apiDataUrl;
+          const refAngle = useCanonicalFront ? 'front' : effAngle;
+          const refDeg = useCanonicalFront ? 0 : sourceDeg;
+
           const res = await callModule9Api('generate-view', 'POST', {
-            frontImageBase64: piece.apiDataUrl,
+            frontImageBase64: refDataUrl,
             width: piece.origWidth,
             height: piece.origHeight,
             packName: packNameRaw,
             pieceName: piece.name,
             pieceType: effType,
             viewKey: v.key,
+            sourceAngle: refAngle,
+            angleDeg: refDeg,
             targetBox: Array.isArray(targetBox) ? targetBox : undefined
           });
           const blob = await dataUrlToBlob(res.image_data_url);
@@ -1470,7 +1612,7 @@ window.startGenerationPipeline = async function () {
         return outUrl;
       };
 
-      // Tüm açılar yalnızca saf önden fotoğraftan bağımsız üretilir (açı karışması olmaz)
+      // Tüm açı kareleri kaynak açısına göre yönlendirilir
       const viewTasks = views.map(v => () => generateOneView(v));
       await runPool(viewTasks, _isLocalMode ? 1 : 2);
     }

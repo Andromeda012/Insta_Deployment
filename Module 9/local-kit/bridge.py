@@ -28,6 +28,15 @@ SETTINGS_PATH = HERE / "local_settings.json"
 REMOTE_HTML_URL = "https://erp.globalkapakmobilya.com/Module%209/index.html"
 
 PROMPT_RECIPES = {
+    "onden": {
+        "multi_angle": True,
+        "high_fidelity": False,
+        "prompt": (
+            "Next Scene：将镜头转为正面 Rotate the camera horizontally back to a strictly dead-on "
+            "0-degree straight front elevation facing the center of the furniture symmetrically. "
+            "Keep identical wall texture, floor planks, window daylight, door counts, handles, and furniture colors 100% unchanged."
+        ),
+    },
     "sag": {
         "multi_angle": True,
         "high_fidelity": False,
@@ -130,6 +139,69 @@ PROMPT_RECIPES = {
         ),
     },
 }
+
+
+def build_angle_aware_prompt(view_key: str, source_angle: str, angle_deg: int, base_prompt: str) -> str:
+    """Kaynak fotoğraf hafif sağdan/soldan açılıysa kamera dönüş açısını bozmayacak hedef prompt üretir."""
+    s_ang = str(source_angle or "front").strip()
+    deg = max(12, min(42, int(angle_deg or 25)))
+    if s_ang not in ("slight_right", "slight_left"):
+        return base_prompt
+
+    if view_key == "onden":
+        if s_ang == "slight_right":
+            return (
+                f"Next Scene：将镜头向左旋转{deg}度将镜头转为正面 "
+                f"Rotate the camera {deg} degrees back to the LEFT around the furniture inside the exact same room "
+                "until the camera faces the furniture unit strictly DEAD-ON 0-degree straight front view, flattening perspective "
+                "so the right outer side panel is hidden and the cabinet facade is completely straight and symmetrical. "
+                "Keep identical wall texture, floor planks, lighting, tabletop props, door count, handles, and wood/color unchanged."
+            )
+        return (
+            f"Next Scene：将镜头向右旋转{deg}度将镜头转为正面 "
+            f"Rotate the camera {deg} degrees back to the RIGHT around the furniture inside the exact same room "
+            "until the camera faces the furniture unit strictly DEAD-ON 0-degree straight front view, flattening perspective "
+            "so the left outer side panel is hidden and the cabinet facade is completely straight and symmetrical. "
+            "Keep identical wall texture, floor planks, lighting, tabletop props, door count, handles, and wood/color unchanged."
+        )
+
+    if view_key == "sag_capraz":
+        if s_ang == "slight_right":
+            delta = max(12, min(32, 45 - deg))
+            return (
+                f"Next Scene：将镜头向右旋转{delta}度 "
+                f"Subtle camera orbit ONLY {delta} degrees further to the RIGHT around this already right-angled furniture "
+                "inside the exact same room to reach a balanced 45-degree right 3/4 catalog perspective "
+                "(do NOT over-rotate into a steep flat 90-degree side wall — keep all front doors and handles clearly visible). "
+                "Keep identical wall colors, flooring, daylight direction, and furniture finishes 100% unchanged."
+            )
+        swing = min(75, 45 + deg)
+        return (
+            f"Next Scene：将镜头向右旋转{swing}度 "
+            f"Rotate the camera {swing} degrees to the RIGHT around this left-angled furniture unit inside the exact same room "
+            "to reach a symmetric 45-degree right 3/4 view showing its front doors and right side depth. "
+            "Keep identical wall texture, flooring, door counts, handles, and colors 100% unchanged."
+        )
+
+    if view_key == "sol_capraz":
+        if s_ang == "slight_left":
+            delta = max(12, min(32, 45 - deg))
+            return (
+                f"Next Scene：将镜头向左旋转{delta}度 "
+                f"Subtle camera orbit ONLY {delta} degrees further to the LEFT around this already left-angled furniture "
+                "inside the exact same room to reach a balanced 45-degree left 3/4 catalog perspective "
+                "(do NOT over-rotate into a steep flat 90-degree side wall — keep all front doors and handles clearly visible). "
+                "Keep identical wall colors, flooring, daylight direction, and furniture finishes 100% unchanged."
+            )
+        swing = min(75, 45 + deg)
+        return (
+            f"Next Scene：将镜头向左旋转{swing}度 "
+            f"Rotate the camera {swing} degrees to the LEFT around this right-angled furniture unit inside the exact same room "
+            "to reach a symmetric 45-degree left 3/4 view showing its front doors and left side depth. "
+            "Keep identical wall texture, flooring, door counts, handles, and colors 100% unchanged."
+        )
+
+    return base_prompt
 
 
 def load_saved_gemini_key() -> str:
@@ -772,6 +844,42 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "saved": True})
                 return
 
+            if action == "detect-angle":
+                mime, raw = strip_data_url(body.get("imageBase64") or "")
+                if not raw:
+                    self.send_json(400, {"ok": False, "error": "Görsel eksik"})
+                    return
+                if gkey:
+                    try:
+                        b64 = base64.b64encode(raw).decode("ascii")
+                        prompt = (
+                            'Inspect the main furniture piece camera angle horizontally relative to its front facade.\n'
+                            'Return STRICT JSON ONLY: {"sourceAngle":"front|slight_right|slight_left","angleDeg":0,"reason":"short Turkish note"}\n'
+                            'Rules:\n'
+                            '- "front": straight-on front view (0 to 8 deg; neither left nor right side panel clearly angled).\n'
+                            '- "slight_right": camera stands to the RIGHT looking slightly left, showing the RIGHT outer side panel/depth (12 to 48 deg).\n'
+                            '- "slight_left": camera stands to the LEFT looking slightly right, showing the LEFT outer side panel/depth (12 to 48 deg).\n'
+                            '- "angleDeg": integer estimate (0 for front, 15..45 for slight_right/slight_left).'
+                        )
+                        out = call_gemini_free_json(gkey, prompt, mime, b64)
+                        ang = str(out.get("sourceAngle") or "front").strip()
+                        if ang not in ("front", "slight_right", "slight_left"):
+                            ang = "front"
+                        default_deg = 25 if ang != "front" else 0
+                        deg = max(0, min(50, int(round(float(out.get("angleDeg") if out.get("angleDeg") is not None else default_deg)))))
+                        self.send_json(200, {"ok": True, "sourceAngle": ang, "angleDeg": deg, "reason": str(out.get("reason") or "")})
+                        return
+                    except Exception:
+                        pass
+                self.send_json(200, {
+                    "ok": True,
+                    "fallback": True,
+                    "sourceAngle": "front",
+                    "angleDeg": 0,
+                    "reason": "Gemini Key girilmediği için Varsayılan Önden (0°) kabul edildi.",
+                })
+                return
+
             if action == "detect-scene":
                 mime, raw = strip_data_url(body.get("imageBase64") or "")
                 hint = int(body.get("pieceCountHint") or 2)
@@ -920,10 +1028,17 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     return
 
                 a_mime, a_raw = strip_data_url(body.get("styleAnchorBase64") or "")
+                source_angle = str(body.get("sourceAngle") or "front").strip()
+                try:
+                    angle_deg = int(round(float(body.get("angleDeg") if body.get("angleDeg") is not None else (25 if source_angle in ("slight_right", "slight_left") else 0))))
+                except Exception:
+                    angle_deg = 25 if source_angle in ("slight_right", "slight_left") else 0
+                prompt_text = build_angle_aware_prompt(view_key, source_angle, angle_deg, recipe["prompt"])
+
                 out = run_comfy_qwen_edit(
                     raw,
                     mime,
-                    recipe["prompt"],
+                    prompt_text,
                     recipe["multi_angle"],
                     high_fidelity=bool(recipe.get("high_fidelity")),
                     anchor_bytes=a_raw if a_raw else None,
@@ -932,6 +1047,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {
                     "ok": True,
                     "viewKey": view_key,
+                    "sourceAngle": source_angle,
                     "model": out["model"],
                     "qa_pass": True,
                     "qa_score": 90,
