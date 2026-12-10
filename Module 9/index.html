@@ -442,7 +442,8 @@
         <label for="packType">Ürün / Koleksiyon Türü *</label>
         <select id="packType" class="select" onchange="onMainTypeChange()">
           <option value="kahve_kosesi">Kahve Köşesi (Önden + Sağ/Sol Çapraz + Cam Vitrin Zoom + Tezgâh Zoom)</option>
-          <option value="dolap">Dolap (Önden + Sağ/Sol Çapraz + Kapak Zoom)</option>
+          <option value="yatak_odasi">Yatak Odası (Koleksiyon: Gardırop, Şifonyer, Komodin, Yatak Başlığı)</option>
+          <option value="dolap">Dolap / Gardırop (Önden + Sağ/Sol Çapraz + Kapak Zoom)</option>
           <option value="sifonyer">Şifonyer (Önden + Sağ/Sol Çapraz + Üst Kısım Zoom)</option>
           <option value="komodin">Komodin (Önden + Sağ/Sol Çapraz)</option>
           <option value="portmanto">Portmanto (Önden + Sağ/Sol Çapraz)</option>
@@ -576,6 +577,7 @@ const TYPE_EXTRAS = {
   ],
   komodin: [],
   portmanto: [],
+  yatak_odasi: [],
   yatak_basligi: []
 };
 
@@ -935,7 +937,7 @@ function renderPiecesList() {
         <select class="select" onchange="updatePieceField('${p.id}','subType',this.value)">
           <option value="inherit" ${p.subType === 'inherit' ? 'selected' : ''}>Ana Türü Kullan</option>
           <option value="kahve_kosesi" ${p.subType === 'kahve_kosesi' ? 'selected' : ''}>Kahve Köşesi</option>
-          <option value="dolap" ${p.subType === 'dolap' ? 'selected' : ''}>Dolap</option>
+          <option value="dolap" ${p.subType === 'dolap' ? 'selected' : ''}>Dolap / Gardırop</option>
           <option value="sifonyer" ${p.subType === 'sifonyer' ? 'selected' : ''}>Şifonyer</option>
           <option value="komodin" ${p.subType === 'komodin' ? 'selected' : ''}>Komodin</option>
           <option value="portmanto" ${p.subType === 'portmanto' ? 'selected' : ''}>Portmanto</option>

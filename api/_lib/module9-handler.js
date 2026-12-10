@@ -18,7 +18,7 @@ const ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
 const MODULE9_SETTINGS_KEY = 'module9_settings';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
-const VALID_TYPES = new Set(['kahve_kosesi', 'dolap', 'sifonyer', 'komodin', 'portmanto', 'yatak_basligi']);
+const VALID_TYPES = new Set(['kahve_kosesi', 'yatak_odasi', 'dolap', 'sifonyer', 'komodin', 'portmanto', 'yatak_basligi']);
 
 const SUPPORTED_ASPECT_RATIOS = [
   { label: '1:1', ratio: 1 },
