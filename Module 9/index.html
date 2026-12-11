@@ -378,8 +378,12 @@
     .fix-pill:hover { border-color: rgba(223, 199, 147, 0.45); }
     .fix-pill.active {
       border-color: var(--amber);
-      background: rgba(245, 158, 11, 0.16);
-      color: #fde68a;
+      background: rgba(245, 158, 11, 0.22);
+      color: #fef08a;
+    }
+    .fix-pill.active::before {
+      content: '✓ ';
+      font-weight: 800;
     }
     .fix-list {
       margin-top: 12px;
@@ -662,7 +666,7 @@
 
     <div class="fix-bulk-box">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-        <strong style="font-size:12.5px;color:var(--gold);">Toplu Hata İşaretleme &amp; Ortak Değişiklik Kuralı</strong>
+        <strong style="font-size:12.5px;color:var(--gold);">Toplu Hata İşaretleme &amp; Ortak Değişiklik Kuralı <span style="font-size:11px;font-weight:500;color:#cbd5e1;">(Bir görsel için birden fazla seçebilirsiniz)</span></strong>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="btn btn-secondary btn-sm" onclick="selectFixItems('all')">Tümünü Seç</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="selectFixItems('none')">Seçimi Kaldır</button>
@@ -672,13 +676,18 @@
 
       <div class="fix-chips" id="bulkFixChips">
         <button type="button" class="fix-pill" data-defect="foreground_blocked" onclick="toggleBulkFixDefect('foreground_blocked')">🪵 Önü Kapalı (Dekor/Mobilya)</button>
+        <button type="button" class="fix-pill" data-defect="broken_decor" onclick="toggleBulkFixDefect('broken_decor')">🪴 Etraftaki Bozuk Dekorları Çıkar</button>
         <button type="button" class="fix-pill" data-defect="distortion" onclick="toggleBulkFixDefect('distortion')">🧩 Aşırı Bozulmuş / Orijinalden Sapmış</button>
         <button type="button" class="fix-pill" data-defect="too_far" onclick="toggleBulkFixDefect('too_far')">🔭 Fazla Uzaktan (Katalog Yakını)</button>
         <button type="button" class="fix-pill" data-defect="small_edit" onclick="toggleBulkFixDefect('small_edit')">🎨 Küçük Değişiklik (Renk / Kat / Detay)</button>
       </div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <input type="text" id="bulkFixNote" class="input" style="flex:1;min-width:260px;" placeholder="Toplu değişiklik / kaldırma notu (Örn: Dolabın üstündeki üç katlı yapı tek katlı olacak veya önündeki saksıyı kaldır)">
+        <input type="text" id="bulkFixNote" class="input" style="flex:1;min-width:260px;" placeholder="Toplu değişiklik / kaldırma notu (Örn: Dolabın üstü tek katlı olsun veya etraftaki bozuk vazo/bitki çıkarılsın)">
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:#cbd5e1;cursor:pointer;" title="Açıksa mevcut seçili hataları silmez, yenilerini üstüne ekler">
+          <input type="checkbox" id="bulkFixMergeCheck" checked>
+          <span>Mevcutlara ekle</span>
+        </label>
         <button type="button" class="btn btn-secondary btn-sm" style="border-color:var(--gold);color:var(--gold);" onclick="applyBulkFixToItems(false)">✓ Seçililere Uygula</button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="applyBulkFixToItems(true)">✓ Tüm Listeye Uygula</button>
       </div>
@@ -1854,6 +1863,7 @@ window.startGenerationPipeline = async function () {
 // ============================================================================
 const FIX_DEFECT_LIST = [
   { key: 'foreground_blocked', label: '🪵 Önü Kapalı' },
+  { key: 'broken_decor', label: '🪴 Bozuk Dekoru Çıkar' },
   { key: 'distortion', label: '🧩 Aşırı Bozuk' },
   { key: 'too_far', label: '🔭 Fazla Uzak' },
   { key: 'small_edit', label: '🎨 Küçük Değişiklik' }
@@ -2068,15 +2078,26 @@ window.applyBulkFixToItems = function (applyAll = false) {
   if (!bulkFixDefects.size && !noteVal) {
     return alert('Toplu uygulamak için yukarıdan en az 1 hata seçin veya değişiklik notu yazın.');
   }
+  const mergeMode = Boolean(document.getElementById('bulkFixMergeCheck')?.checked);
   let touched = 0;
   fixBatchItems.forEach(it => {
     if (!applyAll && !it.checked) return;
     if (bulkFixDefects.size) {
-      it.defects = new Set(bulkFixDefects);
+      if (mergeMode) {
+        bulkFixDefects.forEach(d => it.defects.add(d));
+      } else {
+        it.defects = new Set(bulkFixDefects);
+      }
     } else if (noteVal && !it.defects.size) {
       it.defects.add('small_edit');
     }
-    if (noteVal) it.customNote = noteVal;
+    if (noteVal) {
+      if (mergeMode && it.customNote.trim() && !it.customNote.includes(noteVal)) {
+        it.customNote = `${it.customNote.trim()}; ${noteVal}`;
+      } else {
+        it.customNote = noteVal;
+      }
+    }
     touched++;
   });
   if (!touched) return alert('Hiçbir görsel seçili değil.');
@@ -2088,6 +2109,14 @@ window.toggleFixItemChecked = function (id, checked) {
   if (item) item.checked = Boolean(checked);
 };
 
+function updateFixDefectCountDom(item) {
+  const el = document.getElementById(`fxDefectCount_${item.id}`);
+  if (!el) return;
+  const cnt = item.defects.size;
+  el.textContent = cnt ? `${cnt} hata seçili` : 'Seçim yok';
+  el.className = `fix-badge ${cnt ? 'busy' : ''}`;
+}
+
 window.toggleFixItemDefect = function (id, defectKey) {
   const item = fixBatchItems.find(x => x.id === id);
   if (!item) return;
@@ -2095,6 +2124,7 @@ window.toggleFixItemDefect = function (id, defectKey) {
   else item.defects.add(defectKey);
   const pill = document.getElementById(`fxPill_${id}_${defectKey}`);
   if (pill) pill.classList.toggle('active', item.defects.has(defectKey));
+  updateFixDefectCountDom(item);
 };
 
 window.updateFixItemNote = function (id, val) {
@@ -2149,6 +2179,7 @@ function renderFixItemsList() {
   wrap.innerHTML = fixBatchItems.map((it) => {
     const statusCls = it.status === 'done' ? 'ok' : (it.status === 'busy' ? 'busy' : (it.status === 'error' ? 'err' : ''));
     const statusTxt = it.status === 'done' ? '✓ Düzeltildi' : (it.status === 'busy' ? '⏳ Düzeltiliyor...' : (it.status === 'error' ? '✗ Hata' : 'Hazır'));
+    const dCnt = it.defects.size;
     const pillsHtml = FIX_DEFECT_LIST.map(d => {
       const act = it.defects.has(d.key) ? 'active' : '';
       return `<button type="button" id="fxPill_${it.id}_${d.key}" class="fix-pill ${act}" onclick="toggleFixItemDefect('${it.id}','${d.key}')">${d.label}</button>`;
@@ -2164,6 +2195,7 @@ function renderFixItemsList() {
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <strong style="font-size:12px;color:#fff;word-break:break-all;">${escapeEditorAttr(it.relPath)}</strong>
           <span style="font-size:10.5px;color:var(--muted);">${it.origWidth}×${it.origHeight}</span>
+          <span id="fxDefectCount_${it.id}" class="fix-badge ${dCnt ? 'busy' : ''}">${dCnt ? `${dCnt} hata seçili` : 'Seçim yok'}</span>
           <span id="fxStatus_${it.id}" class="fix-badge ${statusCls}" title="${escapeEditorAttr(it.errorMsg)}">${statusTxt}</span>
         </div>
         <div class="fix-chips">${pillsHtml}</div>

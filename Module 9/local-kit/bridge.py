@@ -243,6 +243,15 @@ _TR_EDIT_GLOSSARY = [
     ("ceviz", "walnut wood"),
     ("ayna", "mirror panel"),
     ("cam", "glass panel"),
+    ("dekor", "decorative props and accessories"),
+    ("etrafındaki", "surrounding around the furniture"),
+    ("yanındaki", "beside the furniture"),
+    ("vazo", "decorative vase"),
+    ("tablo", "wall artwork frame"),
+    ("abajur", "table lamp"),
+    ("lamba", "lamp"),
+    ("sepet", "basket"),
+    ("aksesuar", "decorative accessories"),
 ]
 
 
@@ -286,62 +295,79 @@ def translate_fix_note_with_gemini(api_key: str, note: str, defects: list) -> st
 
 
 def build_fix_image_prompt(defects: list, custom_note: str, has_ref: bool, api_key: str = "") -> tuple:
-    """Seçilen hata tiplerine ve referans görsele göre Qwen-Image-Edit komutu ve LoRA modunu oluşturur."""
+    """Seçilen bir veya birden fazla hata tipine ve referans görsele göre Qwen-Image-Edit komutu üretir."""
     dset = set(str(d).strip() for d in (defects or []) if d)
     translated_note = translate_fix_note_with_gemini(api_key, custom_note, list(dset)) if custom_note else ""
-    clauses = []
+    ref_clause = (
+        "Use Image 2 strictly as the authoritative original furniture design reference (match Image 2's exact cabinet body, "
+        "door/drawer count, grooves/fluting, handles, top cornice, plinth/legs, wood tone, and color finish cleanly inside Image 1's scene)."
+        if has_ref
+        else ""
+    )
 
-    if has_ref:
-        clauses.append(
-            "Use Image 2 strictly as the authoritative original furniture design reference (match Image 2's exact cabinet body, "
-            "door/drawer count, grooves/fluting, handles, top cornice, plinth/legs, wood tone, and color finish cleanly inside Image 1's scene)."
-        )
-
+    tasks = []
     if "foreground_blocked" in dset:
-        clauses.append(
+        tasks.append(
             "OBSTRUCTION REMOVAL: Remove ALL foreground objects blocking or overlapping the furniture in Image 1 "
             "(such as potted plants, floor vases, coffee tables, beds, mattresses, blankets/duvets, stools, or props sitting in front of the furniture). "
             "Seamlessly reconstruct the previously hidden cabinet doors, drawers, vertical grooves/moldings, handles, bottom plinth/legs, "
             "and surrounding wooden floor planks cleanly so the entire target furniture unit is 100% unobstructed and visible from top to bottom."
         )
 
+    if "broken_decor" in dset:
+        tasks.append(
+            "SURROUNDING DECOR REMOVAL: Remove unwanted, messy, melted, or AI-distorted decorative props around the room and beside/on top of "
+            "the furniture (such as warped vases, malformed plants, distorted wall frames/artworks, odd lamps, baskets, or side clutter). "
+            "Cleanly reconstruct empty continuous wall surfaces, wooden floor planks, or smooth uncluttered furniture top surfaces behind them "
+            "while keeping 100% of the main furniture piece's structure, doors, handles, and room lighting completely intact."
+        )
+
     if "distortion" in dset:
-        clauses.append(
+        tasks.append(
             "GEOMETRIC & DETAIL RESTORATION: Fix distorted shapes, warped vertical lines, uneven door widths, smeared wood/fluted textures, "
             "or altered handles on the main furniture piece in Image 1. Restore razor-sharp symmetrical catalog cabinet geometry and crisp authentic material finish."
         )
 
     use_multi_angle = False
     if "too_far" in dset:
-        if not ("foreground_blocked" in dset or "small_edit" in dset or "distortion" in dset):
+        if not tasks and "small_edit" not in dset:
             use_multi_angle = True
-            clauses.append(
+            tasks.append(
                 "Next Scene：将镜头向前移动 CATALOG FRAMING ZOOM: Move the camera forward closer toward the main furniture piece so it fills ~70% "
                 "of the studio catalog frame cleanly without cropping off the sides or legs, keeping exact room atmosphere and furniture design identical."
             )
         else:
-            clauses.append(
-                "CATALOG FRAMING: Bring framing closer and cleaner onto the main furniture piece while preserving exact room surroundings and authentic lighting."
+            tasks.append(
+                "CATALOG FRAMING CLOSER: Bring framing noticeably closer and cleaner onto the main furniture piece (~65-75% frame fill) while keeping walls, floor, and lighting realistic."
             )
 
     if "small_edit" in dset or translated_note:
         if translated_note:
-            clauses.append(
-                f"TARGETED PRODUCT EDIT: Keep the camera viewpoint, lighting, room walls, flooring, mirrors, doors, drawers, and all unaffected parts of the furniture "
-                f"100% frozen identical to Image 1, and apply ONLY this specific modification cleanly: {translated_note}."
+            tasks.append(
+                f"TARGETED PRODUCT EDIT: Keep all unaffected parts of the furniture, camera lighting, and room frozen, "
+                f"and execute ONLY this exact edit cleanly: {translated_note}."
             )
         else:
-            clauses.append(
+            tasks.append(
                 "TARGETED REFINEMENT: Refine surface consistency, edge trim, and small finish details while keeping the overall furniture and room 100% identical."
             )
 
-    if not clauses:
-        clauses.append(
+    if not tasks:
+        tasks.append(
             "Clean high-fidelity studio catalog restoration of Image 1 preserving the room lighting, exact furniture structure, and realistic wood/lacquer textures."
         )
 
-    final_prompt = " ".join(clauses) + " Keep realistic studio daylight, clean floor reflections, and zero artificial artifacts."
-    return final_prompt, use_multi_angle
+    if len(tasks) > 1:
+        numbered = " ".join(f"{idx + 1}. {t}" for idx, t in enumerate(tasks))
+        body_prompt = (
+            f"MULTI-FIX COMBINED REPAIR ({len(tasks)} corrections required in ONE single coherent photorealistic image — apply EVERY single numbered item cleanly together): "
+            f"{numbered}"
+        )
+    else:
+        body_prompt = tasks[0]
+
+    parts = [p for p in (ref_clause, body_prompt, "Keep realistic studio daylight, clean floor reflections, and zero artificial artifacts.") if p]
+    return " ".join(parts), use_multi_angle
 
 
 def load_saved_gemini_key() -> str:

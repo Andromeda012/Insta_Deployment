@@ -682,28 +682,35 @@ async function handleFixImage(req, res) {
   const customNote = String(req.body?.customNote || '').trim();
   const aspectRatio = pickClosestAspectRatio(req.body?.width, req.body?.height);
 
-  const clauses = [];
-  if (ref?.data) {
-    clauses.push('[REFERENCE] Use Image 2 as the authoritative original product design reference (exact doors, handles, fluting/moldings, wood finish, proportions).');
-  }
+  const tasks = [];
   if (dset.has('foreground_blocked')) {
-    clauses.push('[UNBLOCK FOREGROUND] Completely remove ALL foreground objects obstructing the furniture in Image 1 (plants, pots, coffee tables, beds/duvets, stools, foreground props) and cleanly reconstruct all hidden doors, drawers, plinth, legs, and floor planks behind them.');
+    tasks.push('[UNBLOCK FOREGROUND] Completely remove ALL foreground objects obstructing the furniture in Image 1 (plants, pots, coffee tables, beds/duvets, stools, foreground props) and cleanly reconstruct all hidden doors, drawers, plinth, legs, and floor planks behind them.');
+  }
+  if (dset.has('broken_decor')) {
+    tasks.push('[SURROUNDING DECOR REMOVAL] Remove unwanted, melted, or AI-distorted decorative props around the room and beside/on top of the furniture (warped vases, malformed plants, distorted wall artworks, odd lamps, baskets) and reconstruct clean walls, floor, or furniture top behind them while keeping the furniture 100% intact.');
   }
   if (dset.has('distortion')) {
-    clauses.push('[RESTORE GEOMETRY] Fix crooked vertical edges, distorted molding, inconsistent handles, or AI artifacts in Image 1 while matching original product structure tightly.');
+    tasks.push('[RESTORE GEOMETRY] Fix crooked vertical edges, distorted molding, inconsistent handles, or AI artifacts in Image 1 while matching original product structure tightly.');
   }
   if (dset.has('too_far')) {
-    clauses.push('[CATALOG ZOOM FRAMING] Move camera framing closer toward the main furniture piece so it prominently fills ~70% of the commercial catalog frame cleanly without clipping sides/legs.');
+    tasks.push('[CATALOG ZOOM FRAMING] Move camera framing closer toward the main furniture piece so it prominently fills ~70% of the commercial catalog frame cleanly without clipping sides/legs.');
   }
   if (dset.has('small_edit') || customNote) {
-    clauses.push(`[TARGETED PRODUCT EDIT] Keep the room, walls, floor, camera framing, lighting, and ALL unaffected furniture parts 100% frozen to Image 1, and apply ONLY: ${customNote || 'subtle finish consistency cleanup'}.`);
+    tasks.push(`[TARGETED PRODUCT EDIT] Keep the room, walls, floor, camera lighting, and ALL unaffected furniture parts frozen to Image 1, and apply ONLY: ${customNote || 'subtle finish consistency cleanup'}.`);
   }
-  if (!clauses.length) {
-    clauses.push('[RESTORATION] Clean studio catalog restoration of Image 1 keeping product geometry and room lighting realistic.');
+  if (!tasks.length) {
+    tasks.push('[RESTORATION] Clean studio catalog restoration of Image 1 keeping product geometry and room lighting realistic.');
   }
 
+  const refBlock = ref?.data
+    ? '[REFERENCE IMAGE 2] Use Image 2 as the authoritative original product design reference (exact doors, handles, fluting/moldings, wood finish, proportions).\n'
+    : '';
+  const bodyBlock = tasks.length > 1
+    ? `MULTI-FIX COMBINED REPAIR (${tasks.length} simultaneous corrections in ONE image — satisfy EVERY item cleanly):\n${tasks.map((t, i) => `${i + 1}. ${t}`).join('\n')}`
+    : tasks[0];
+
   const parts = [
-    { text: `CATALOG IMAGE REPAIR TASK:\n${clauses.join('\n')}\nPreserve authentic natural daylight and crisp photography.` },
+    { text: `CATALOG IMAGE REPAIR TASK:\n${refBlock}${bodyBlock}\nPreserve authentic natural daylight and crisp photography.` },
     { inline_data: { mime_type: broken.mimeType || 'image/jpeg', data: broken.data } }
   ];
   if (ref?.data) parts.push({ inline_data: { mime_type: ref.mimeType || 'image/jpeg', data: ref.data } });
