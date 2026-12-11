@@ -331,6 +331,100 @@
       border-radius: 10px;
     }
     .key-drawer.open { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .fix-dropzone {
+      border: 1.5px dashed rgba(223, 199, 147, 0.4);
+      border-radius: 11px;
+      padding: 14px;
+      background: rgba(255,255,255,0.02);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color .15s, background .15s;
+    }
+    .fix-dropzone.drag-over {
+      border-color: var(--gold);
+      background: rgba(223, 199, 147, 0.08);
+    }
+    .fix-bulk-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      display: grid;
+      gap: 10px;
+    }
+    .fix-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .fix-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: #0b0e14;
+      color: #cbd5e1;
+      cursor: pointer;
+      user-select: none;
+      transition: all .12s;
+    }
+    .fix-pill:hover { border-color: rgba(223, 199, 147, 0.45); }
+    .fix-pill.active {
+      border-color: var(--amber);
+      background: rgba(245, 158, 11, 0.16);
+      color: #fde68a;
+    }
+    .fix-list {
+      margin-top: 12px;
+      display: grid;
+      gap: 8px;
+      max-height: 540px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .fix-row {
+      display: grid;
+      grid-template-columns: 24px 62px 1fr auto;
+      gap: 10px;
+      align-items: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 9px 10px;
+      border-radius: 10px;
+    }
+    @media (max-width: 720px) {
+      .fix-row { grid-template-columns: 24px 52px 1fr; }
+      .fix-row-actions { grid-column: 1 / -1; justify-content: flex-end; }
+    }
+    .fix-thumb {
+      width: 62px;
+      height: 62px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #0b0e14;
+      border: 1px solid var(--border);
+    }
+    .fix-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: #0b0e14;
+    }
+    .fix-badge.ok { color: #86efac; border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.12); }
+    .fix-badge.busy { color: #fde68a; border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.14); }
+    .fix-badge.err { color: #fca5a5; border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.14); }
     .box-modal-wrap {
       position: fixed;
       inset: 0;
@@ -527,6 +621,117 @@
     </h2>
     <div class="output-grid" id="outputGrid"></div>
   </div>
+
+  <!-- HATA AYIKLAMA VE TOPLU DÜZELTME MERKEZİ -->
+  <div class="card" id="fixStudioCard">
+    <h2>
+      <span>4. 🛠️ Hata Ayıklama &amp; Toplu Düzeltme Merkezi <span id="fixLoadedCountBadge" style="font-size:12px;color:#cbd5e1;font-weight:600;">(0 görsel)</span></span>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="clearFixQueue()">Listeyi Temizle</button>
+    </h2>
+
+    <div class="grid-2" style="gap:14px;">
+      <div class="fix-dropzone" id="fixDropZone"
+           ondragover="event.preventDefault(); this.classList.add('drag-over');"
+           ondragleave="this.classList.remove('drag-over');"
+           ondrop="event.preventDefault(); this.classList.remove('drag-over'); handleFixFiles(event.dataTransfer.files, false);">
+        <div style="font-size:13px;font-weight:700;color:#fff;">Hatalı / Düzenlenecek Görselleri Yükleyin (Sınır Yok — 100+ görsel destekli)</div>
+        <div style="font-size:11.5px;color:var(--muted);">Görselleri buraya sürükleyip bırakabilir, toplu dosya seçebilir veya doğrudan ana klasör yükleyerek alt klasör yapısını koruyabilirsiniz.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('fixFilesInput').click()">+ Hatalı Görselleri Seç (Sınırsız)</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('fixFolderInput').click()">📁 Klasör Yükle (Klasör Yapısını Koru)</button>
+        </div>
+        <input type="file" id="fixFilesInput" accept="image/*" multiple style="display:none;" onchange="handleFixFiles(this.files, false)">
+        <input type="file" id="fixFolderInput" accept="image/*" webkitdirectory directory multiple style="display:none;" onchange="handleFixFiles(this.files, true)">
+      </div>
+
+      <div class="field" style="margin-bottom:0;">
+        <label style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Yardımcı Orijinal Görsel (Opsiyonel Global Referans)</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnClearFixGlobalRef" style="display:none;" onclick="clearFixGlobalRef()">Kaldır</button>
+        </label>
+        <div class="upload-box" onclick="document.getElementById('fixGlobalRefInput').click()">
+          <img id="fixGlobalRefThumb" class="master-thumb" alt="Referans" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+          <div>
+            <div id="fixGlobalRefName" style="font-size:13px;font-weight:700;color:#fff;">Orijinal ürün görseli seçin (Opsiyonel)</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Üretime yardımcı olması için referans olarak kullanılır; isterseniz aşağıdan her görsele özel farklı referans da atayabilirsiniz.</div>
+          </div>
+        </div>
+        <input type="file" id="fixGlobalRefInput" accept="image/*" style="display:none;" onchange="handleFixGlobalRef(this.files[0])">
+      </div>
+    </div>
+
+    <div class="fix-bulk-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <strong style="font-size:12.5px;color:var(--gold);">Toplu Hata İşaretleme &amp; Ortak Değişiklik Kuralı</strong>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="selectFixItems('all')">Tümünü Seç</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="selectFixItems('none')">Seçimi Kaldır</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="selectFixItems('unmarked')">Hatasızları Seç</button>
+        </div>
+      </div>
+
+      <div class="fix-chips" id="bulkFixChips">
+        <button type="button" class="fix-pill" data-defect="foreground_blocked" onclick="toggleBulkFixDefect('foreground_blocked')">🪵 Önü Kapalı (Dekor/Mobilya)</button>
+        <button type="button" class="fix-pill" data-defect="distortion" onclick="toggleBulkFixDefect('distortion')">🧩 Aşırı Bozulmuş / Orijinalden Sapmış</button>
+        <button type="button" class="fix-pill" data-defect="too_far" onclick="toggleBulkFixDefect('too_far')">🔭 Fazla Uzaktan (Katalog Yakını)</button>
+        <button type="button" class="fix-pill" data-defect="small_edit" onclick="toggleBulkFixDefect('small_edit')">🎨 Küçük Değişiklik (Renk / Kat / Detay)</button>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input type="text" id="bulkFixNote" class="input" style="flex:1;min-width:260px;" placeholder="Toplu değişiklik / kaldırma notu (Örn: Dolabın üstündeki üç katlı yapı tek katlı olacak veya önündeki saksıyı kaldır)">
+        <button type="button" class="btn btn-secondary btn-sm" style="border-color:var(--gold);color:var(--gold);" onclick="applyBulkFixToItems(false)">✓ Seçililere Uygula</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="applyBulkFixToItems(true)">✓ Tüm Listeye Uygula</button>
+      </div>
+    </div>
+
+    <input type="file" id="fixRowRefInput" accept="image/*" style="display:none;" onchange="handleFixRowRefSelected(this.files[0])">
+
+    <div class="fix-list" id="fixItemsList">
+      <div style="padding:18px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">
+        Henüz düzeltme kuyruğuna görsel eklenmedi. Üstteki butonlardan hatalı görselleri veya klasörünüzü seçin.
+      </div>
+    </div>
+
+    <div style="margin-top:14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding-top:12px;border-top:1px solid var(--border);">
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:#cbd5e1;">
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="fixIncludeCleanCheck">
+          <span>İşaretlenmemiş (hatasız) görselleri de orijinal olarak ZIP'e dahil et</span>
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="fixFastModeCheck">
+          <span>⚡ Hızlı Mod (8 adım — çoklu partide daha hızlı, kapalıysa 18 adım yüksek kalite)</span>
+        </label>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <button type="button" id="btnRunFixBatch" class="btn btn-primary" style="width:auto;" onclick="startFixPipeline()">
+          🔧 İşaretli Hataları Düzelt ve ZIP İndir
+        </button>
+        <button type="button" id="btnDownloadFixZip" class="btn btn-secondary" style="display:none;white-space:nowrap;" onclick="downloadFixZip()">
+          📥 Düzeltilen ZIP İndir
+        </button>
+      </div>
+    </div>
+
+    <div class="progress-wrap" id="fixProgressWrap">
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;">
+        <strong id="fixProgressLabel">Hazırlanıyor...</strong>
+        <span id="fixProgressCount">0 / 0</span>
+      </div>
+      <div class="progress-bar-bg">
+        <div class="progress-bar-fill" id="fixProgressFill"></div>
+      </div>
+      <div class="log-box" id="fixLogBox"></div>
+    </div>
+
+    <div id="fixOutputSection" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+      <h2 style="margin-bottom:8px;">
+        <span>Düzeltilen Görseller (<span id="fixOutputCountBadge">0</span> adet)</span>
+        <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="downloadFixZip()">📦 Düzeltilenleri ZIP İndir</button>
+      </h2>
+      <div class="output-grid" id="fixOutputGrid"></div>
+    </div>
+  </div>
 </div>
 
 <!-- GÖRSEL MERKEZ ZOOM SEÇİCİ MODALI -->
@@ -589,6 +794,7 @@ let isRunning = false;
 let _isLocalMode = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
 let _visionReady = !_isLocalMode;
 let _bridgeSupportsAngleMode = !_isLocalMode;
+let _bridgeSupportsFixMode = !_isLocalMode;
 let _boxEditorState = null;
 
 function sanitizeFolderName(name, upper = true) {
@@ -705,6 +911,7 @@ window.checkApiStatus = async function () {
     if (st.local_mode) _isLocalMode = true;
     _visionReady = _isLocalMode ? Boolean(st.vision_ready) : Boolean(st.key_valid);
     _bridgeSupportsAngleMode = _isLocalMode ? Boolean(st.supports_angle_mode) : true;
+    _bridgeSupportsFixMode = _isLocalMode ? Boolean(st.supports_fix_mode) : true;
     if (_isLocalMode) {
       if (kitBtn) kitBtn.style.display = 'none';
       if (keyBtn) keyBtn.textContent = '🔑 Opsiyonel Kutu Keyi';
@@ -1638,6 +1845,529 @@ window.startGenerationPipeline = async function () {
     alert(`Üretim durduruldu: ${err.message}`);
   } finally {
     isRunning = false;
+    btn.disabled = false;
+  }
+};
+
+// ============================================================================
+// 4. HATA AYIKLAMA & TOPLU DÜZELTME STÜDYO MOTORU (SINIRSIZ GÖRSEL)
+// ============================================================================
+const FIX_DEFECT_LIST = [
+  { key: 'foreground_blocked', label: '🪵 Önü Kapalı' },
+  { key: 'distortion', label: '🧩 Aşırı Bozuk' },
+  { key: 'too_far', label: '🔭 Fazla Uzak' },
+  { key: 'small_edit', label: '🎨 Küçük Değişiklik' }
+];
+
+let fixBatchItems = [];
+let fixGlobalRef = null; // { file, name, thumbUrl }
+let bulkFixDefects = new Set();
+let fixResults = new Map(); // relPath -> { path, blob, url, label, retryFn }
+let isFixRunning = false;
+let _pendingFixRefItemId = null;
+
+function fixLogLine(msg) {
+  const box = document.getElementById('fixLogBox');
+  if (!box) return;
+  const t = new Date().toLocaleTimeString('tr-TR');
+  const div = document.createElement('div');
+  div.textContent = `[${t}] ${msg}`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function setFixProgress(done, total, label) {
+  const wrap = document.getElementById('fixProgressWrap');
+  if (wrap) wrap.style.display = 'block';
+  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  const fill = document.getElementById('fixProgressFill');
+  const lbl = document.getElementById('fixProgressLabel');
+  const cnt = document.getElementById('fixProgressCount');
+  if (fill) fill.style.width = `${pct}%`;
+  if (lbl) lbl.textContent = label || '';
+  if (cnt) cnt.textContent = `${done} / ${total}`;
+}
+
+async function extractFixThumbAndMeta(memFile) {
+  const tmpUrl = URL.createObjectURL(memFile);
+  try {
+    const img = await loadHtmlImage(tmpUrl);
+    const scale = Math.min(1, 150 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d').drawImage(img, 0, 0, w, h);
+    return {
+      origWidth: img.naturalWidth,
+      origHeight: img.naturalHeight,
+      thumbUrl: c.toDataURL('image/jpeg', 0.78)
+    };
+  } finally {
+    try { URL.revokeObjectURL(tmpUrl); } catch (_) {}
+  }
+}
+
+async function encodeFileToApiDataUrl(memFile, maxEdge = 1280) {
+  const tmpUrl = URL.createObjectURL(memFile);
+  try {
+    const img = await loadHtmlImage(tmpUrl);
+    const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d').drawImage(img, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.90);
+  } finally {
+    try { URL.revokeObjectURL(tmpUrl); } catch (_) {}
+  }
+}
+
+async function dataUrlToMatchedBlob(dataUrl, relPath) {
+  if (/\.png$/i.test(relPath || '')) {
+    return await dataUrlToBlob(dataUrl);
+  }
+  const img = await loadHtmlImage(dataUrl);
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth || 1024;
+  c.height = img.naturalHeight || 1024;
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.94));
+}
+
+function dedupeFixRelPath(candidate) {
+  const used = new Set(fixBatchItems.map(x => x.relPath));
+  if (!used.has(candidate)) return candidate;
+  const m = candidate.match(/^(.*?)(\.[^.]+)?$/);
+  const stem = m?.[1] || candidate;
+  const ext = m?.[2] || '';
+  let n = 2;
+  while (used.has(`${stem}_${n}${ext}`)) n++;
+  return `${stem}_${n}${ext}`;
+}
+
+window.handleFixFiles = async function (fileList, preserveFolder) {
+  const rawList = Array.from(fileList || []).filter(f => {
+    if (f?.type && f.type.startsWith('image/')) return true;
+    return /\.(jpe?g|png|webp|bmp)$/i.test(f?.name || '');
+  });
+  if (!rawList.length) return;
+
+  for (let i = 0; i < rawList.length; i += 6) {
+    const chunk = rawList.slice(i, i + 6);
+    const prepared = await Promise.all(chunk.map(async (rawF) => {
+      const origRel = preserveFolder && rawF.webkitRelativePath
+        ? rawF.webkitRelativePath.replace(/^\/+/, '')
+        : rawF.name;
+      const memFile = await materializeFileInMemory(rawF);
+      const meta = await extractFixThumbAndMeta(memFile).catch(() => ({ origWidth: 1024, origHeight: 1024, thumbUrl: '' }));
+      return { memFile, origRel, meta };
+    }));
+    for (const entry of prepared) {
+      const relPath = dedupeFixRelPath(entry.origRel);
+      fixBatchItems.push({
+        id: 'fx_' + Math.random().toString(36).slice(2, 10),
+        file: entry.memFile,
+        relPath,
+        origWidth: entry.meta.origWidth,
+        origHeight: entry.meta.origHeight,
+        thumbUrl: entry.meta.thumbUrl,
+        checked: true,
+        defects: new Set(),
+        customNote: '',
+        refFile: null,
+        refName: '',
+        status: 'pending',
+        errorMsg: ''
+      });
+    }
+  }
+
+  const fIn = document.getElementById('fixFilesInput');
+  const dIn = document.getElementById('fixFolderInput');
+  if (fIn) fIn.value = '';
+  if (dIn) dIn.value = '';
+  renderFixItemsList();
+};
+
+window.handleFixGlobalRef = async function (rawFile) {
+  if (!rawFile) return;
+  const memFile = await materializeFileInMemory(rawFile);
+  const meta = await extractFixThumbAndMeta(memFile).catch(() => ({ thumbUrl: '' }));
+  fixGlobalRef = { file: memFile, name: memFile.name, thumbUrl: meta.thumbUrl };
+  const imgEl = document.getElementById('fixGlobalRefThumb');
+  const nmEl = document.getElementById('fixGlobalRefName');
+  const clrBtn = document.getElementById('btnClearFixGlobalRef');
+  if (imgEl && meta.thumbUrl) imgEl.src = meta.thumbUrl;
+  if (nmEl) nmEl.textContent = `${memFile.name} (${Math.round(memFile.size / 1024)} KB)`;
+  if (clrBtn) clrBtn.style.display = 'inline-flex';
+  const gIn = document.getElementById('fixGlobalRefInput');
+  if (gIn) gIn.value = '';
+};
+
+window.clearFixGlobalRef = function () {
+  fixGlobalRef = null;
+  const imgEl = document.getElementById('fixGlobalRefThumb');
+  const nmEl = document.getElementById('fixGlobalRefName');
+  const clrBtn = document.getElementById('btnClearFixGlobalRef');
+  if (imgEl) imgEl.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  if (nmEl) nmEl.textContent = 'Orijinal ürün görseli seçin (Opsiyonel)';
+  if (clrBtn) clrBtn.style.display = 'none';
+};
+
+window.pickFixRowRef = function (id) {
+  _pendingFixRefItemId = id;
+  document.getElementById('fixRowRefInput')?.click();
+};
+
+window.handleFixRowRefSelected = async function (rawFile) {
+  const id = _pendingFixRefItemId;
+  _pendingFixRefItemId = null;
+  const inp = document.getElementById('fixRowRefInput');
+  if (inp) inp.value = '';
+  if (!rawFile || !id) return;
+  const item = fixBatchItems.find(x => x.id === id);
+  if (!item) return;
+  const memFile = await materializeFileInMemory(rawFile);
+  item.refFile = memFile;
+  item.refName = memFile.name;
+  renderFixItemsList();
+};
+
+window.clearFixRowRef = function (id) {
+  const item = fixBatchItems.find(x => x.id === id);
+  if (!item) return;
+  item.refFile = null;
+  item.refName = '';
+  renderFixItemsList();
+};
+
+window.toggleBulkFixDefect = function (key) {
+  if (bulkFixDefects.has(key)) bulkFixDefects.delete(key);
+  else bulkFixDefects.add(key);
+  document.querySelectorAll('#bulkFixChips .fix-pill').forEach(btn => {
+    btn.classList.toggle('active', bulkFixDefects.has(btn.dataset.defect));
+  });
+};
+
+window.selectFixItems = function (mode) {
+  fixBatchItems.forEach(it => {
+    if (mode === 'all') it.checked = true;
+    else if (mode === 'none') it.checked = false;
+    else if (mode === 'unmarked') it.checked = it.defects.size === 0 && !it.customNote.trim();
+  });
+  renderFixItemsList();
+};
+
+window.applyBulkFixToItems = function (applyAll = false) {
+  if (!fixBatchItems.length) return alert('Önce düzeltilecek görselleri yükleyin.');
+  const noteVal = String(document.getElementById('bulkFixNote')?.value || '').trim();
+  if (!bulkFixDefects.size && !noteVal) {
+    return alert('Toplu uygulamak için yukarıdan en az 1 hata seçin veya değişiklik notu yazın.');
+  }
+  let touched = 0;
+  fixBatchItems.forEach(it => {
+    if (!applyAll && !it.checked) return;
+    if (bulkFixDefects.size) {
+      it.defects = new Set(bulkFixDefects);
+    } else if (noteVal && !it.defects.size) {
+      it.defects.add('small_edit');
+    }
+    if (noteVal) it.customNote = noteVal;
+    touched++;
+  });
+  if (!touched) return alert('Hiçbir görsel seçili değil.');
+  renderFixItemsList();
+};
+
+window.toggleFixItemChecked = function (id, checked) {
+  const item = fixBatchItems.find(x => x.id === id);
+  if (item) item.checked = Boolean(checked);
+};
+
+window.toggleFixItemDefect = function (id, defectKey) {
+  const item = fixBatchItems.find(x => x.id === id);
+  if (!item) return;
+  if (item.defects.has(defectKey)) item.defects.delete(defectKey);
+  else item.defects.add(defectKey);
+  const pill = document.getElementById(`fxPill_${id}_${defectKey}`);
+  if (pill) pill.classList.toggle('active', item.defects.has(defectKey));
+};
+
+window.updateFixItemNote = function (id, val) {
+  const item = fixBatchItems.find(x => x.id === id);
+  if (item) item.customNote = val;
+};
+
+window.removeFixItem = function (id) {
+  fixBatchItems = fixBatchItems.filter(x => x.id !== id);
+  renderFixItemsList();
+};
+
+window.clearFixQueue = function () {
+  if (isFixRunning) return;
+  fixBatchItems = [];
+  for (const v of fixResults.values()) { if (v.url) URL.revokeObjectURL(v.url); }
+  fixResults.clear();
+  document.getElementById('fixOutputSection').style.display = 'none';
+  document.getElementById('btnDownloadFixZip').style.display = 'none';
+  renderFixItemsList();
+};
+
+function updateFixBadgeDom(item) {
+  const el = document.getElementById(`fxStatus_${item.id}`);
+  if (!el) return;
+  if (item.status === 'done') {
+    el.className = 'fix-badge ok';
+    el.textContent = '✓ Düzeltildi';
+  } else if (item.status === 'busy') {
+    el.className = 'fix-badge busy';
+    el.textContent = '⏳ Düzeltiliyor...';
+  } else if (item.status === 'error') {
+    el.className = 'fix-badge err';
+    el.textContent = '✗ Hata';
+    el.title = item.errorMsg || '';
+  } else {
+    el.className = 'fix-badge';
+    el.textContent = 'Hazır';
+  }
+}
+
+function renderFixItemsList() {
+  const wrap = document.getElementById('fixItemsList');
+  const badge = document.getElementById('fixLoadedCountBadge');
+  if (badge) badge.textContent = `(${fixBatchItems.length} görsel)`;
+  if (!wrap) return;
+  if (!fixBatchItems.length) {
+    wrap.innerHTML = `<div style="padding:18px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">Henüz düzeltme kuyruğuna görsel eklenmedi. Üstteki butonlardan hatalı görselleri veya klasörünüzü seçin.</div>`;
+    return;
+  }
+
+  wrap.innerHTML = fixBatchItems.map((it) => {
+    const statusCls = it.status === 'done' ? 'ok' : (it.status === 'busy' ? 'busy' : (it.status === 'error' ? 'err' : ''));
+    const statusTxt = it.status === 'done' ? '✓ Düzeltildi' : (it.status === 'busy' ? '⏳ Düzeltiliyor...' : (it.status === 'error' ? '✗ Hata' : 'Hazır'));
+    const pillsHtml = FIX_DEFECT_LIST.map(d => {
+      const act = it.defects.has(d.key) ? 'active' : '';
+      return `<button type="button" id="fxPill_${it.id}_${d.key}" class="fix-pill ${act}" onclick="toggleFixItemDefect('${it.id}','${d.key}')">${d.label}</button>`;
+    }).join('');
+    const refCtrl = it.refFile
+      ? `<button type="button" class="btn btn-secondary btn-sm" style="border-color:#22c55e;color:#86efac;" onclick="clearFixRowRef('${it.id}')" title="Özel referansı kaldır (${escapeEditorAttr(it.refName)})">📎 ${escapeEditorAttr(it.refName.slice(0, 14))} ✕</button>`
+      : `<button type="button" class="btn btn-secondary btn-sm" onclick="pickFixRowRef('${it.id}')" title="Sadece bu görsel için özel orijinal referans yükle">📎 Referans</button>`;
+    return `
+    <div class="fix-row">
+      <input type="checkbox" ${it.checked ? 'checked' : ''} onchange="toggleFixItemChecked('${it.id}', this.checked)">
+      <img class="fix-thumb" src="${it.thumbUrl}" alt="">
+      <div style="display:grid;gap:6px;min-width:0;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:12px;color:#fff;word-break:break-all;">${escapeEditorAttr(it.relPath)}</strong>
+          <span style="font-size:10.5px;color:var(--muted);">${it.origWidth}×${it.origHeight}</span>
+          <span id="fxStatus_${it.id}" class="fix-badge ${statusCls}" title="${escapeEditorAttr(it.errorMsg)}">${statusTxt}</span>
+        </div>
+        <div class="fix-chips">${pillsHtml}</div>
+        <input type="text" class="input" style="padding:6px 9px;font-size:12px;" value="${escapeEditorAttr(it.customNote)}" oninput="updateFixItemNote('${it.id}', this.value)" placeholder="Özel düzeltme / değişiklik notu (opsiyonel)">
+      </div>
+      <div class="fix-row-actions" style="display:flex;align-items:center;gap:6px;">
+        ${refCtrl}
+        <button type="button" class="btn-del" onclick="removeFixItem('${it.id}')" title="Listeden çıkar">✕</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function registerFixResult(relPath, blob, label, retryFn = null) {
+  const prev = fixResults.get(relPath);
+  if (prev?.url) URL.revokeObjectURL(prev.url);
+  const url = URL.createObjectURL(blob);
+  fixResults.set(relPath, { path: relPath, blob, url, label, retryFn });
+  renderFixOutputGrid();
+}
+
+function renderFixOutputGrid() {
+  const sec = document.getElementById('fixOutputSection');
+  const grid = document.getElementById('fixOutputGrid');
+  const badge = document.getElementById('fixOutputCountBadge');
+  if (!sec || !grid) return;
+  if (badge) badge.textContent = String(fixResults.size);
+  if (!fixResults.size) { sec.style.display = 'none'; return; }
+  sec.style.display = 'block';
+  grid.innerHTML = '';
+  for (const [relPath, entry] of fixResults.entries()) {
+    const card = document.createElement('div');
+    card.className = 'out-card';
+    const img = document.createElement('img');
+    img.src = entry.url;
+    img.className = 'out-thumb';
+    img.alt = relPath;
+    card.appendChild(img);
+
+    const meta = document.createElement('div');
+    meta.className = 'out-meta';
+    const pEl = document.createElement('div');
+    pEl.className = 'out-path';
+    pEl.textContent = relPath;
+    meta.appendChild(pEl);
+
+    const sub = document.createElement('div');
+    sub.className = 'out-sub';
+    const lbl = document.createElement('span');
+    lbl.textContent = entry.label;
+    sub.appendChild(lbl);
+    if (typeof entry.retryFn === 'function') {
+      const rBtn = document.createElement('button');
+      rBtn.type = 'button';
+      rBtn.className = 'btn btn-secondary btn-sm';
+      rBtn.textContent = '↻ Yenile';
+      rBtn.onclick = async () => {
+        rBtn.disabled = true;
+        rBtn.textContent = '...';
+        try { await entry.retryFn(); } catch (e) { alert(e.message); }
+        finally { rBtn.disabled = false; rBtn.textContent = '↻ Yenile'; }
+      };
+      sub.appendChild(rBtn);
+    }
+    meta.appendChild(sub);
+    card.appendChild(meta);
+    grid.appendChild(card);
+  }
+}
+
+window.downloadFixZip = async function () {
+  if (!fixResults.size) return;
+  const zip = new JSZip();
+  for (const [relPath, entry] of fixResults.entries()) {
+    let data = entry.blob;
+    try {
+      data = await entry.blob.arrayBuffer();
+    } catch (err1) {
+      if (entry.url) {
+        const r = await fetch(entry.url);
+        data = await r.arrayBuffer();
+      } else {
+        throw err1;
+      }
+    }
+    zip.file(`DUZELTILENLER/${relPath}`, data);
+  }
+  const content = await zip.generateAsync({ type: 'blob' });
+  const a = document.createElement('a');
+  const dlUrl = URL.createObjectURL(content);
+  a.href = dlUrl;
+  a.download = `DUZELTILEN_GORSELLER_${new Date().toISOString().slice(0, 10)}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(dlUrl);
+    a.remove();
+  }, 60000);
+};
+
+window.startFixPipeline = async function () {
+  if (isFixRunning) return;
+  if (!fixBatchItems.length) return alert('Önce düzeltilecek görselleri yükleyin.');
+  const targets = fixBatchItems.filter(it => it.defects.size > 0 || it.customNote.trim().length > 0);
+  if (!targets.length) {
+    return alert('Hiçbir görselde hata/değişiklik işaretlenmemiş. Yukarıdan topluca veya her görselden hata işaretleyin.');
+  }
+
+  isFixRunning = true;
+  const btn = document.getElementById('btnRunFixBatch');
+  btn.disabled = true;
+  document.getElementById('fixLogBox').innerHTML = '';
+  document.getElementById('btnDownloadFixZip').style.display = 'none';
+  for (const v of fixResults.values()) { if (v.url) URL.revokeObjectURL(v.url); }
+  fixResults.clear();
+
+  const includeClean = Boolean(document.getElementById('fixIncludeCleanCheck')?.checked);
+  const fastMode = Boolean(document.getElementById('fixFastModeCheck')?.checked);
+  let doneCount = 0;
+  let errorCount = 0;
+
+  try {
+    if (includeClean) {
+      fixBatchItems.forEach(it => {
+        if (it.defects.size === 0 && !it.customNote.trim()) {
+          registerFixResult(it.relPath, it.file, 'Orijinal (Dokunulmadı)');
+        }
+      });
+    }
+
+    setFixProgress(0, targets.length, `Toplu düzeltme başlıyor (${targets.length} görsel)...`);
+    fixLogLine(`${targets.length} görsel için düzeltme başlatıldı (${fastMode ? '8 adım Hızlı Mod' : '18 adım Yüksek Kalite'})...`);
+
+    const runOneFix = async (item) => {
+      const defectList = Array.from(item.defects);
+      const customNote = String(item.customNote || '').trim();
+      const labelTxt = defectList.map(k => FIX_DEFECT_LIST.find(d => d.key === k)?.label || k).join(', ') || 'Özel Düzenleme';
+
+      const executeSingle = async () => {
+        item.status = 'busy';
+        item.errorMsg = '';
+        updateFixBadgeDom(item);
+        const brokenDataUrl = await encodeFileToApiDataUrl(item.file, 1280);
+        const refFileObj = item.refFile || fixGlobalRef?.file || null;
+        const refDataUrl = refFileObj ? await encodeFileToApiDataUrl(refFileObj, 1280) : undefined;
+
+        let res;
+        try {
+          res = await callModule9Api('fix-image', 'POST', {
+            brokenImageBase64: brokenDataUrl,
+            referenceImageBase64: refDataUrl,
+            defects: defectList,
+            customNote,
+            pieceName: item.relPath,
+            width: item.origWidth,
+            height: item.origHeight,
+            fastMode
+          });
+        } catch (apiErr) {
+          if (/desteklenmeyen yerel aksiyon|bilinmeyen modül 9/i.test(String(apiErr?.message || ''))) {
+            throw new Error('Yerel köprü (bridge.py) henüz fix-image desteğine güncellenmemiş. Lütfen siyah bridge penceresini kapatıp 2_BASLAT_MODUL9_YEREL.bat dosyasını yeniden çalıştırın (otomatik güncellenir).');
+          }
+          throw apiErr;
+        }
+        const outBlob = await dataUrlToMatchedBlob(res.image_data_url, item.relPath);
+        item.status = 'done';
+        updateFixBadgeDom(item);
+        registerFixResult(item.relPath, outBlob, `Düzeltildi (${labelTxt})`, async () => {
+          await executeSingle();
+        });
+      };
+
+      try {
+        await executeSingle();
+        fixLogLine(`✓ Tamamlandı: ${item.relPath}`);
+      } catch (err) {
+        errorCount++;
+        item.status = 'error';
+        item.errorMsg = err.message || 'Bilinmeyen hata';
+        updateFixBadgeDom(item);
+        fixLogLine(`✗ Hata (${item.relPath}): ${item.errorMsg}`);
+        if (/henüz fix-image/i.test(item.errorMsg)) throw err;
+      } finally {
+        doneCount++;
+        setFixProgress(doneCount, targets.length, `${doneCount} / ${targets.length} işlendi`);
+      }
+    };
+
+    const tasks = targets.map(it => () => runOneFix(it));
+    await runPool(tasks, _isLocalMode ? 1 : 2);
+
+    setFixProgress(targets.length, targets.length, errorCount ? `Tamamlandı (${errorCount} hatalı)` : 'Tamamlandı! ZIP indiriliyor...');
+    if (fixResults.size) {
+      document.getElementById('btnDownloadFixZip').style.display = 'inline-flex';
+      fixLogLine(`Toplu işlem bitti (${fixResults.size} görsel ZIP'e paketleniyor)...`);
+      await window.downloadFixZip();
+    } else {
+      alert('Hiçbir görsel başarıyla düzeltilemedi. Lütfen günlük (log) mesajlarını kontrol edin.');
+    }
+  } catch (fatalErr) {
+    fixLogLine(`DURDURULDU: ${fatalErr.message}`);
+    alert(fatalErr.message);
+  } finally {
+    isFixRunning = false;
     btn.disabled = false;
   }
 };

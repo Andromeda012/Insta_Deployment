@@ -668,6 +668,56 @@ ${extraCorrection ? `[CORRECTION REQUIRED] ${extraCorrection}` : ''}
   });
 }
 
+async function handleFixImage(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  const apiKey = await resolveGeminiKey(req);
+  if (!apiKey) return res.status(400).json({ ok: false, error: 'GEMINI_API_KEY bulunamadı.' });
+
+  const broken = stripDataUrl(req.body?.brokenImageBase64 || '');
+  if (!broken.data) return res.status(400).json({ ok: false, error: 'Düzeltilecek görsel gönderilmedi.' });
+
+  const ref = req.body?.referenceImageBase64 ? stripDataUrl(req.body.referenceImageBase64) : null;
+  const defects = Array.isArray(req.body?.defects) ? req.body.defects.map(String) : [];
+  const dset = new Set(defects);
+  const customNote = String(req.body?.customNote || '').trim();
+  const aspectRatio = pickClosestAspectRatio(req.body?.width, req.body?.height);
+
+  const clauses = [];
+  if (ref?.data) {
+    clauses.push('[REFERENCE] Use Image 2 as the authoritative original product design reference (exact doors, handles, fluting/moldings, wood finish, proportions).');
+  }
+  if (dset.has('foreground_blocked')) {
+    clauses.push('[UNBLOCK FOREGROUND] Completely remove ALL foreground objects obstructing the furniture in Image 1 (plants, pots, coffee tables, beds/duvets, stools, foreground props) and cleanly reconstruct all hidden doors, drawers, plinth, legs, and floor planks behind them.');
+  }
+  if (dset.has('distortion')) {
+    clauses.push('[RESTORE GEOMETRY] Fix crooked vertical edges, distorted molding, inconsistent handles, or AI artifacts in Image 1 while matching original product structure tightly.');
+  }
+  if (dset.has('too_far')) {
+    clauses.push('[CATALOG ZOOM FRAMING] Move camera framing closer toward the main furniture piece so it prominently fills ~70% of the commercial catalog frame cleanly without clipping sides/legs.');
+  }
+  if (dset.has('small_edit') || customNote) {
+    clauses.push(`[TARGETED PRODUCT EDIT] Keep the room, walls, floor, camera framing, lighting, and ALL unaffected furniture parts 100% frozen to Image 1, and apply ONLY: ${customNote || 'subtle finish consistency cleanup'}.`);
+  }
+  if (!clauses.length) {
+    clauses.push('[RESTORATION] Clean studio catalog restoration of Image 1 keeping product geometry and room lighting realistic.');
+  }
+
+  const parts = [
+    { text: `CATALOG IMAGE REPAIR TASK:\n${clauses.join('\n')}\nPreserve authentic natural daylight and crisp photography.` },
+    { inline_data: { mime_type: broken.mimeType || 'image/jpeg', data: broken.data } }
+  ];
+  if (ref?.data) parts.push({ inline_data: { mime_type: ref.mimeType || 'image/jpeg', data: ref.data } });
+
+  const generated = await callGeminiImageModel(apiKey, parts, aspectRatio, !Boolean(req.body?.fastMode));
+  return res.status(200).json({
+    ok: true,
+    model: generated.model,
+    defects,
+    aspectRatio,
+    image_data_url: `data:${generated.mimeType};base64,${generated.data}`
+  });
+}
+
 export async function handleModule9(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -691,6 +741,7 @@ export async function handleModule9(req, res) {
     if (action === 'segment-crop') return await handleSegmentCrop(req, res);
     if (action === 'generate-empty-bg') return await handleGenerateEmptyBg(req, res);
     if (action === 'generate-view') return await handleGenerateView(req, res);
+    if (action === 'fix-image') return await handleFixImage(req, res);
 
     return res.status(400).json({ ok: false, error: `Bilinmeyen Modül 9 aksiyonu: ${action}` });
   } catch (err) {

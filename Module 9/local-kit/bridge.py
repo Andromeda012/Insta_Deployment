@@ -204,6 +204,146 @@ def build_angle_aware_prompt(view_key: str, source_angle: str, angle_deg: int, b
     return base_prompt
 
 
+_TR_EDIT_GLOSSARY = [
+    ("üç katlı", "3-tiered stepped"),
+    ("3 katlı", "3-tiered stepped"),
+    ("iki katlı", "2-tiered stepped"),
+    ("2 katlı", "2-tiered stepped"),
+    ("tek katlı", "single flat 1-tier thin"),
+    ("1 katlı", "single flat 1-tier thin"),
+    ("katlı yapı", "tiered crown molding structure"),
+    ("taç", "top cornice molding"),
+    ("üstündeki", "on top of"),
+    ("üst kısım", "top section"),
+    ("alt kısım", "bottom plinth/base"),
+    ("gardırop", "wardrobe cabinet"),
+    ("dolap", "cabinet wardrobe"),
+    ("komodin", "nightstand"),
+    ("şifonyer", "dresser"),
+    ("konsol", "sideboard console"),
+    ("önündeki", "standing in front of"),
+    ("önünü", "in front of the furniture"),
+    ("kaldır", "completely remove"),
+    ("sil", "completely remove"),
+    ("saksı", "potted plant"),
+    ("bitki", "indoor plant"),
+    ("sehpa", "coffee table"),
+    ("yorgan", "bed blanket/duvet"),
+    ("yatak", "bed frame and bedding"),
+    ("kulplar", "handles"),
+    ("kulp", "handle hardware"),
+    ("kapak", "door panel"),
+    ("çekmece", "drawer"),
+    ("ayak", "legs"),
+    ("renk", "color finish"),
+    ("beyaz", "pure matte white"),
+    ("siyah", "matte black"),
+    ("ahşap", "natural wood"),
+    ("meşe", "light natural oak wood"),
+    ("ceviz", "walnut wood"),
+    ("ayna", "mirror panel"),
+    ("cam", "glass panel"),
+]
+
+
+def normalize_tr_fix_note(note: str) -> str:
+    txt = str(note or "").strip()
+    if not txt:
+        return ""
+    lower = txt.lower()
+    hints = []
+    for tr_k, en_v in _TR_EDIT_GLOSSARY:
+        if tr_k in lower:
+            hints.append(f"{tr_k} = {en_v}")
+    hint_str = ("; ".join(hints[:12])) if hints else ""
+    return f"{txt} ({hint_str})" if hint_str else txt
+
+
+def translate_fix_note_with_gemini(api_key: str, note: str, defects: list) -> str:
+    txt = str(note or "").strip()
+    if not txt or not api_key:
+        return normalize_tr_fix_note(txt)
+    try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={urllib.parse.quote(api_key)}"
+        prompt = (
+            "Translate this Turkish furniture catalog image fix/edit instruction into concise, ultra-precise English image-editing prose "
+            "for Qwen-Image-Edit. Keep ALL untouched cabinet parts frozen. Return plain English text only (no markdown, no quotes).\n"
+            f"Defect flags: {', '.join(defects)}\n"
+            f"User Turkish note: {txt}"
+        )
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.1},
+        }
+        res = http_json(url, method="POST", payload=payload, timeout=15)
+        for p in res.get("candidates", [{}])[0].get("content", {}).get("parts", []):
+            val = str(p.get("text") or "").strip()
+            if val:
+                return val
+    except Exception:
+        pass
+    return normalize_tr_fix_note(txt)
+
+
+def build_fix_image_prompt(defects: list, custom_note: str, has_ref: bool, api_key: str = "") -> tuple:
+    """Seçilen hata tiplerine ve referans görsele göre Qwen-Image-Edit komutu ve LoRA modunu oluşturur."""
+    dset = set(str(d).strip() for d in (defects or []) if d)
+    translated_note = translate_fix_note_with_gemini(api_key, custom_note, list(dset)) if custom_note else ""
+    clauses = []
+
+    if has_ref:
+        clauses.append(
+            "Use Image 2 strictly as the authoritative original furniture design reference (match Image 2's exact cabinet body, "
+            "door/drawer count, grooves/fluting, handles, top cornice, plinth/legs, wood tone, and color finish cleanly inside Image 1's scene)."
+        )
+
+    if "foreground_blocked" in dset:
+        clauses.append(
+            "OBSTRUCTION REMOVAL: Remove ALL foreground objects blocking or overlapping the furniture in Image 1 "
+            "(such as potted plants, floor vases, coffee tables, beds, mattresses, blankets/duvets, stools, or props sitting in front of the furniture). "
+            "Seamlessly reconstruct the previously hidden cabinet doors, drawers, vertical grooves/moldings, handles, bottom plinth/legs, "
+            "and surrounding wooden floor planks cleanly so the entire target furniture unit is 100% unobstructed and visible from top to bottom."
+        )
+
+    if "distortion" in dset:
+        clauses.append(
+            "GEOMETRIC & DETAIL RESTORATION: Fix distorted shapes, warped vertical lines, uneven door widths, smeared wood/fluted textures, "
+            "or altered handles on the main furniture piece in Image 1. Restore razor-sharp symmetrical catalog cabinet geometry and crisp authentic material finish."
+        )
+
+    use_multi_angle = False
+    if "too_far" in dset:
+        if not ("foreground_blocked" in dset or "small_edit" in dset or "distortion" in dset):
+            use_multi_angle = True
+            clauses.append(
+                "Next Scene：将镜头向前移动 CATALOG FRAMING ZOOM: Move the camera forward closer toward the main furniture piece so it fills ~70% "
+                "of the studio catalog frame cleanly without cropping off the sides or legs, keeping exact room atmosphere and furniture design identical."
+            )
+        else:
+            clauses.append(
+                "CATALOG FRAMING: Bring framing closer and cleaner onto the main furniture piece while preserving exact room surroundings and authentic lighting."
+            )
+
+    if "small_edit" in dset or translated_note:
+        if translated_note:
+            clauses.append(
+                f"TARGETED PRODUCT EDIT: Keep the camera viewpoint, lighting, room walls, flooring, mirrors, doors, drawers, and all unaffected parts of the furniture "
+                f"100% frozen identical to Image 1, and apply ONLY this specific modification cleanly: {translated_note}."
+            )
+        else:
+            clauses.append(
+                "TARGETED REFINEMENT: Refine surface consistency, edge trim, and small finish details while keeping the overall furniture and room 100% identical."
+            )
+
+    if not clauses:
+        clauses.append(
+            "Clean high-fidelity studio catalog restoration of Image 1 preserving the room lighting, exact furniture structure, and realistic wood/lacquer textures."
+        )
+
+    final_prompt = " ".join(clauses) + " Keep realistic studio daylight, clean floor reflections, and zero artificial artifacts."
+    return final_prompt, use_multi_angle
+
+
 def load_saved_gemini_key() -> str:
     env_k = os.environ.get("GEMINI_API_KEY", "").strip()
     if len(env_k) > 10:
@@ -815,6 +955,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         "key_valid": True,
                         "vision_ready": bool(gkey),
                         "supports_angle_mode": True,
+                        "supports_fix_mode": True,
                         "image_ready": ready,
                         "active_image_model": "RTX 5070 Ti Yerel (Qwen-Image-Edit)",
                         "message": msg,
@@ -828,6 +969,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         "key_valid": False,
                         "vision_ready": bool(gkey),
                         "supports_angle_mode": True,
+                        "supports_fix_mode": True,
                         "image_ready": False,
                         "message": "ComfyUI (127.0.0.1:8188) henüz açılmadı veya 15 sn bekliyor...",
                     })
@@ -1063,6 +1205,39 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     "model": out["model"],
                     "qa_pass": True,
                     "qa_score": 90,
+                    "image_data_url": out["data_url"],
+                })
+                return
+
+            if action == "fix-image":
+                mime, raw = strip_data_url(body.get("brokenImageBase64") or "")
+                if not raw:
+                    self.send_json(400, {"ok": False, "error": "Düzeltilecek görsel eksik"})
+                    return
+                r_mime, r_raw = strip_data_url(body.get("referenceImageBase64") or "")
+                defects = body.get("defects") if isinstance(body.get("defects"), list) else []
+                custom_note = str(body.get("customNote") or "").strip()
+                fast_mode = bool(body.get("fastMode"))
+
+                prompt_text, use_multi_angle = build_fix_image_prompt(
+                    defects,
+                    custom_note,
+                    has_ref=bool(r_raw),
+                    api_key=gkey,
+                )
+                out = run_comfy_qwen_edit(
+                    raw,
+                    mime,
+                    prompt_text,
+                    use_multi_angle=use_multi_angle,
+                    high_fidelity=not fast_mode,
+                    anchor_bytes=r_raw if r_raw else None,
+                    anchor_mime=r_mime,
+                )
+                self.send_json(200, {
+                    "ok": True,
+                    "model": out["model"],
+                    "defects": defects,
                     "image_data_url": out["data_url"],
                 })
                 return
