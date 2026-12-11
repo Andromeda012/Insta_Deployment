@@ -429,6 +429,81 @@
     .fix-badge.ok { color: #86efac; border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.12); }
     .fix-badge.busy { color: #fde68a; border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.14); }
     .fix-badge.err { color: #fca5a5; border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.14); }
+    .m7-alert-banner {
+      display: none;
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+      font-size: 12.5px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .m7-list {
+      margin-top: 14px;
+      display: grid;
+      gap: 10px;
+      max-height: 620px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .m7-card-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 12px;
+      display: grid;
+      gap: 10px;
+    }
+    .m7-card-head {
+      display: grid;
+      grid-template-columns: 22px 58px 1fr auto;
+      gap: 10px;
+      align-items: center;
+    }
+    .m7-grid-fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 8px;
+    }
+    .m7-grid-fields label {
+      display: grid;
+      gap: 3px;
+      font-size: 10.5px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .m7-grid-fields .input, .m7-grid-fields .select, .m7-piece-row .input, .m7-piece-row .select {
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    .m7-pieces-wrap {
+      border-top: 1px dashed var(--border);
+      padding-top: 8px;
+      display: grid;
+      gap: 6px;
+    }
+    .m7-piece-row {
+      display: grid;
+      grid-template-columns: 44px 1.2fr 165px 150px 100px auto;
+      gap: 6px;
+      align-items: center;
+      background: #0b0e14;
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+      border-radius: 8px;
+    }
+    @media (max-width: 820px) {
+      .m7-piece-row { grid-template-columns: 40px 1fr; }
+    }
+    .m7-missing {
+      border-color: rgba(239, 68, 68, 0.7) !important;
+      background: rgba(239, 68, 68, 0.08) !important;
+    }
     .box-modal-wrap {
       position: fixed;
       inset: 0;
@@ -739,6 +814,90 @@
         <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="downloadFixZip()">📦 Düzeltilenleri ZIP İndir</button>
       </h2>
       <div class="output-grid" id="fixOutputGrid"></div>
+    </div>
+  </div>
+
+  <!-- MODÜL 7 TOPLU KATALOG İÇE AKTARIM MERKEZİ -->
+  <div class="card" id="m7BulkCard">
+    <h2>
+      <span>5. 🚀 Modül 7 Toplu Katalog İçe Aktarımı <span id="m7QueueBadge" style="font-size:12px;color:#cbd5e1;font-weight:600;">(0 kayıt)</span></span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="/Module%207/" target="_blank" class="btn btn-secondary btn-sm" style="text-decoration:none;">📦 Modül 7'yi Aç</a>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="clearM7ImportQueue()">Listeyi Temizle</button>
+      </div>
+    </h2>
+
+    <div class="m7-alert-banner" id="m7LocalHostWarn">
+      <span>🌐 <strong>Yerel köprüde (127.0.0.1) açtınız:</strong> Cloudflare R2'ye ve Modül 7 veritabanına toplu kayıt yapabilmek için ERP girişinizle canlı sayfayı kullanmanız gerekir.</span>
+      <a href="https://erp.globalkapakmobilya.com/Module%209/" target="_blank" class="btn btn-primary btn-sm" style="width:auto;text-decoration:none;">🚀 Canlı Modül 9'u Aç</a>
+    </div>
+
+    <div class="grid-2" style="gap:14px;">
+      <div class="fix-dropzone">
+        <div style="font-size:13px;font-weight:700;color:#fff;">1. Hazır Görsel Klasörünü Seçin (WEB + SOSYAL MEDYA)</div>
+        <div style="font-size:11.5px;color:var(--muted);">Modül 9'dan aldığınız tüm ürün/koleksiyon klasörlerini tek bir ana klasöre (ör. <code>TUM_KATALOG/</code>) koyup seçin. İçinde <code>katalog.csv</code> veya <code>katalog.json</code> varsa o da otomatik okunur.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('m7FolderInput').click()">📁 Ana Katalog Klasörünü Seç</button>
+          <button type="button" class="btn btn-secondary btn-sm" style="border-color:var(--gold);color:var(--gold);" onclick="downloadM7DraftCsv()">📋 Klasörden Taslak CSV İndir</button>
+        </div>
+        <input type="file" id="m7FolderInput" webkitdirectory directory multiple style="display:none;" onchange="handleM7FolderSelect(this.files)">
+      </div>
+
+      <div class="fix-dropzone">
+        <div style="font-size:13px;font-weight:700;color:#fff;">2. Tek Dosya Meta Yükle (CSV / Excel / JSON)</div>
+        <div style="font-size:11.5px;color:var(--muted);">SKU, kategori, alt parça ölçüleri ve fiyatları tek bir <code>.csv</code> / <code>.json</code> dosyasından yükleyin; tanıtım metni boşsa Gemini otomatik üretir.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('m7MetaFileInput').click()">📄 CSV / JSON Dosyası Yükle</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadM7SampleCsv()">📥 Örnek Excel CSV</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadM7SampleJson()">📥 Örnek JSON</button>
+        </div>
+        <input type="file" id="m7MetaFileInput" accept=".csv,.tsv,.json,.txt" style="display:none;" onchange="handleM7MetaFile(this.files[0])">
+      </div>
+    </div>
+
+    <div class="fix-bulk-box" style="margin-top:12px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <strong style="font-size:12.5px;color:var(--gold);">Aktarım Seçenekleri &amp; Doğrulama</strong>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="selectM7Items('all')">Tümünü Seç</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="selectM7Items('none')">Seçimi Kaldır</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="validateM7Preview(true)">🔍 Eksikleri Kontrol Et</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:#cbd5e1;">
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="m7AutoAiCheck" checked>
+          <span>✨ Tanıtım metni / detay / hashtag boşsa Modül 7 Gemini ile otomatik üret</span>
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="m7SkipExistingCheck" checked>
+          <span>⏭️ Modül 7'de zaten kayıtlı olanları atla (kapalıysa günceller)</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="m7-list" id="m7ItemsList">
+      <div style="padding:18px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">
+        Henüz Modül 7 aktarımı için dosya/klasör yüklenmedi. Yukarıdan hazır görsel klasörünüzü ve varsa CSV/JSON dosyanızı seçin.
+      </div>
+    </div>
+
+    <div style="margin-top:14px;display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border);">
+      <button type="button" id="btnRunM7Import" class="btn btn-primary" style="width:auto;" onclick="startM7BulkImport()">
+        🚀 Seçilileri Modül 7 Veritabanına Aktar
+      </button>
+    </div>
+
+    <div class="progress-wrap" id="m7ProgressWrap">
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;">
+        <strong id="m7ProgressLabel">Hazırlanıyor...</strong>
+        <span id="m7ProgressCount">0 / 0</span>
+      </div>
+      <div class="progress-bar-bg">
+        <div class="progress-bar-fill" id="m7ProgressFill"></div>
+      </div>
+      <div class="log-box" id="m7LogBox"></div>
     </div>
   </div>
 </div>
@@ -2403,6 +2562,1303 @@ window.startFixPipeline = async function () {
     btn.disabled = false;
   }
 };
+
+// ============================================================
+// 5. MODÜL 7 TOPLU KATALOG İÇE AKTARIM MOTORU
+// ============================================================
+const M7_COLLECTION_CATEGORIES = ['Yatak Odası', 'Genç Odası', 'Dolap Koleksiyonları', 'Kahve Köşesi Koleksiyonları'];
+const M7_INDEPENDENT_CATEGORIES = ['Şifonyer', '3 Kapılı Dolap', '4 Kapılı Dolap', '5 Kapılı Dolap', '6 Kapılı Dolap', 'Modüler Dolap', 'Portmanto', 'Kahve Köşesi'];
+const M7_PIECE_ROLE_LABELS = {
+  '6_kapili_dolap': '6 Kapılı Dolap',
+  '5_kapili_dolap': '5 Kapılı Dolap',
+  '4_kapili_dolap': '4 Kapılı Dolap',
+  '3_kapili_dolap': '3 Kapılı Dolap',
+  'yatak_basligi': 'Yatak Başlığı',
+  'komodin': 'Komodin',
+  'sifonyer': 'Şifonyer',
+  'kucuk_kahve_kosesi': 'Küçük Kahve Köşesi',
+  'orta_kahve_kosesi': 'Orta Kahve Köşesi',
+  'buyuk_kahve_kosesi': 'Büyük Kahve Köşesi'
+};
+const M7_PRIORITY_FILE_ORDER = [
+  'onden', 'sag_capraz', 'sol_capraz', 'vitrin_zoom', 'tezgah_zoom',
+  'kapak_zoom', 'ust_kisim_zoom', 'kendi_gorseli'
+];
+
+let m7ImportItems = [];
+let m7IsImporting = false;
+
+function m7EscapeAttr(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function m7FoldTurkish(s) {
+  return String(s || '')
+    .replace(/[çÇ]/g, 'c')
+    .replace(/[ğĞ]/g, 'g')
+    .replace(/[ıİ]/g, 'i')
+    .replace(/[öÖ]/g, 'o')
+    .replace(/[şŞ]/g, 's')
+    .replace(/[üÜ]/g, 'u');
+}
+
+function m7Slugify(s) {
+  const cleaned = m7FoldTurkish(s)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 150)
+    .replace(/-+$/g, '');
+  return cleaned || `urun-${Date.now().toString(36)}`;
+}
+
+function m7PrettyTitle(raw) {
+  const txt = String(raw || '').trim().replace(/^[0-9]+[\s._-]+/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!txt) return 'Yeni Ürün';
+  const hasLower = /[a-zçğıöşü]/.test(txt);
+  if (hasLower) return txt;
+  return txt
+    .split(' ')
+    .map(w => w ? w.charAt(0).toLocaleUpperCase('tr-TR') + w.slice(1).toLocaleLowerCase('tr-TR') : '')
+    .join(' ');
+}
+
+function m7MakeDefaultSku(dirOrTitle) {
+  const parts = m7FoldTurkish(dirOrTitle).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const code = parts.slice(0, 3).map(p => p.slice(0, 4)).join('-') || 'URUN';
+  return `GK-${code}`.slice(0, 40);
+}
+
+function m7NormalizeTargetSite(raw) {
+  const f = m7FoldTurkish(raw).toLowerCase().trim();
+  if (f === 'kapak_web' || f === 'kapak' || f === 'kapak web') return 'kapak_web';
+  if (f === 'both' || f === 'her_ikisi' || f === 'her ikisi' || f === 'ikisi' || f === 'hepsi') return 'both';
+  return 'mobilya_web';
+}
+
+function m7NormalizePieceRole(raw) {
+  const rawStr = String(raw || '').trim();
+  if (!rawStr) return '';
+  if (M7_PIECE_ROLE_LABELS[rawStr]) return rawStr;
+  const f = m7FoldTurkish(rawStr).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  for (const [k, label] of Object.entries(M7_PIECE_ROLE_LABELS)) {
+    if (f === m7FoldTurkish(label).toLowerCase() || f === k.replace(/_/g, ' ')) return k;
+  }
+  if (f.includes('6') && f.includes('kap')) return '6_kapili_dolap';
+  if (f.includes('5') && f.includes('kap')) return '5_kapili_dolap';
+  if (f.includes('4') && f.includes('kap')) return '4_kapili_dolap';
+  if (f.includes('3') && f.includes('kap')) return '3_kapili_dolap';
+  if (f.includes('yatak') || f.includes('basl')) return 'yatak_basligi';
+  if (f.includes('komodin')) return 'komodin';
+  if (f.includes('sifonyer')) return 'sifonyer';
+  if (f.includes('kucuk') && f.includes('kahve')) return 'kucuk_kahve_kosesi';
+  if (f.includes('orta') && f.includes('kahve')) return 'orta_kahve_kosesi';
+  if (f.includes('buyuk') && f.includes('kahve')) return 'buyuk_kahve_kosesi';
+  return '';
+}
+
+function m7NormalizeCategory(raw, productType) {
+  const pool = productType === 'collection' ? M7_COLLECTION_CATEGORIES : M7_INDEPENDENT_CATEGORIES;
+  const f = m7FoldTurkish(raw).toLowerCase().trim();
+  if (!f) return pool[0];
+  for (const cat of pool) {
+    if (m7FoldTurkish(cat).toLowerCase() === f) return cat;
+  }
+  if (productType === 'collection') {
+    if (f.includes('yatak') || f.includes('komodin') || f.includes('basl')) return 'Yatak Odası';
+    if (f.includes('genc')) return 'Genç Odası';
+    if (f.includes('kahve')) return 'Kahve Köşesi Koleksiyonları';
+    return 'Dolap Koleksiyonları';
+  }
+  if (f.includes('6') && f.includes('kap')) return '6 Kapılı Dolap';
+  if (f.includes('5') && f.includes('kap')) return '5 Kapılı Dolap';
+  if (f.includes('4') && f.includes('kap')) return '4 Kapılı Dolap';
+  if (f.includes('3') && f.includes('kap')) return '3 Kapılı Dolap';
+  if (f.includes('sifonyer')) return 'Şifonyer';
+  if (f.includes('portmanto')) return 'Portmanto';
+  if (f.includes('kahve')) return 'Kahve Köşesi';
+  return 'Modüler Dolap';
+}
+
+function m7InferTypeAndCategory(name, pieceNames = []) {
+  const isCol = pieceNames.length > 0;
+  const combined = `${name} ${pieceNames.join(' ')}`;
+  const f = m7FoldTurkish(combined).toLowerCase();
+  if (isCol) {
+    if (f.includes('yatak') || f.includes('komodin') || f.includes('basl')) {
+      return { product_type: 'collection', kategori: 'Yatak Odası' };
+    }
+    if (f.includes('genc')) {
+      return { product_type: 'collection', kategori: 'Genç Odası' };
+    }
+    if (f.includes('kahve')) {
+      return { product_type: 'collection', kategori: 'Kahve Köşesi Koleksiyonları' };
+    }
+    return { product_type: 'collection', kategori: 'Dolap Koleksiyonları' };
+  }
+  return { product_type: 'independent', kategori: m7NormalizeCategory(combined, 'independent') };
+}
+
+function m7ParseListField(val) {
+  if (Array.isArray(val)) return val.map(v => String(v || '').trim()).filter(Boolean);
+  const s = String(val || '').trim();
+  if (!s) return [];
+  return s.split(/[|,\n]+/).map(v => v.trim()).filter(Boolean);
+}
+
+function m7SortImageFiles(files) {
+  const rank = (name) => {
+    const base = m7FoldTurkish(String(name || '').replace(/\.[^.]+$/, '')).toLowerCase();
+    for (let i = 0; i < M7_PRIORITY_FILE_ORDER.length; i++) {
+      if (base === M7_PRIORITY_FILE_ORDER[i] || base.includes(M7_PRIORITY_FILE_ORDER[i])) return i;
+    }
+    return 999;
+  };
+  return [...(files || [])].sort((a, b) => {
+    const ra = rank(a.name);
+    const rb = rank(b.name);
+    if (ra !== rb) return ra - rb;
+    return String(a.name).localeCompare(String(b.name), 'tr');
+  });
+}
+
+function m7IsImageFile(file) {
+  return /\.(jpe?g|png|webp)$/i.test(String(file?.name || ''));
+}
+
+function m7LogLine(msg) {
+  const box = document.getElementById('m7LogBox');
+  if (!box) return;
+  const t = new Date().toLocaleTimeString('tr-TR');
+  const div = document.createElement('div');
+  div.textContent = `[${t}] ${msg}`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function m7SetProgress(done, total, label) {
+  const wrap = document.getElementById('m7ProgressWrap');
+  if (wrap) wrap.style.display = 'block';
+  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  const fill = document.getElementById('m7ProgressFill');
+  const lbl = document.getElementById('m7ProgressLabel');
+  const cnt = document.getElementById('m7ProgressCount');
+  if (fill) fill.style.width = `${pct}%`;
+  if (lbl) lbl.textContent = label || '';
+  if (cnt) cnt.textContent = `${done} / ${total}`;
+}
+
+async function m7MakeTinyThumb(file, maxSize = 110) {
+  if (!file) return '';
+  let url = '';
+  try {
+    url = URL.createObjectURL(file);
+    const img = await loadHtmlImage(url);
+    const scale = Math.min(1, maxSize / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const w = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+    const h = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', 0.72);
+  } catch {
+    return '';
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+  }
+}
+
+async function m7FileToDataUrl(file) {
+  const buf = await file.arrayBuffer();
+  const blob = new Blob([buf], { type: file.type || 'image/jpeg' });
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ''));
+    fr.onerror = () => reject(new Error(`${file.name || 'Dosya'} okunamadı`));
+    fr.readAsDataURL(blob);
+  });
+}
+
+async function m7GetAuthHeaders() {
+  const headers = { 'Content-Type': 'application/json' };
+  try {
+    const token = await window.Clerk?.session?.getToken?.();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  } catch { /* clerk-module-guard intercepts /api/* automatically if active */ }
+  return headers;
+}
+
+async function callModule7Api(path, options = {}) {
+  const headers = { ...(await m7GetAuthHeaders()), ...(options.headers || {}) };
+  const res = await fetch(path, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.ok === false) {
+    throw new Error(data?.error || data?.message || `Modül 7 API hatası (${res.status})`);
+  }
+  return data;
+}
+
+const _m7UploadedCache = new Map();
+
+async function uploadBlobToModule7R2(slugPrefix, fileOrUrl, folder = 'products') {
+  if (!fileOrUrl) return '';
+  if (typeof fileOrUrl === 'string') return fileOrUrl.trim();
+  const cacheKey = `${folder}|${slugPrefix}|${fileOrUrl.name}|${fileOrUrl.size}|${fileOrUrl.lastModified}`;
+  if (_m7UploadedCache.has(cacheKey)) return _m7UploadedCache.get(cacheKey);
+
+  const buf = await fileOrUrl.arrayBuffer();
+  const mimeType = fileOrUrl.type || (/\.png$/i.test(fileOrUrl.name) ? 'image/png' : /\.webp$/i.test(fileOrUrl.name) ? 'image/webp' : 'image/jpeg');
+  const blob = new Blob([buf], { type: mimeType });
+
+  try {
+    const signData = await callModule7Api('/api/module7?action=media', {
+      method: 'POST',
+      body: JSON.stringify({
+        mode: 'sign',
+        slug: slugPrefix,
+        folder,
+        mime_type: mimeType,
+        file_size: blob.size
+      })
+    });
+    if (signData?.signed_upload_url && signData?.public_url) {
+      const putRes = await fetch(signData.signed_upload_url, {
+        method: 'PUT',
+        headers: { 'Content-Type': signData.content_type || mimeType },
+        body: blob
+      });
+      if (putRes.ok) {
+        _m7UploadedCache.set(cacheKey, signData.public_url);
+        return signData.public_url;
+      }
+    }
+  } catch { /* fallback to server data_url upload below */ }
+
+  const dataUrl = await m7FileToDataUrl(fileOrUrl);
+  const upData = await callModule7Api('/api/module7?action=media', {
+    method: 'POST',
+    body: JSON.stringify({ slug: slugPrefix, folder, data_url: dataUrl })
+  });
+  if (!upData?.public_url) throw new Error(`${fileOrUrl.name || 'Görsel'} R2 yüklemesi URL döndürmedi.`);
+  _m7UploadedCache.set(cacheKey, upData.public_url);
+  return upData.public_url;
+}
+
+async function m7RunPool(items, concurrency, fn) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length || 1));
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < items.length) {
+      const i = cursor++;
+      results[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+function m7DetectDelimiter(firstLine) {
+  const line = String(firstLine || '');
+  const counts = {
+    ';': (line.match(/;/g) || []).length,
+    ',': (line.match(/,/g) || []).length,
+    '\t': (line.match(/\t/g) || []).length
+  };
+  if (counts[';'] >= counts[','] && counts[';'] >= counts['\t'] && counts[';'] > 0) return ';';
+  if (counts['\t'] > counts[','] && counts['\t'] > 0) return '\t';
+  return ',';
+}
+
+function parseDelimitedCsv(rawText) {
+  const text = String(rawText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const firstNonEmpty = text.split('\n').find(l => l.trim().length > 0) || '';
+  const delim = m7DetectDelimiter(firstNonEmpty);
+
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delim) {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell);
+      if (row.some(c => c.trim().length > 0)) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell);
+  if (row.some(c => c.trim().length > 0)) rows.push(row);
+  if (rows.length < 2) return [];
+
+  const headers = rows[0].map(h => m7FoldTurkish(h).toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''));
+  return rows.slice(1).map(cols => {
+    const obj = {};
+    headers.forEach((h, idx) => {
+      if (h) obj[h] = String(cols[idx] == null ? '' : cols[idx]).trim();
+    });
+    return obj;
+  });
+}
+
+async function m7DecodeTextFile(file) {
+  const buf = await file.arrayBuffer();
+  let txt = new TextDecoder('utf-8').decode(buf);
+  if (txt.includes('\uFFFD')) {
+    try {
+      txt = new TextDecoder('windows-1254').decode(buf);
+    } catch { /* keep utf-8 */ }
+  }
+  return txt;
+}
+
+function m7BuildEmptyPiece(folderName, pieceFiles = []) {
+  const sorted = m7SortImageFiles(pieceFiles);
+  const label = m7PrettyTitle(folderName);
+  const role = m7NormalizePieceRole(folderName);
+  return {
+    slug: '',
+    sku: '',
+    piece_role: role,
+    folderName: String(folderName || label),
+    folderKey: m7Slugify(folderName || label),
+    title: M7_PIECE_ROLE_LABELS[role] || label,
+    dimensions: '',
+    price: '',
+    heroFile: sorted[0] || null,
+    ana_resim: '',
+    thumbUrl: '',
+    galleryFiles: sorted,
+    gallery_images: []
+  };
+}
+
+async function handleM7FolderSelect(fileList) {
+  const input = document.getElementById('m7FolderInput');
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+
+  const groups = new Map();
+  const metaFiles = [];
+
+  for (const f of files) {
+    const rel = String(f.webkitRelativePath || f.name || '').replace(/\\/g, '/');
+    const segs = rel.split('/').filter(Boolean);
+    const fname = f.name || '';
+    if (/\.(csv|tsv|json)$/i.test(fname) && segs.length <= 2) {
+      metaFiles.push(f);
+      continue;
+    }
+    if (!m7IsImageFile(f)) continue;
+
+    // Locate canonical WEB or SOSYAL MEDYA segment (handles double-nested Windows ZIP extracts)
+    const dirIdx = segs.findIndex(s => {
+      const upper = m7FoldTurkish(s).toUpperCase().trim();
+      return upper === 'WEB' || upper === 'SOSYAL MEDYA' || upper === 'SOSYAL_MEDYA';
+    });
+
+    let folderLabel = '';
+    let mediaKind = 'WEB';
+    let pieceName = '';
+
+    if (dirIdx >= 1) {
+      folderLabel = segs[dirIdx - 1];
+      const segNorm = m7FoldTurkish(segs[dirIdx]).toUpperCase().trim();
+      mediaKind = segNorm.startsWith('SOSYAL') ? 'SOCIAL' : 'WEB';
+      if (mediaKind === 'WEB' && segs.length > dirIdx + 2) {
+        pieceName = segs[dirIdx + 1];
+      }
+    } else if (segs.length >= 3) {
+      folderLabel = segs[1];
+      if (segs.length >= 4) pieceName = segs[2];
+    } else {
+      folderLabel = segs[0] || fname.replace(/\.[^.]+$/, '');
+    }
+
+    const folderKey = m7Slugify(folderLabel);
+    if (!groups.has(folderKey)) {
+      groups.set(folderKey, {
+        folderLabel,
+        folderKey,
+        webRootFiles: [],
+        socialFiles: [],
+        pieceMap: new Map()
+      });
+    }
+    const g = groups.get(folderKey);
+    if (mediaKind === 'SOCIAL') {
+      g.socialFiles.push(f);
+    } else if (pieceName) {
+      if (!g.pieceMap.has(pieceName)) g.pieceMap.set(pieceName, []);
+      g.pieceMap.get(pieceName).push(f);
+    } else {
+      g.webRootFiles.push(f);
+    }
+  }
+
+  const nextItems = [];
+  for (const g of groups.values()) {
+    const pieceNames = Array.from(g.pieceMap.keys());
+    const { product_type, kategori } = m7InferTypeAndCategory(g.folderLabel, pieceNames);
+    const webSorted = m7SortImageFiles(g.webRootFiles);
+    const socialSorted = m7SortImageFiles(g.socialFiles);
+    const pieces = Array.from(g.pieceMap.entries()).map(([pName, pFiles]) => m7BuildEmptyPiece(pName, pFiles));
+    const fallbackHero = webSorted[0] || pieces[0]?.heroFile || socialSorted[0] || null;
+    const itemSlug = m7Slugify(g.folderLabel);
+    const itemSku = m7MakeDefaultSku(g.folderLabel);
+
+    pieces.forEach((p, idx) => {
+      p.slug = `${itemSlug}-${m7Slugify(p.folderName || p.title)}`;
+      p.sku = `${itemSku}-P${idx + 1}`;
+    });
+
+    nextItems.push({
+      id: `m7_${itemSlug}_${Math.random().toString(36).slice(2, 7)}`,
+      selected: true,
+      folderKey: g.folderKey,
+      folderLabel: g.folderLabel,
+      slug: itemSlug,
+      title: m7PrettyTitle(g.folderLabel),
+      sku: itemSku,
+      product_type,
+      kategori,
+      target_site: 'mobilya_web',
+      price: '',
+      olcu: '',
+      kisa_aciklama: '',
+      renkler: [],
+      materials: [],
+      ozellikler: [],
+      ai_details: [],
+      social_hashtags: [],
+      ai_focal_plan: null,
+      heroFile: fallbackHero,
+      heroUrl: '',
+      thumbUrl: '',
+      galleryFiles: webSorted.length ? webSorted : socialSorted,
+      galleryUrls: [],
+      socialFiles: socialSorted,
+      socialUrls: [],
+      collection_pieces: pieces,
+      status: 'pending',
+      statusMsg: ''
+    });
+  }
+
+  m7ImportItems = nextItems;
+  renderM7ImportList();
+
+  if (metaFiles.length > 0) {
+    const preferred = metaFiles.find(f => /katalog/i.test(f.name)) || metaFiles[0];
+    await handleM7MetaFile(preferred, { silent: true });
+    m7LogLine(`Klasör içindeki ${preferred.name} dosyası otomatik uygulandı.`);
+  }
+
+  // Generate lightweight hero/piece thumbnails asynchronously without blocking UI
+  for (let i = 0; i < m7ImportItems.length; i++) {
+    const it = m7ImportItems[i];
+    if (it.heroFile && !it.thumbUrl) {
+      it.thumbUrl = await m7MakeTinyThumb(it.heroFile, 110);
+      const imgEl = document.getElementById(`m7Thumb_${i}`);
+      if (imgEl && it.thumbUrl) imgEl.src = it.thumbUrl;
+    }
+    for (let pi = 0; pi < it.collection_pieces.length; pi++) {
+      const p = it.collection_pieces[pi];
+      if (p.heroFile && !p.thumbUrl) {
+        p.thumbUrl = await m7MakeTinyThumb(p.heroFile, 84);
+        const pImg = document.getElementById(`m7PieceThumb_${i}_${pi}`);
+        if (pImg && p.thumbUrl) pImg.src = p.thumbUrl;
+      }
+    }
+  }
+
+  if (input) input.value = '';
+}
+
+function m7FindMatchingItem(row) {
+  const folderRaw = row.klasor_yolu || row.klasor || row.folder || row.slug || row.baslik || row.title || '';
+  const skuRaw = String(row.sku || '').trim().toLowerCase();
+  const norm = m7Slugify(folderRaw);
+  return m7ImportItems.find(it =>
+    it.folderKey === norm ||
+    it.slug === norm ||
+    m7Slugify(it.title) === norm ||
+    (skuRaw && it.sku.toLowerCase() === skuRaw)
+  ) || null;
+}
+
+async function handleM7MetaFile(file, opts = {}) {
+  const input = document.getElementById('m7MetaFileInput');
+  if (!file) return;
+  try {
+    const raw = await m7DecodeTextFile(file);
+    let appliedCount = 0;
+
+    if (/\.json$/i.test(file.name) || raw.trim().startsWith('[') || raw.trim().startsWith('{')) {
+      const parsed = JSON.parse(raw);
+      const arr = Array.isArray(parsed) ? parsed : (parsed.items || parsed.products || [parsed]);
+      appliedCount = applyM7StructuredObjects(arr);
+    } else {
+      const rows = parseDelimitedCsv(raw);
+      if (!rows.length) {
+        if (!opts.silent) alert('CSV dosyası boş veya okunabilir satır bulunamadı.');
+        return;
+      }
+      appliedCount = applyM7CsvRows(rows);
+    }
+
+    renderM7ImportList();
+    if (!opts.silent) {
+      alert(`${file.name} okundu: ${appliedCount} ürün/koleksiyon kaydı güncellendi veya eklendi.`);
+    }
+  } catch (err) {
+    alert(`Meta dosya okuma hatası: ${err.message}`);
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+function applyM7StructuredObjects(arr) {
+  let count = 0;
+  for (const obj of arr) {
+    if (!obj || typeof obj !== 'object') continue;
+    const title = String(obj.title || obj.baslik || '').trim();
+    const rawKey = String(obj.klasor_yolu || obj.slug || title || obj.sku || '').trim();
+    if (!rawKey) continue;
+
+    let item = m7FindMatchingItem({ klasor_yolu: rawKey, slug: obj.slug, baslik: title, sku: obj.sku });
+    const piecesIn = Array.isArray(obj.collection_pieces || obj.parcalar || obj.pieces)
+      ? (obj.collection_pieces || obj.parcalar || obj.pieces)
+      : [];
+    const turRaw = m7FoldTurkish(obj.product_type || obj.tur || '').toLowerCase();
+    const inferredType = turRaw.includes('kolek') || turRaw === 'collection' || piecesIn.length > 0 ? 'collection' : 'independent';
+
+    if (!item) {
+      const slug = m7Slugify(obj.slug || rawKey);
+      item = {
+        id: `m7_${slug}_${Math.random().toString(36).slice(2, 7)}`,
+        selected: true,
+        folderKey: m7Slugify(obj.klasor_yolu || slug),
+        folderLabel: obj.klasor_yolu || title || slug,
+        slug,
+        title: title || m7PrettyTitle(slug),
+        sku: String(obj.sku || m7MakeDefaultSku(slug)).trim(),
+        product_type: inferredType,
+        kategori: m7NormalizeCategory(obj.kategori || obj.category || title, inferredType),
+        target_site: m7NormalizeTargetSite(obj.target_site || obj.hedef_site),
+        price: String(obj.price ?? obj.fiyat ?? '').trim(),
+        olcu: String(obj.olcu || obj.dimensions || obj.ebat || '').trim(),
+        kisa_aciklama: String(obj.kisa_aciklama || obj.tanitim_metni || obj.description || '').trim(),
+        renkler: m7ParseListField(obj.renkler || obj.colors),
+        materials: m7ParseListField(obj.materials || obj.malzemeler),
+        ozellikler: m7ParseListField(obj.ozellikler || obj.features),
+        ai_details: m7ParseListField(obj.ai_details),
+        social_hashtags: m7ParseListField(obj.social_hashtags || obj.hashtags),
+        ai_focal_plan: obj.ai_focal_plan || null,
+        heroFile: null,
+        heroUrl: String(obj.ana_resim || obj.hero_image || obj.heroUrl || '').trim(),
+        thumbUrl: '',
+        galleryFiles: [],
+        galleryUrls: m7ParseListField(obj.gallery_images || obj.galeri_resimleri),
+        socialFiles: [],
+        socialUrls: [],
+        collection_pieces: [],
+        status: 'pending',
+        statusMsg: ''
+      };
+      m7ImportItems.push(item);
+    } else {
+      if (title) item.title = title;
+      if (obj.slug) item.slug = m7Slugify(obj.slug);
+      if (obj.sku) item.sku = String(obj.sku).trim();
+      if (obj.product_type || obj.tur) item.product_type = inferredType;
+      if (obj.kategori || obj.category) item.kategori = m7NormalizeCategory(obj.kategori || obj.category, item.product_type);
+      if (obj.target_site || obj.hedef_site) item.target_site = m7NormalizeTargetSite(obj.target_site || obj.hedef_site);
+      if (obj.price != null && String(obj.price).trim() !== '') item.price = String(obj.price).trim();
+      else if (obj.fiyat != null && String(obj.fiyat).trim() !== '') item.price = String(obj.fiyat).trim();
+      if (obj.olcu || obj.dimensions || obj.ebat) item.olcu = String(obj.olcu || obj.dimensions || obj.ebat).trim();
+      if (obj.kisa_aciklama || obj.tanitim_metni) item.kisa_aciklama = String(obj.kisa_aciklama || obj.tanitim_metni).trim();
+      if (obj.renkler || obj.colors) item.renkler = m7ParseListField(obj.renkler || obj.colors);
+      if (obj.materials || obj.malzemeler) item.materials = m7ParseListField(obj.materials || obj.malzemeler);
+      if (obj.ozellikler || obj.features) item.ozellikler = m7ParseListField(obj.ozellikler || obj.features);
+      if (obj.ana_resim || obj.heroUrl) item.heroUrl = String(obj.ana_resim || obj.heroUrl).trim();
+      if (obj.gallery_images || obj.galeri_resimleri) item.galleryUrls = m7ParseListField(obj.gallery_images || obj.galeri_resimleri);
+    }
+
+    for (const po of piecesIn) {
+      const pKey = m7Slugify(po.folderName || po.parca_klasoru || po.title || po.baslik || '');
+      const roleFromObj = m7NormalizePieceRole(po.piece_role || po.parca_rolu || po.title || po.folderName || '');
+      let existingP = item.collection_pieces.find(p =>
+        p.folderKey === pKey ||
+        m7Slugify(p.title) === pKey ||
+        (roleFromObj && p.piece_role === roleFromObj)
+      );
+      if (!existingP) {
+        existingP = m7BuildEmptyPiece(po.parca_klasoru || po.title || roleFromObj || `Parça ${item.collection_pieces.length + 1}`, []);
+        item.collection_pieces.push(existingP);
+      }
+      if (po.title || po.baslik) existingP.title = String(po.title || po.baslik).trim();
+      if (roleFromObj) existingP.piece_role = roleFromObj;
+      if (po.dimensions || po.olcu || po.ebat) existingP.dimensions = String(po.dimensions || po.olcu || po.ebat).trim();
+      if (po.price != null && String(po.price).trim() !== '') existingP.price = String(po.price).trim();
+      else if (po.fiyat != null && String(po.fiyat).trim() !== '') existingP.price = String(po.fiyat).trim();
+      if (po.sku) existingP.sku = String(po.sku).trim();
+      if (po.slug) existingP.slug = m7Slugify(po.slug);
+      if (po.ana_resim) existingP.ana_resim = String(po.ana_resim).trim();
+      if (po.gallery_images) existingP.gallery_images = m7ParseListField(po.gallery_images);
+    }
+
+    if (item.collection_pieces.length > 0 && item.product_type !== 'collection') {
+      item.product_type = 'collection';
+      if (!M7_COLLECTION_CATEGORIES.includes(item.kategori)) {
+        item.kategori = m7NormalizeCategory(item.kategori, 'collection');
+      }
+    }
+    count++;
+  }
+  return count;
+}
+
+function applyM7CsvRows(rows) {
+  const grouped = new Map();
+  for (const r of rows) {
+    const keyRaw = r.klasor_yolu || r.klasor || r.folder || r.baslik || r.title || r.sku || '';
+    if (!keyRaw) continue;
+    const gKey = m7Slugify(keyRaw);
+    if (!grouped.has(gKey)) grouped.set(gKey, []);
+    grouped.get(gKey).push(r);
+  }
+
+  let count = 0;
+  for (const [gKey, groupRows] of grouped.entries()) {
+    const head = groupRows[0];
+    const hasPieceRows = groupRows.some(r => Boolean(r.parca_klasoru || r.parca_adi || r.parca_rolu));
+    const turNorm = m7FoldTurkish(head.tur || head.product_type || '').toLowerCase();
+    const isCollection = turNorm.includes('kolek') || turNorm === 'collection' || hasPieceRows || groupRows.length > 1;
+    const firstNonEmpty = (fieldList) => {
+      for (const rr of groupRows) {
+        for (const f of fieldList) {
+          if (rr[f] && String(rr[f]).trim() !== '') return String(rr[f]).trim();
+        }
+      }
+      return '';
+    };
+
+    const obj = {
+      klasor_yolu: firstNonEmpty(['klasor_yolu', 'klasor', 'folder']) || gKey,
+      slug: firstNonEmpty(['slug']) || gKey,
+      title: firstNonEmpty(['baslik', 'title']),
+      sku: firstNonEmpty(['sku']),
+      product_type: isCollection ? 'collection' : 'independent',
+      kategori: firstNonEmpty(['kategori', 'category']),
+      target_site: firstNonEmpty(['hedef_site', 'target_site']),
+      price: isCollection ? firstNonEmpty(['koleksiyon_fiyat']) || (groupRows.length === 1 && !hasPieceRows ? firstNonEmpty(['fiyat', 'price']) : '') : firstNonEmpty(['fiyat', 'price']),
+      olcu: isCollection ? '' : firstNonEmpty(['olcu', 'dimensions', 'ebat']),
+      kisa_aciklama: firstNonEmpty(['tanitim_metni', 'kisa_aciklama', 'description']),
+      renkler: firstNonEmpty(['renkler', 'colors']),
+      malzemeler: firstNonEmpty(['malzemeler', 'materials']),
+      ozellikler: firstNonEmpty(['ozellikler', 'features']),
+      ana_resim: firstNonEmpty(['ana_resim', 'hero_image']),
+      gallery_images: firstNonEmpty(['galeri_resimleri', 'gallery_images']),
+      collection_pieces: []
+    };
+
+    if (isCollection) {
+      if (!obj.price && groupRows[0] && !groupRows[0].parca_klasoru && !groupRows[0].parca_adi) {
+        obj.price = groupRows[0].fiyat || groupRows[0].price || '';
+      }
+      for (const rr of groupRows) {
+        const pFolder = rr.parca_klasoru || rr.parca_adi || rr.parca_rolu || '';
+        const pTitle = rr.parca_baslik || rr.parca_adi || (pFolder ? m7PrettyTitle(pFolder) : '');
+        const pRole = rr.parca_rolu || pFolder || pTitle;
+        if (!pFolder && !pTitle && !pRole) continue;
+        obj.collection_pieces.push({
+          parca_klasoru: pFolder,
+          title: pTitle,
+          piece_role: pRole,
+          dimensions: rr.olcu || rr.dimensions || rr.ebat || '',
+          price: rr.fiyat || rr.price || '',
+          sku: rr.parca_sku || '',
+          ana_resim: rr.parca_resim || rr.ana_resim || ''
+        });
+      }
+    }
+
+    count += applyM7StructuredObjects([obj]);
+  }
+  return count;
+}
+
+function m7EscapeCsvCell(v) {
+  const s = String(v == null ? '' : v);
+  if (/[;"\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+function m7DownloadBlobFile(filename, content, mime = 'text/csv;charset=utf-8;') {
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+const M7_CSV_HEADERS = [
+  'klasor_yolu', 'tur', 'baslik', 'sku', 'kategori',
+  'parca_klasoru', 'parca_rolu', 'olcu', 'fiyat',
+  'renkler', 'malzemeler', 'ozellikler', 'tanitim_metni', 'hedef_site'
+];
+
+function downloadM7DraftCsv() {
+  if (!m7ImportItems.length) {
+    alert('Önce "Ana Katalog Klasörünü Seç" ile görselleri taratın; ardından taslak CSV hazırlanacaktır.');
+    return;
+  }
+  const lines = [M7_CSV_HEADERS.join(';')];
+  for (const it of m7ImportItems) {
+    const common = {
+      klasor_yolu: it.folderLabel || it.slug,
+      tur: it.product_type === 'collection' ? 'koleksiyon' : 'bagimsiz',
+      baslik: it.title,
+      sku: it.sku,
+      kategori: it.kategori,
+      renkler: (it.renkler || []).join('|'),
+      malzemeler: (it.materials || []).join('|'),
+      ozellikler: (it.ozellikler || []).join('|'),
+      tanitim_metni: it.kisa_aciklama || '',
+      hedef_site: it.target_site || 'mobilya_web'
+    };
+    if (it.product_type === 'collection' && it.collection_pieces.length > 0) {
+      it.collection_pieces.forEach((p, idx) => {
+        lines.push([
+          common.klasor_yolu,
+          common.tur,
+          idx === 0 ? common.baslik : '',
+          idx === 0 ? common.sku : '',
+          idx === 0 ? common.kategori : '',
+          p.folderName || p.title,
+          p.piece_role || p.title,
+          p.dimensions || '',
+          p.price || '',
+          idx === 0 ? common.renkler : '',
+          idx === 0 ? common.malzemeler : '',
+          idx === 0 ? common.ozellikler : '',
+          idx === 0 ? common.tanitim_metni : '',
+          idx === 0 ? common.hedef_site : ''
+        ].map(m7EscapeCsvCell).join(';'));
+      });
+    } else {
+      lines.push([
+        common.klasor_yolu, common.tur, common.baslik, common.sku, common.kategori,
+        '', '', it.olcu || '', it.price || '',
+        common.renkler, common.malzemeler, common.ozellikler, common.tanitim_metni, common.hedef_site
+      ].map(m7EscapeCsvCell).join(';'));
+    }
+  }
+  m7DownloadBlobFile('katalog_taslak.csv', `\uFEFF${lines.join('\r\n')}`);
+}
+
+function downloadM7SampleCsv() {
+  const sampleRows = [
+    M7_CSV_HEADERS,
+    ['LAHEY KAHVE KOSESI', 'koleksiyon', 'Lahey Kahve Köşesi', 'GK-LHY-KK', 'Kahve Köşesi Koleksiyonları', '1_KUCUK_KAHVE_KOSESI', 'kucuk_kahve_kosesi', '100x45x200 cm', '24500', 'Beyaz|Meşe', 'Lake MDF', 'Gizli LED aydınlatma|CNC kemer kapak', 'Mutfaklara sıcaklık katan zarif kahve köşesi.', 'mobilya_web'],
+    ['LAHEY KAHVE KOSESI', 'koleksiyon', '', '', '', '2_BUYUK_KAHVE_KOSESI', 'buyuk_kahve_kosesi', '140x45x200 cm', '31500', '', '', '', '', ''],
+    ['BOHEM SIFONYER', 'bagimsiz', 'Bohem Şifonyer', 'GK-BH-SIF', 'Şifonyer', '', '', '120x45x90 cm', '18500', 'Kaşmir|Doğal Meşe', 'MDF Lam', 'Yavaş kapanan ray|Metal ayak', 'Modern yatak odaları için zamansız şifonyer.', 'mobilya_web']
+  ];
+  const content = sampleRows.map(r => r.map(m7EscapeCsvCell).join(';')).join('\r\n');
+  m7DownloadBlobFile('ornek_katalog.csv', `\uFEFF${content}`);
+}
+
+function downloadM7SampleJson() {
+  const sample = [
+    {
+      klasor_yolu: 'LAHEY KAHVE KOSESI',
+      slug: 'lahey-kahve-kosesi',
+      title: 'Lahey Kahve Köşesi',
+      sku: 'GK-LHY-KK',
+      product_type: 'collection',
+      kategori: 'Kahve Köşesi Koleksiyonları',
+      target_site: 'mobilya_web',
+      renkler: ['Beyaz', 'Meşe'],
+      materials: ['Lake MDF'],
+      ozellikler: ['Gizli LED aydınlatma', 'Cam vitrin'],
+      kisa_aciklama: 'Mutfaklara zarafet katan Lahey Kahve Köşesi koleksiyonu.',
+      collection_pieces: [
+        { parca_klasoru: '1_KUCUK_KAHVE_KOSESI', piece_role: 'kucuk_kahve_kosesi', title: 'Küçük Kahve Köşesi', dimensions: '100x45x200 cm', price: '24500' },
+        { parca_klasoru: '2_BUYUK_KAHVE_KOSESI', piece_role: 'buyuk_kahve_kosesi', title: 'Büyük Kahve Köşesi', dimensions: '140x45x200 cm', price: '31500' }
+      ]
+    },
+    {
+      klasor_yolu: 'BOHEM SIFONYER',
+      slug: 'bohem-sifonyer',
+      title: 'Bohem Şifonyer',
+      sku: 'GK-BH-SIF',
+      product_type: 'independent',
+      kategori: 'Şifonyer',
+      target_site: 'mobilya_web',
+      olcu: '120x45x90 cm',
+      price: '18500',
+      renkler: ['Kaşmir', 'Meşe'],
+      materials: ['MDF Lam']
+    }
+  ];
+  m7DownloadBlobFile('ornek_katalog.json', JSON.stringify(sample, null, 2), 'application/json;charset=utf-8;');
+}
+
+function getM7ItemIssues(it) {
+  const issues = [];
+  if (!String(it.title || '').trim()) issues.push('Ürün adı boş');
+  if (!String(it.sku || '').trim()) issues.push('SKU boş');
+  if (!/^[a-z0-9][a-z0-9-]{0,179}$/i.test(String(it.slug || ''))) issues.push('Slug geçersiz');
+  if (!String(it.kategori || '').trim()) issues.push('Kategori seçilmemiş');
+  if (!it.heroFile && !it.heroUrl) issues.push('Ana görsel (WEB) bulunamadı');
+  if (it.product_type === 'collection') {
+    if (!it.collection_pieces.length) {
+      issues.push('Koleksiyon için en az 1 parça gerekli');
+    } else {
+      it.collection_pieces.forEach((p, idx) => {
+        if (!String(p.title || '').trim()) issues.push(`Parça ${idx + 1} başlığı boş`);
+        if (!String(p.dimensions || '').trim()) issues.push(`Parça ${idx + 1} (${p.title || 'Parça'}) ölçüsü boş`);
+        if (!p.heroFile && !p.ana_resim && !it.heroFile && !it.heroUrl) issues.push(`Parça ${idx + 1} görseli eksik`);
+      });
+    }
+  }
+  return issues;
+}
+
+function validateM7Preview(showAlert = true) {
+  renderM7ImportList();
+  const selected = m7ImportItems.filter(it => it.selected);
+  const broken = [];
+  selected.forEach(it => {
+    const issues = getM7ItemIssues(it);
+    if (issues.length) broken.push(`• ${it.title || it.folderLabel}: ${issues.join(', ')}`);
+  });
+  if (showAlert) {
+    if (!selected.length) {
+      alert('Seçili kayıt bulunmuyor.');
+    } else if (!broken.length) {
+      alert(`Harika! Seçili ${selected.length} kaydın tamamı Modül 7'ye aktarıma hazır.`);
+    } else {
+      alert(`${broken.length} kayıtta eksik bilgi var (kırmızı işaretli alanları doldurun veya CSV yükleyin):\n\n${broken.slice(0, 12).join('\n')}${broken.length > 12 ? `\n...ve ${broken.length - 12} kayıt daha` : ''}`);
+    }
+  }
+  return broken;
+}
+
+function selectM7Items(mode) {
+  const checked = mode === 'all';
+  m7ImportItems.forEach(it => { it.selected = checked; });
+  renderM7ImportList();
+}
+
+function clearM7ImportQueue() {
+  if (m7IsImporting) return;
+  m7ImportItems = [];
+  const log = document.getElementById('m7LogBox');
+  if (log) log.innerHTML = '';
+  const pw = document.getElementById('m7ProgressWrap');
+  if (pw) pw.style.display = 'none';
+  renderM7ImportList();
+}
+
+function updateM7ItemField(idx, field, val) {
+  const it = m7ImportItems[idx];
+  if (!it) return;
+  if (field === 'selected') it.selected = Boolean(val);
+  else if (field === 'title') it.title = val;
+  else if (field === 'sku') it.sku = val;
+  else if (field === 'slug') it.slug = m7Slugify(val);
+  else if (field === 'product_type') {
+    it.product_type = val === 'collection' ? 'collection' : 'independent';
+    it.kategori = m7NormalizeCategory(it.kategori, it.product_type);
+    if (it.product_type === 'collection' && !it.collection_pieces.length) {
+      it.collection_pieces.push(m7BuildEmptyPiece('1_PARCA', it.heroFile ? [it.heroFile] : []));
+    }
+    renderM7ImportList();
+    return;
+  }
+  else if (field === 'kategori') it.kategori = val;
+  else if (field === 'target_site') it.target_site = m7NormalizeTargetSite(val);
+  else if (field === 'price') it.price = val;
+  else if (field === 'olcu') it.olcu = val;
+  else if (field === 'kisa_aciklama') it.kisa_aciklama = val;
+  else if (field === 'renkler') it.renkler = m7ParseListField(val);
+  else if (field === 'materials') it.materials = m7ParseListField(val);
+  const issues = getM7ItemIssues(it);
+  const badge = document.getElementById(`m7Status_${idx}`);
+  if (badge && it.status === 'pending') {
+    badge.className = `fix-badge ${issues.length ? 'err' : 'ok'}`;
+    badge.textContent = issues.length ? `${issues.length} eksik` : 'Hazır';
+  }
+}
+
+function updateM7PieceField(itemIdx, pIdx, field, val) {
+  const p = m7ImportItems[itemIdx]?.collection_pieces?.[pIdx];
+  if (!p) return;
+  p[field] = val;
+  if (field === 'piece_role' && M7_PIECE_ROLE_LABELS[val] && !p.title) {
+    p.title = M7_PIECE_ROLE_LABELS[val];
+  }
+  const rowEl = document.getElementById(`m7PieceRow_${itemIdx}_${pIdx}`);
+  if (rowEl && field === 'dimensions') {
+    const dimInput = rowEl.querySelector('[data-m7-dim]');
+    if (dimInput) dimInput.classList.toggle('m7-missing', !String(val || '').trim());
+  }
+  const issues = getM7ItemIssues(m7ImportItems[itemIdx]);
+  const badge = document.getElementById(`m7Status_${itemIdx}`);
+  if (badge && m7ImportItems[itemIdx].status === 'pending') {
+    badge.className = `fix-badge ${issues.length ? 'err' : 'ok'}`;
+    badge.textContent = issues.length ? `${issues.length} eksik` : 'Hazır';
+  }
+}
+
+function renderM7ImportList() {
+  const listEl = document.getElementById('m7ItemsList');
+  const queueBadge = document.getElementById('m7QueueBadge');
+  if (queueBadge) {
+    const selCount = m7ImportItems.filter(i => i.selected).length;
+    queueBadge.textContent = `(${m7ImportItems.length} kayıt • ${selCount} seçili)`;
+  }
+  if (!listEl) return;
+
+  if (!m7ImportItems.length) {
+    listEl.innerHTML = `<div style="padding:18px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">
+      Henüz Modül 7 aktarımı için dosya/klasör yüklenmedi. Yukarıdan hazır görsel klasörünüzü ve varsa CSV/JSON dosyanızı seçin.
+    </div>`;
+    return;
+  }
+
+  listEl.innerHTML = m7ImportItems.map((it, idx) => {
+    const issues = getM7ItemIssues(it);
+    const catPool = it.product_type === 'collection' ? M7_COLLECTION_CATEGORIES : M7_INDEPENDENT_CATEGORIES;
+    const catOptions = catPool.map(c =>
+      `<option value="${m7EscapeAttr(c)}" ${it.kategori === c ? 'selected' : ''}>${m7EscapeAttr(c)}</option>`
+    ).join('');
+
+    let badgeClass = issues.length ? 'err' : 'ok';
+    let badgeText = issues.length ? `${issues.length} eksik` : 'Hazır';
+    if (it.status === 'uploading') { badgeClass = 'busy'; badgeText = it.statusMsg || 'Yükleniyor...'; }
+    else if (it.status === 'done') { badgeClass = 'ok'; badgeText = it.statusMsg || 'Aktarıldı ✓'; }
+    else if (it.status === 'skipped') { badgeClass = ''; badgeText = it.statusMsg || 'Atlandı'; }
+    else if (it.status === 'error') { badgeClass = 'err'; badgeText = it.statusMsg || 'Hata'; }
+
+    const imgSrc = it.thumbUrl || it.heroUrl || '';
+    const imgHtml = imgSrc
+      ? `<img id="m7Thumb_${idx}" src="${m7EscapeAttr(imgSrc)}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:7px;border:1px solid var(--border);">`
+      : `<div style="width:56px;height:56px;border-radius:7px;border:1px dashed var(--border);display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted);">Görsel yok</div>`;
+
+    const webCount = it.galleryFiles.length || (it.heroUrl ? 1 + it.galleryUrls.length : 0);
+    const socCount = it.socialFiles.length + it.socialUrls.length;
+
+    const piecesHtml = it.product_type === 'collection' ? `
+      <div class="m7-pieces-wrap">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#cbd5e1;">
+          <strong>🧩 Koleksiyon Parçaları (${it.collection_pieces.length}) — Her parça için ölçü zorunludur</strong>
+        </div>
+        ${it.collection_pieces.map((p, pIdx) => {
+          const pImg = p.thumbUrl || p.ana_resim || it.thumbUrl || it.heroUrl || '';
+          const roleOpts = ['<option value="">Rol (İsteğe bağlı)</option>', ...Object.entries(M7_PIECE_ROLE_LABELS).map(([k, lbl]) =>
+            `<option value="${k}" ${p.piece_role === k ? 'selected' : ''}>${m7EscapeAttr(lbl)}</option>`
+          )].join('');
+          const dimMissing = !String(p.dimensions || '').trim();
+          const pImgCount = p.galleryFiles.length || (p.ana_resim ? 1 : 0);
+          return `
+            <div class="m7-piece-row" id="m7PieceRow_${idx}_${pIdx}">
+              ${pImg ? `<img id="m7PieceThumb_${idx}_${pIdx}" src="${m7EscapeAttr(pImg)}" alt="" style="width:42px;height:42px;object-fit:cover;border-radius:6px;border:1px solid var(--border);">` : `<div style="width:42px;height:42px;border-radius:6px;background:#111827;"></div>`}
+              <input class="input" value="${m7EscapeAttr(p.title)}" placeholder="Parça başlığı" oninput="updateM7PieceField(${idx},${pIdx},'title',this.value)">
+              <select class="select" onchange="updateM7PieceField(${idx},${pIdx},'piece_role',this.value)">${roleOpts}</select>
+              <input class="input ${dimMissing ? 'm7-missing' : ''}" data-m7-dim="1" value="${m7EscapeAttr(p.dimensions)}" placeholder="Ölçü * (ör. 100x45x200)" oninput="updateM7PieceField(${idx},${pIdx},'dimensions',this.value)">
+              <input class="input" value="${m7EscapeAttr(p.price)}" placeholder="Fiyat TL" oninput="updateM7PieceField(${idx},${pIdx},'price',this.value)">
+              <span style="font-size:10.5px;color:var(--muted);white-space:nowrap;">${pImgCount} görsel</span>
+            </div>`;
+        }).join('')}
+      </div>` : '';
+
+    return `
+      <div class="m7-card-item ${issues.length && it.selected ? 'm7-missing' : ''}" id="m7CardItem_${idx}">
+        <div class="m7-card-head">
+          <input type="checkbox" ${it.selected ? 'checked' : ''} onchange="updateM7ItemField(${idx},'selected',this.checked)">
+          ${imgHtml}
+          <div style="min-width:0;">
+            <div style="font-size:13px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${m7EscapeAttr(it.title)}
+            </div>
+            <div style="font-size:11px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap;margin-top:2px;">
+              <span>📁 ${m7EscapeAttr(it.folderLabel)}</span>
+              <span>🖼️ WEB: ${webCount} | Sosyal: ${socCount}</span>
+              ${issues.length ? `<span style="color:#fca5a5;">⚠️ ${m7EscapeAttr(issues[0])}</span>` : ''}
+            </div>
+          </div>
+          <span class="fix-badge ${badgeClass}" id="m7Status_${idx}">${m7EscapeAttr(badgeText)}</span>
+        </div>
+
+        <div class="m7-grid-fields">
+          <label>Ürün / Koleksiyon Adı *
+            <input class="input" value="${m7EscapeAttr(it.title)}" oninput="updateM7ItemField(${idx},'title',this.value)">
+          </label>
+          <label>SKU *
+            <input class="input" value="${m7EscapeAttr(it.sku)}" oninput="updateM7ItemField(${idx},'sku',this.value)">
+          </label>
+          <label>Tip
+            <select class="select" onchange="updateM7ItemField(${idx},'product_type',this.value)">
+              <option value="independent" ${it.product_type === 'independent' ? 'selected' : ''}>Tekli Bağımsız Ürün</option>
+              <option value="collection" ${it.product_type === 'collection' ? 'selected' : ''}>Koleksiyon (Parçalı)</option>
+            </select>
+          </label>
+          <label>Kategori *
+            <select class="select" onchange="updateM7ItemField(${idx},'kategori',this.value)">${catOptions}</select>
+          </label>
+          <label>Hedef Site
+            <select class="select" onchange="updateM7ItemField(${idx},'target_site',this.value)">
+              <option value="mobilya_web" ${it.target_site === 'mobilya_web' ? 'selected' : ''}>Mobilya Sitesi</option>
+              <option value="kapak_web" ${it.target_site === 'kapak_web' ? 'selected' : ''}>Kapak Sitesi</option>
+              <option value="both" ${it.target_site === 'both' ? 'selected' : ''}>Her İki Site</option>
+            </select>
+          </label>
+          ${it.product_type === 'independent' ? `
+            <label>Ölçü (isteğe bağlı)
+              <input class="input" value="${m7EscapeAttr(it.olcu)}" placeholder="120x45x90 cm" oninput="updateM7ItemField(${idx},'olcu',this.value)">
+            </label>` : ''}
+          <label>Fiyat (TL)
+            <input class="input" value="${m7EscapeAttr(it.price)}" placeholder="Opsiyonel" oninput="updateM7ItemField(${idx},'price',this.value)">
+          </label>
+          <label>Renkler (virgül veya | ile)
+            <input class="input" value="${m7EscapeAttr((it.renkler || []).join(', '))}" placeholder="Beyaz, Meşe" oninput="updateM7ItemField(${idx},'renkler',this.value)">
+          </label>
+        </div>
+
+        ${piecesHtml}
+      </div>`;
+  }).join('');
+}
+
+async function startM7BulkImport() {
+  if (m7IsImporting) return;
+  if (_isLocalMode) {
+    alert('Modül 7 veritabanı ve Cloudflare R2 yüklemesi yerel köprü (127.0.0.1) üzerinden çalışmaz.\n\nLütfen https://erp.globalkapakmobilya.com/Module%209/ adresini açıp ERP oturumunuzla devam edin.');
+    return;
+  }
+
+  const targetIndices = [];
+  m7ImportItems.forEach((it, idx) => {
+    if (it.selected && it.status !== 'done') targetIndices.push(idx);
+  });
+  if (!targetIndices.length) {
+    alert('Aktarılacak seçili bekleyen kayıt yok.');
+    return;
+  }
+
+  const broken = validateM7Preview(false);
+  if (broken.length) {
+    validateM7Preview(true);
+    return;
+  }
+
+  const autoAi = Boolean(document.getElementById('m7AutoAiCheck')?.checked);
+  const skipExisting = Boolean(document.getElementById('m7SkipExistingCheck')?.checked);
+  const btn = document.getElementById('btnRunM7Import');
+
+  m7IsImporting = true;
+  if (btn) btn.disabled = true;
+  const logBox = document.getElementById('m7LogBox');
+  if (logBox) logBox.innerHTML = '';
+  m7SetProgress(0, targetIndices.length, 'Mevcut Modül 7 ürünleri kontrol ediliyor...');
+
+  let existingSlugs = new Set();
+  let existingSkus = new Set();
+  try {
+    if (skipExisting) {
+      const exData = await callModule7Api('/api/module7?action=products', { method: 'GET' });
+      (exData.products || []).forEach(p => {
+        if (p.slug) existingSlugs.add(String(p.slug).toLowerCase());
+        if (p.sku) existingSkus.add(String(p.sku).toLowerCase());
+      });
+      m7LogLine(`Modül 7'de ${existingSlugs.size} mevcut ürün kontrol edildi.`);
+    }
+  } catch (err) {
+    m7LogLine(`Mevcut ürün listesi okunamadı (devam ediliyor): ${err.message}`);
+  }
+
+  let doneCount = 0;
+  let okCount = 0;
+  let skipCount = 0;
+  let failCount = 0;
+
+  try {
+    for (const idx of targetIndices) {
+      const it = m7ImportItems[idx];
+      if (skipExisting && (existingSlugs.has(it.slug.toLowerCase()) || existingSkus.has(it.sku.toLowerCase()))) {
+        it.status = 'skipped';
+        it.statusMsg = 'Atlandı (mevcut)';
+        skipCount++;
+        doneCount++;
+        m7SetProgress(doneCount, targetIndices.length, `${it.title} atlandı`);
+        m7LogLine(`⏭️ ${it.title} (${it.sku}) zaten kayıtlı — atlandı.`);
+        renderM7ImportList();
+        continue;
+      }
+
+      it.status = 'uploading';
+      it.statusMsg = 'Görseller yükleniyor...';
+      renderM7ImportList();
+
+      try {
+        m7LogLine(`⏳ ${it.title} (${it.sku}) görselleri R2'ye yükleniyor...`);
+        const heroUrl = it.heroUrl || await uploadBlobToModule7R2(it.slug, it.heroFile, 'products');
+        it.heroUrl = heroUrl;
+
+        const webGalleryUrls = it.galleryFiles.length
+          ? await m7RunPool(it.galleryFiles, 3, gf => uploadBlobToModule7R2(it.slug, gf, 'products'))
+          : [];
+        const finalGallery = Array.from(new Set([heroUrl, ...webGalleryUrls, ...(it.galleryUrls || [])].filter(Boolean)));
+
+        let builtPieces = [];
+        if (it.product_type === 'collection') {
+          builtPieces = [];
+          for (let pi = 0; pi < it.collection_pieces.length; pi++) {
+            const p = it.collection_pieces[pi];
+            const pSlug = p.slug || `${it.slug}-${m7Slugify(p.folderName || p.title)}`;
+            const pSku = p.sku || `${it.sku}-P${pi + 1}`;
+            const pHero = p.ana_resim || (p.heroFile ? await uploadBlobToModule7R2(pSlug, p.heroFile, 'products') : heroUrl);
+            const pGalUploaded = p.galleryFiles.length
+              ? await m7RunPool(p.galleryFiles, 3, gf => uploadBlobToModule7R2(pSlug, gf, 'products'))
+              : [];
+            const pGallery = Array.from(new Set([pHero, ...pGalUploaded, ...(p.gallery_images || [])].filter(Boolean)));
+            builtPieces.push({
+              slug: pSlug,
+              sku: pSku,
+              piece_role: p.piece_role || '',
+              title: p.title.trim(),
+              dimensions: p.dimensions.trim(),
+              price: String(p.price || '').trim(),
+              ana_resim: pHero,
+              gallery_images: pGallery
+            });
+          }
+        }
+
+        let kisaAciklama = String(it.kisa_aciklama || '').trim();
+        let ozellikler = [...(it.ozellikler || [])];
+        if (it.product_type === 'independent' && it.olcu && !ozellikler.some(x => x.includes(it.olcu))) {
+          ozellikler.unshift(`Ölçüler: ${it.olcu}`);
+        }
+        let aiDetails = [...(it.ai_details || [])];
+        let socialHashtags = [...(it.social_hashtags || [])];
+        let aiFocalPlan = it.ai_focal_plan || null;
+
+        if (autoAi && (!kisaAciklama || !aiDetails.length || !socialHashtags.length)) {
+          it.statusMsg = 'Gemini AI hazırlanıyor...';
+          const statusBadge = document.getElementById(`m7Status_${idx}`);
+          if (statusBadge) statusBadge.textContent = it.statusMsg;
+          try {
+            const aiData = await callModule7Api('/api/module7?action=generate-features', {
+              method: 'POST',
+              body: JSON.stringify({
+                title: it.title,
+                kategori: it.kategori,
+                piece_count_hint: it.product_type === 'collection' ? builtPieces.length : 1,
+                image_url: heroUrl
+              })
+            });
+            if (!kisaAciklama && aiData.promo_text) kisaAciklama = aiData.promo_text;
+            if (!aiDetails.length && Array.isArray(aiData.details)) aiDetails = aiData.details;
+            if (!ozellikler.length && Array.isArray(aiData.features)) ozellikler = aiData.features;
+            if (!socialHashtags.length && Array.isArray(aiData.hashtags)) socialHashtags = aiData.hashtags;
+            if (!aiFocalPlan && aiData.focal_plan) aiFocalPlan = aiData.focal_plan;
+          } catch (aiErr) {
+            m7LogLine(`⚠️ AI metin üretimi atlandı (${it.title}): ${aiErr.message}`);
+          }
+        }
+
+        const payload = {
+          slug: it.slug,
+          title: it.title.trim(),
+          sku: it.sku.trim(),
+          kategori: it.kategori,
+          ana_resim: heroUrl,
+          product_type: it.product_type,
+          target_site: it.target_site || 'mobilya_web',
+          price: String(it.price || '').trim(),
+          kisa_aciklama: kisaAciklama,
+          gallery_images: finalGallery,
+          renkler: it.renkler || [],
+          materials: it.materials || [],
+          ozellikler,
+          ai_details: aiDetails,
+          social_hashtags: socialHashtags,
+          ai_focal_plan: aiFocalPlan,
+          updated_at: new Date().toISOString()
+        };
+        if (it.product_type === 'collection') {
+          payload.collection_pieces = builtPieces;
+        }
+
+        it.statusMsg = 'Veritabanına kaydediliyor...';
+        await callModule7Api('/api/module7?action=products', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+
+        it.status = 'done';
+        it.statusMsg = 'Aktarıldı ✓';
+        okCount++;
+        existingSlugs.add(it.slug.toLowerCase());
+        existingSkus.add(it.sku.toLowerCase());
+        m7LogLine(`✅ ${it.title} (${it.product_type === 'collection' ? `${builtPieces.length} parça` : 'tekli'}) Modül 7'ye kaydedildi.`);
+      } catch (itemErr) {
+        it.status = 'error';
+        it.statusMsg = itemErr.message.slice(0, 60);
+        failCount++;
+        m7LogLine(`❌ ${it.title} başarısız: ${itemErr.message}`);
+      }
+
+      doneCount++;
+      m7SetProgress(doneCount, targetIndices.length, `${doneCount} / ${targetIndices.length} işlendi`);
+      renderM7ImportList();
+    }
+
+    alert(`Modül 7 toplu aktarımı tamamlandı.\n\nBaşarılı: ${okCount}\nAtlanan (mevcut): ${skipCount}\nHatalı: ${failCount}`);
+  } finally {
+    m7IsImporting = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+if (_isLocalMode) {
+  const warnEl = document.getElementById('m7LocalHostWarn');
+  if (warnEl) warnEl.style.display = 'flex';
+}
 
 window.refreshTreePreview();
 window.checkApiStatus();
