@@ -53,8 +53,10 @@ def find_blender_executable(override_path: str | None = None) -> str:
         if cand and Path(cand).exists():
             return cand
 
-    # Program Files altında dinamik wildcard arama (ör. Blender 4.x / 5.x)
+    # Program Files + C:\ComfyUI\blender altında dinamik wildcard arama (ör. Blender 4.x / 5.x / portable)
     for pattern in (
+        r"C:\ComfyUI\blender\*\blender.exe",
+        r"C:\ComfyUI\blender\blender.exe",
         r"C:\Program Files\Blender Foundation\Blender*\blender.exe",
         r"D:\Program Files\Blender Foundation\Blender*\blender.exe",
     ):

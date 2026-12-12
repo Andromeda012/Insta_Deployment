@@ -7,11 +7,16 @@ tüm /api/module9 görsel üretim isteklerini ücretsiz yerel ComfyUI motoruna
 """
 
 import base64
+import glob
 import json
 import mimetypes
 import os
 import random
 import re
+import shutil
+import subprocess
+import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -25,7 +30,8 @@ PORT = int(os.environ.get("MODULE9_LOCAL_PORT", "8199"))
 COMFY_BASE = os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/")
 HERE = Path(__file__).resolve().parent
 SETTINGS_PATH = HERE / "local_settings.json"
-REMOTE_HTML_URL = "https://erp.globalkapakmobilya.com/Module%209/index.html"
+REMOTE_BASE = "https://erp.globalkapakmobilya.com"
+REMOTE_HTML_URL = f"{REMOTE_BASE}/Module%209/index.html"
 
 PROMPT_RECIPES = {
     "onden": {
@@ -896,6 +902,256 @@ def load_module9_html() -> bytes:
     raise RuntimeError("index.html bulunamadı ve canlı sunucuya erişilemedi.")
 
 
+_CATALOG_JOBS_LOCK = threading.Lock()
+_CATALOG_JOBS = {}
+
+
+def find_catalog_factory_dir():
+    candidates = [
+        os.environ.get("CATALOG_FACTORY_DIR", "").strip(),
+        str(HERE),
+        str(HERE / "catalog-factory"),
+        str(HERE.parent),
+        str(HERE.parent / "catalog-factory"),
+        str(HERE.parent.parent / "catalog-factory"),
+        r"C:\ComfyUI\catalog-factory",
+        str(Path.home() / "Desktop" / "Insta_Deployment" / "catalog-factory"),
+        str(Path.home() / "Desktop" / "GLOBAL_KAPAK_KATALOG_KIT"),
+        str(Path.home() / "Downloads" / "GLOBAL_KAPAK_KATALOG_KIT"),
+        str(Path.home() / "Downloads" / "catalog-factory"),
+    ]
+    for raw in candidates:
+        if not raw:
+            continue
+        p = Path(raw).resolve()
+        if (p / "run_catalog_pipeline.py").exists():
+            return p
+    return None
+
+
+def find_blender_exe_local():
+    env_b = os.environ.get("BLENDER_EXE", "").strip()
+    if env_b and Path(env_b).exists():
+        return env_b
+    on_path = shutil.which("blender")
+    if on_path:
+        return on_path
+    for pattern in (
+        r"C:\ComfyUI\blender\*\blender.exe",
+        r"C:\ComfyUI\blender\blender.exe",
+        r"C:\Program Files\Blender Foundation\Blender*\blender.exe",
+        r"D:\Program Files\Blender Foundation\Blender*\blender.exe",
+    ):
+        matches = sorted(glob.glob(pattern), reverse=True)
+        if matches:
+            return matches[0]
+    return ""
+
+
+def find_catalog_python(factory_dir: Path | None):
+    cands = []
+    if factory_dir:
+        cands.append(factory_dir / ".venv" / "Scripts" / "python.exe")
+    cands.extend([
+        Path(r"C:\ComfyUI\python311\python.exe"),
+        Path(r"C:\ComfyUI\ComfyUI_windows_portable\python_embeded\python.exe"),
+        Path(sys.executable),
+    ])
+    for c in cands:
+        if c and c.exists():
+            return str(c)
+    return sys.executable
+
+
+def _safe_series_token(val: str) -> str:
+    txt = str(val or "").strip()
+    txt = (
+        txt.replace("ç", "c").replace("Ç", "C")
+        .replace("ğ", "g").replace("Ğ", "G")
+        .replace("ı", "i").replace("İ", "I")
+        .replace("ö", "o").replace("Ö", "O")
+        .replace("ş", "s").replace("Ş", "S")
+        .replace("ü", "u").replace("Ü", "U")
+    )
+    txt = re.sub(r"[^A-Za-z0-9_-]+", "-", txt).strip("-")
+    return txt
+
+
+def _series_slug_fold(name: str) -> str:
+    s = _safe_series_token(name).lower().replace("-", "_")
+    s = re.sub(r"_+", "_", s).strip("_")
+    return s or "seri"
+
+
+def inspect_flux_comfy_status():
+    try:
+        stats = http_json(f"{COMFY_BASE}/system_stats", timeout=3)
+        obj = http_json(f"{COMFY_BASE}/object_info", timeout=8)
+        unets = (((obj.get("UNETLoader") or {}).get("input") or {}).get("required") or {}).get("unet_name", [[]])[0]
+        ckpts = (((obj.get("CheckpointLoaderSimple") or {}).get("input") or {}).get("required") or {}).get("ckpt_name", [[]])[0]
+        cns = (((obj.get("ControlNetLoader") or {}).get("input") or {}).get("required") or {}).get("control_net_name", [[]])[0]
+        flux_hits = [m for m in list(unets) + list(ckpts) if "flux" in str(m).lower()]
+        cn_hits = [c for c in list(cns) if "flux" in str(c).lower() or "union" in str(c).lower()]
+        return {
+            "comfy_online": True,
+            "flux_ready": bool(flux_hits),
+            "flux_models": flux_hits[:4],
+            "controlnets": cn_hits[:4],
+            "vram_gb": round((((stats.get("devices") or [{}])[0].get("vram_total") or 0) / (1024 ** 3)), 1),
+        }
+    except Exception:
+        return {"comfy_online": False, "flux_ready": False, "flux_models": [], "controlnets": [], "vram_gb": 0}
+
+
+def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override: str = ""):
+    slug = slug_override or _series_slug_fold(folder_name)
+    out_dir = factory_dir / "output_series" / slug
+    def rel_url(fname: str):
+        f = out_dir / fname
+        if f.exists() and f.is_file():
+            q = urllib.parse.urlencode({"action": "catalog-file", "path": f"{slug}/{fname}"})
+            return f"/api/module9?{q}"
+        return ""
+    return {
+        "slug": slug,
+        "studio_url": rel_url("studio_doors.png"),
+        "kitchen_url": rel_url("kitchen_scene.png"),
+        "depth_url": rel_url("depth_map.png"),
+        "canny_url": rel_url("canny_map.png"),
+        "left_png_url": rel_url("page_left.png"),
+        "right_png_url": rel_url("page_right.png"),
+        "series_pdf_url": rel_url(f"{slug}.pdf"),
+    }
+
+
+def build_catalog_status():
+    factory_dir = find_catalog_factory_dir()
+    blender_exe = find_blender_exe_local()
+    flux_info = inspect_flux_comfy_status()
+    if not factory_dir:
+        return {
+            "ok": True,
+            "factory_found": False,
+            "factory_dir": "",
+            "blender_exe": blender_exe,
+            "python_exe": find_catalog_python(None),
+            **flux_info,
+            "existing_series": [],
+            "merged_pdf_url": "",
+        }
+
+    py_exe = find_catalog_python(factory_dir)
+    in_root = factory_dir / "input_series"
+    out_root = factory_dir / "output_series"
+    existing = []
+    if in_root.exists():
+        for entry in sorted(in_root.iterdir(), key=lambda p: p.name.lower()):
+            if not entry.is_dir() or entry.name.startswith("."):
+                continue
+            models = [f.name for f in entry.iterdir() if f.is_file() and f.suffix.lower() in (".stl", ".glb")]
+            if not models:
+                continue
+            urls = build_catalog_series_urls(factory_dir, entry.name)
+            existing.append({
+                "folder_name": entry.name,
+                "models": models,
+                "has_meta": (entry / "meta.json").exists(),
+                "has_pdf": bool(urls["series_pdf_url"]),
+                **urls,
+            })
+
+    merged_file = out_root / "Global_Kapak_Katalog_2026.pdf"
+    merged_url = "/api/module9?action=catalog-file&path=Global_Kapak_Katalog_2026.pdf" if merged_file.exists() else ""
+    return {
+        "ok": True,
+        "factory_found": True,
+        "factory_dir": str(factory_dir),
+        "blender_exe": blender_exe,
+        "python_exe": py_exe,
+        **flux_info,
+        "existing_series": existing,
+        "merged_pdf_url": merged_url,
+    }
+
+
+def start_catalog_job(factory_dir: Path, target_series: str = "", force: bool = False, skip_comfy: bool = False):
+    job_id = f"cf_{uuid.uuid4().hex[:10]}"
+    py_exe = find_catalog_python(factory_dir)
+    blender_exe = find_blender_exe_local()
+    script_path = factory_dir / "run_catalog_pipeline.py"
+
+    cmd = [py_exe, str(script_path)]
+    if target_series:
+        cmd.extend(["--series", target_series])
+    if blender_exe:
+        cmd.extend(["--blender-path", blender_exe])
+    if force:
+        cmd.append("--force")
+    if skip_comfy:
+        cmd.append("--skip-comfy")
+
+    with _CATALOG_JOBS_LOCK:
+        _CATALOG_JOBS[job_id] = {
+            "job_id": job_id,
+            "status": "running",
+            "series": target_series or "ALL",
+            "logs": [f"Başlatılıyor: {' '.join(cmd)}"],
+            "returncode": None,
+            "error": "",
+            "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "finished_at": "",
+            "results": [],
+            "merged_pdf_url": "",
+        }
+
+    def _worker():
+        env = os.environ.copy()
+        env["PYTHONUNBUFFERED"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        if blender_exe:
+            env["BLENDER_EXE"] = blender_exe
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(factory_dir),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env=env,
+            )
+            for raw_line in iter(proc.stdout.readline, b""):
+                line = raw_line.decode("utf-8", errors="replace").rstrip()
+                if line:
+                    with _CATALOG_JOBS_LOCK:
+                        _CATALOG_JOBS[job_id]["logs"].append(line)
+                        if len(_CATALOG_JOBS[job_id]["logs"]) > 250:
+                            _CATALOG_JOBS[job_id]["logs"] = _CATALOG_JOBS[job_id]["logs"][-250:]
+            rc = proc.wait()
+
+            # Manifest / URL sonuçlarını derle
+            st = build_catalog_status()
+            with _CATALOG_JOBS_LOCK:
+                job = _CATALOG_JOBS[job_id]
+                job["returncode"] = rc
+                job["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                job["results"] = st.get("existing_series") or []
+                job["merged_pdf_url"] = st.get("merged_pdf_url") or ""
+                if rc == 0:
+                    job["status"] = "done"
+                else:
+                    job["status"] = "error"
+                    job["error"] = f"İşlem çıkış kodu {rc} ile durdu. Lütfen log satırlarını kontrol edin."
+        except Exception as exc:
+            with _CATALOG_JOBS_LOCK:
+                job = _CATALOG_JOBS[job_id]
+                job["status"] = "error"
+                job["error"] = str(exc)
+                job["logs"].append(f"[HATA] {exc}")
+                job["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return job_id
+
+
 class Module9LocalHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -948,21 +1204,94 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 self.send_json(500, {"ok": False, "error": str(exc)})
             return
 
-        if parsed.path.startswith("/local-kit/"):
-            rel = Path(urllib.parse.unquote(parsed.path[len("/local-kit/"):])).name
-            target = HERE / rel
-            if target.exists() and target.is_file():
-                data = target.read_bytes()
+        if parsed.path.startswith("/local-kit/") or parsed.path.startswith("/Module%209/local-kit/"):
+            rel_raw = parsed.path.split("/local-kit/", 1)[1]
+            rel = Path(urllib.parse.unquote(rel_raw)).name
+            for base_dir in (HERE, HERE / "local-kit", HERE.parent / "Module 9" / "local-kit"):
+                target = base_dir / rel
+                if target.exists() and target.is_file():
+                    data = target.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+            try:
+                remote_data = http_bytes(f"{REMOTE_BASE}/Module%209/local-kit/{urllib.parse.quote(rel)}", timeout=15)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
-                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Length", str(len(remote_data)))
                 self.end_headers()
-                self.wfile.write(data)
+                self.wfile.write(remote_data)
                 return
+            except Exception:
+                pass
+
+        if parsed.path.startswith("/catalog-factory/"):
+            rel_raw = urllib.parse.unquote(parsed.path[len("/catalog-factory/"):]).lstrip("/\\")
+            factory_dir = find_catalog_factory_dir()
+            if factory_dir and rel_raw and ".." not in Path(rel_raw).parts:
+                target = (factory_dir / rel_raw).resolve()
+                if str(target).startswith(str(factory_dir.resolve())) and target.exists() and target.is_file():
+                    data = target.read_bytes()
+                    ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+            try:
+                encoded_rel = "/".join(urllib.parse.quote(seg) for seg in rel_raw.split("/") if seg)
+                remote_data = http_bytes(f"{REMOTE_BASE}/catalog-factory/{encoded_rel}", timeout=25)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(remote_data)))
+                self.end_headers()
+                self.wfile.write(remote_data)
+                return
+            except Exception:
+                pass
 
         if parsed.path == "/api/module9":
             qs = urllib.parse.parse_qs(parsed.query)
             action = (qs.get("action") or ["status"])[0].lower()
+            if action == "catalog-status":
+                self.send_json(200, build_catalog_status())
+                return
+            if action == "catalog-job":
+                job_id = (qs.get("id") or [""])[0].strip()
+                with _CATALOG_JOBS_LOCK:
+                    job = _CATALOG_JOBS.get(job_id)
+                    snap = dict(job) if job else None
+                if not snap:
+                    self.send_json(404, {"ok": False, "error": "İş bulunamadı"})
+                else:
+                    self.send_json(200, {"ok": True, **snap})
+                return
+            if action == "catalog-file":
+                factory_dir = find_catalog_factory_dir()
+                rel_p = urllib.parse.unquote((qs.get("path") or [""])[0]).lstrip("/\\")
+                if not factory_dir or not rel_p or ".." in Path(rel_p).parts:
+                    self.send_json(404, {"ok": False, "error": "Dosya yolu geçersiz"})
+                    return
+                out_root = (factory_dir / "output_series").resolve()
+                target = (out_root / rel_p).resolve()
+                if not str(target).startswith(str(out_root)) or not target.exists() or not target.is_file():
+                    self.send_json(404, {"ok": False, "error": f"Çıktı dosyası bulunamadı: {rel_p}"})
+                    return
+                data = target.read_bytes()
+                ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                if (qs.get("download") or ["0"])[0] == "1":
+                    self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if action == "status":
                 gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip() or load_saved_gemini_key()
                 try:
@@ -1266,6 +1595,71 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     "defects": defects,
                     "image_data_url": out["data_url"],
                 })
+                return
+
+            if action == "catalog-start":
+                factory_dir = find_catalog_factory_dir()
+                if not factory_dir:
+                    self.send_json(400, {
+                        "ok": False,
+                        "error": (
+                            "Kapak Katalog Fabrikası klasörü (run_catalog_pipeline.py) bulunamadı! "
+                            "Lütfen Module 9 üst kısmından 'Kapak Katalog Kiti İndir (.zip)' ile indirip 2_BASLAT_KATALOG_KOPRUSU.bat ile çalıştırın."
+                        ),
+                    })
+                    return
+
+                run_all = bool(body.get("runAll"))
+                force = bool(body.get("force", True))
+                skip_comfy = bool(body.get("skipComfy"))
+                target_series = ""
+
+                if not run_all:
+                    model_code = _safe_series_token(body.get("modelCode") or "")
+                    if not model_code:
+                        self.send_json(400, {"ok": False, "error": "Model Kodu zorunludur (örn: GKM-101)."})
+                        return
+                    series_name_raw = str(body.get("seriesName") or "").strip()
+                    series_token = _safe_series_token(series_name_raw) if series_name_raw else ""
+                    folder_name = f"{model_code}_{series_token}" if (series_token and series_token.lower() != model_code.lower()) else model_code
+                    target_series = folder_name
+
+                    models_in = body.get("models") if isinstance(body.get("models"), list) else []
+                    series_dir = factory_dir / "input_series" / folder_name
+                    series_dir.mkdir(parents=True, exist_ok=True)
+
+                    if models_in:
+                        for fitem in models_in:
+                            fname = Path(str(fitem.get("filename") or "")).name
+                            if not re.search(r"\.(stl|glb)$", fname, flags=re.IGNORECASE):
+                                continue
+                            _, raw_bytes = strip_data_url(fitem.get("base64") or "")
+                            if raw_bytes:
+                                (series_dir / fname).write_bytes(raw_bytes)
+
+                    has_any_model = any(f.is_file() and f.suffix.lower() in (".stl", ".glb") for f in series_dir.iterdir())
+                    if not has_any_model:
+                        self.send_json(400, {"ok": False, "error": f"'{folder_name}' klasörü için geçerli bir .stl veya .glb 3D model yükleyin."})
+                        return
+
+                    # Opsiyonel görünüm tercihleri varsa meta.json olarak kaydet
+                    meta_override = {
+                        "model_code": model_code,
+                        "series_name": series_name_raw or model_code,
+                        "color_name": str(body.get("colorName") or "soft gri").strip(),
+                        "color_hex": str(body.get("colorHex") or "#D8DCE0").strip(),
+                        "finishes": body.get("finishes") if isinstance(body.get("finishes"), dict) else {"parlak": False, "soft_touch": True, "hareli": False},
+                    }
+                    room_tpl = str(body.get("roomTemplate") or "").strip()
+                    if room_tpl and room_tpl != "auto":
+                        meta_override["room_template"] = room_tpl
+                    page_no = body.get("pageStartNumber")
+                    if page_no is not None and str(page_no).strip().isdigit():
+                        meta_override["page_start_number"] = int(str(page_no).strip())
+                    (series_dir / "meta.json").write_text(json.dumps(meta_override, indent=2, ensure_ascii=False), encoding="utf-8")
+
+                job_id = start_catalog_job(factory_dir, target_series=target_series, force=force, skip_comfy=skip_comfy)
+                self.send_json(200, {"ok": True, "job_id": job_id, "series": target_series or "ALL"})
                 return
 
             self.send_json(400, {"ok": False, "error": f"Desteklenmeyen yerel aksiyon: {action}"})

@@ -1,16 +1,27 @@
 @echo off
 chcp 65001 >nul
+cd /d "%~dp0"
 title Global Kapak Katalog Fabrikasi - RTX 5070 Ti Kurulumu
 echo ========================================================================
 echo   GLOBAL KAPAK KATALOG FABRIKASI - YEREL RTX 5070 TI KURULUM SIHIRBAZI
 echo ========================================================================
 echo.
-echo Bu sihirbaz is istasyonuna asagidaki bilesenleri kurar:
-echo  1. Yerel Python sanal ortami (.venv) + requirements.txt + Playwright Chromium
-echo  2. Blender 4.x/5.x kontrolu (yoksa otomatik Blender indirimi)
-echo  3. C:\ComfyUI altindaki Flux.1 Dev (FP8) + ControlNet Union Pro modelleri
+echo Calisma Klasoru: "%~dp0"
 echo.
-pause
+
+if not exist "%~dp0install_catalog_factory.ps1" (
+  echo [BILGI] install_catalog_factory.ps1 eksik, ERP sunucusundan indiriliyor...
+  curl.exe -fsSL "https://erp.globalkapakmobilya.com/catalog-factory/install_catalog_factory.ps1" -o "%~dp0install_catalog_factory.ps1"
+)
+if not exist "%~dp0requirements.txt" (
+  curl.exe -fsSL "https://erp.globalkapakmobilya.com/catalog-factory/requirements.txt" -o "%~dp0requirements.txt"
+)
+
+if not exist "%~dp0install_catalog_factory.ps1" (
+  echo [HATA] install_catalog_factory.ps1 bulunamadi! Lutfen Module 9 icinden "Kapak Katalog Kiti Indir (.zip)" ile tam paketi indirin.
+  pause
+  exit /b 1
+)
 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install_catalog_factory.ps1"
 if errorlevel 1 goto setup_err
@@ -18,8 +29,8 @@ if errorlevel 1 goto setup_err
 echo.
 echo ========================================================================
 echo   KURULUM TAMAMLANDI!
-echo   Artik input_series/ icine 3D model klasoru atip 2_URET_KATALOG_PDF.bat
-echo   dosyasini cift tiklayarak katalog uretimini baslatabilirsiniz.
+echo   Simdi 2_BASLAT_KATALOG_KOPRUSU.bat veya 2_URET_KATALOG_PDF.bat dosyasini
+echo   cift tiklayarak katalog uretimini baslatabilirsiniz.
 echo ========================================================================
 pause
 exit /b 0

@@ -1,5 +1,6 @@
 @echo off
 chcp 65001 >nul
+cd /d "%~dp0"
 title Global Mobilya - Modul 9 Yerel RTX 5070 Ti Motoru
 set "COMFY_DIR=C:\ComfyUI\ComfyUI_windows_portable"
 set "PY_EXE=%COMFY_DIR%\python_embeded\python.exe"

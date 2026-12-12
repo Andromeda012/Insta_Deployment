@@ -3,7 +3,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::Tls12
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 function Write-Step($msg) {
   Write-Host "`n>>> $msg" -ForegroundColor Cyan
@@ -29,6 +29,8 @@ function Download-WithResume($url, $destPath, [long]$minBytes = 1048576, $label 
 }
 
 $FactoryDir = $PSScriptRoot
+Set-Location $FactoryDir
+
 $PortableRoot = Join-Path $ComfyRoot "ComfyUI_windows_portable"
 $ComfyApp = Join-Path $PortableRoot "ComfyUI"
 $ComfyPy = Join-Path $PortableRoot "python_embeded\python.exe"
@@ -43,49 +45,73 @@ if ($nvsmi) {
   Write-Warning "nvidia-smi bulunamadi. NVIDIA RTX 5070 Ti suruculerini kontrol edin."
 }
 
-Write-Step "2/5: Python ortami (.venv) ve Playwright Chromium kuruluyor..."
+Write-Step "2/5: Python ortami ve Playwright Chromium kuruluyor..."
 $BasePy = $null
-if (Test-Path $ComfyPy) {
+$sysPy = Get-Command "python.exe" -ErrorAction SilentlyContinue
+if ($sysPy -and ($sysPy.Source -notlike "*WindowsApps*")) {
+  $BasePy = $sysPy.Source
+} elseif (Test-Path $ComfyPy) {
   $BasePy = $ComfyPy
-} else {
-  $sysPy = Get-Command "python.exe" -ErrorAction SilentlyContinue
-  if ($sysPy -and ($sysPy.Source -notlike "*WindowsApps*")) {
-    $BasePy = $sysPy.Source
-  }
 }
 
 if (-not $BasePy) {
-  throw "Gecerli Python bulunamadi! Once Modul 9 kurulumunu (C:\ComfyUI) veya Python 3.11+ yukleyin."
+  $EmbedPyDir = Join-Path $ComfyRoot "python311"
+  $EmbedPyExe = Join-Path $EmbedPyDir "python.exe"
+  if (-not (Test-Path $EmbedPyExe)) {
+    Ensure-Dir $EmbedPyDir
+    $PyZip = Join-Path $ComfyRoot "python-3.11.9-embed-amd64.zip"
+    Download-WithResume "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip" $PyZip 8000000 "Python 3.11.9 Portable (~10 MB)"
+    Expand-Archive -Path $PyZip -DestinationPath $EmbedPyDir -Force
+    $pth = Get-ChildItem $EmbedPyDir -Filter "*._pth" | Select-Object -First 1
+    if ($pth) {
+      (Get-Content $pth.FullName) -replace '#import site', 'import site' | Set-Content $pth.FullName
+    }
+    $GetPip = Join-Path $EmbedPyDir "get-pip.py"
+    Download-WithResume "https://bootstrap.pypa.io/get-pip.py" $GetPip 1000000 "pip kurucusu"
+    & $EmbedPyExe $GetPip
+  }
+  $BasePy = $EmbedPyExe
 }
 
-if (-not (Test-Path $VenvPy)) {
+# PowerShell 5.1 'Stop' modunda native stderr ciktisi scripti kesmesin diye probe sirasinda Continue kullan
+$prevErrPref = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $BasePy -c "import venv" 1>$null 2>$null
+$hasVenv = ($LASTEXITCODE -eq 0)
+& $BasePy -m pip --version 1>$null 2>$null
+$hasPip = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $prevErrPref
+
+if (-not $hasPip) {
+  $GetPip = Join-Path $env:TEMP "kcf_get_pip.py"
+  Download-WithResume "https://bootstrap.pypa.io/get-pip.py" $GetPip 1000000 "pip kurucusu"
+  & $BasePy $GetPip
+}
+
+if (-not (Test-Path $VenvPy) -and $hasVenv) {
   Write-Host "  Sanal ortam olusturuluyor: $VenvDir" -ForegroundColor Yellow
-  & $BasePy -m pip install --upgrade pip > $null 2>&1
-  # Embeded Python icinde venv yoksa dogrudan hedef Python paketlerini kur
-  $hasVenv = & $BasePy -c "import venv; print('ok')" 2>$null
-  if ($hasVenv -eq "ok") {
-    & $BasePy -m venv $VenvDir
-    $ActivePy = $VenvPy
-  } else {
-    Write-Host "  ComfyUI embedded Python dogrudan kullanilacak." -ForegroundColor Gray
-    $ActivePy = $BasePy
-  }
-} else {
-  $ActivePy = $VenvPy
+  & $BasePy -m venv $VenvDir
+}
+
+$ActivePy = if (Test-Path $VenvPy) { $VenvPy } else { $BasePy }
+Write-Host "  Kullanilan Python: $ActivePy" -ForegroundColor Gray
+
+$ReqFile = Join-Path $FactoryDir "requirements.txt"
+if (-not (Test-Path $ReqFile)) {
+  throw "requirements.txt bulunamadi: $ReqFile"
 }
 
 & $ActivePy -m pip install --upgrade pip
-& $ActivePy -m pip install -r (Join-Path $FactoryDir "requirements.txt")
+& $ActivePy -m pip install -r $ReqFile
 if ($LASTEXITCODE -ne 0) { throw "requirements.txt paketleri kurulamadi." }
 
 & $ActivePy -m playwright install chromium
 if ($LASTEXITCODE -ne 0) { throw "Playwright Chromium kurulumu basarisiz." }
 
 Write-Step "3/5: Blender 4.x / 5.x kontrol ediliyor..."
-$BlenderFound = $null
 $blenderCandidates = @(
   (Get-Command "blender.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
-) + (Get-ChildItem "C:\Program Files\Blender Foundation\Blender*\blender.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -ExpandProperty FullName)
+) + @(Get-ChildItem "C:\Program Files\Blender Foundation\Blender*\blender.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -ExpandProperty FullName) + @(Get-ChildItem (Join-Path $ComfyRoot "blender") -Recurse -Filter "blender.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
 
 $BlenderFound = $blenderCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if ($BlenderFound) {
@@ -94,7 +120,7 @@ if ($BlenderFound) {
   $BlenderDir = Join-Path $ComfyRoot "blender"
   Ensure-Dir $BlenderDir
   $BlenderZip = Join-Path $ComfyRoot "blender-4.2.3-windows-x64.zip"
-  Write-Host "  Blender kurulu degil. Portable Blender 4.2 LTS indiriliyor..." -ForegroundColor Yellow
+  Write-Host "  Blender kurulu degil. Portable Blender 4.2.3 LTS indiriliyor..." -ForegroundColor Yellow
   Download-WithResume `
     "https://download.blender.org/release/Blender4.2/blender-4.2.3-windows-x64.zip" `
     $BlenderZip `
@@ -110,7 +136,7 @@ if ($BlenderFound) {
 Write-Step "4/5: ComfyUI Flux.1 Dev (FP8) & ControlNet Union Pro modelleri kontrol ediliyor..."
 if (Test-Path $ComfyApp) {
   $ModelsDir = Join-Path $ComfyApp "models"
-  Write-Host "  Not: Modeller yaklasik 24 GB disk alani gerektirir (HuggingFace acik/uyumlu repolar)." -ForegroundColor Gray
+  Write-Host "  Not: Modeller yaklasik 24 GB disk alani gerektirir (HuggingFace acik repolar)." -ForegroundColor Gray
 
   Download-WithResume `
     "https://huggingface.co/Comfy-Org/flux1-dev/resolve/main/flux1-dev-fp8.safetensors" `
@@ -134,10 +160,10 @@ if (Test-Path $ComfyApp) {
     "https://huggingface.co/InstantX/FLUX.1-dev-Controlnet-Union/resolve/main/diffusion_pytorch_model.safetensors" `
     (Join-Path $ModelsDir "controlnet\InstantX-FLUX.1-dev-Controlnet-Union.safetensors") `
     3000000000 `
-    "FLUX.1-dev ControlNet Union (Depth + Canny, ~3.5 GB)"
+    "FLUX.1-dev ControlNet Union (Depth + Canny, ~6.6 GB)"
 } else {
-  Write-Warning "C:\ComfyUI\ComfyUI_windows_portable bulunamadi. Once Module 9 kurulum sihirbazini calistirip ComfyUI Portable kurun."
+  Write-Warning "C:\ComfyUI\ComfyUI_windows_portable bulunamadi. Once Module 9 RTX 5070 Ti kurulum sihirbazini calistirip ComfyUI Portable kurun."
 }
 
 Write-Step "5/5: Hazirlik dogrulamasi tamamlandi!"
-Write-Host "Ornek seri klasoru hazir: $(Join-Path $FactoryDir 'input_series\GKM-101_Ozel-Seri-1')" -ForegroundColor Green
+Write-Host "Klasor: $FactoryDir" -ForegroundColor Green
