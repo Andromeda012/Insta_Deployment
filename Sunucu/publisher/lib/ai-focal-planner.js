@@ -166,7 +166,7 @@ function sanitizeDetailsList(rawDetails) {
       .replace(/^[\s•✦▫️\-–—*\d.)]+/, '')
       .replace(/\s+/g, ' ')
       .trim();
-    if (cleaned.length < 16 || cleaned.length > 165) continue;
+    if (cleaned.length < 10 || cleaned.length > 165) continue;
     // Görselden uydurulmuş fiyat, indirim, ölçü (cm/mm) veya link içeren maddeleri ele
     if (/(?:₺|\bTL\b|fiyat|indirim|kampanya|garanti|https?:|#|\b\d+\s*(?:cm|mm|mt)\b)/i.test(cleaned)) continue;
     const key = cleaned.toLocaleLowerCase('tr-TR');
@@ -544,15 +544,15 @@ export async function analyzeHeroWithGeminiVision({
     '- COORDINATE FORMAT: Integer coordinates 0..1000 as [ymin, xmin, ymax, xmax] (0=top/left, 1000=bottom/right). Sort units strictly LEFT to RIGHT by xmin.',
     '- Identify 3 visual zoom/detail points [y, x] (0..1000) strictly INSIDE the TARGET unit (2 units -> LEFT unit index 0; 3 units -> CENTER unit index 1; 1 unit -> single unit index 0): (1) upper detail, (2) middle detail, (3) lower detail.',
     '',
-    'JOB 2 — PROMO PARAGRAPH, PHOTO-SPECIFIC DETAILS, CALLOUT LABELS & HASHTAGS (TURKISH):',
-    '- "promo_text": Write an architectural, refined Turkish promotional introduction paragraph (strictly 3 or 4 natural sentences, ~320-560 characters total, NO emojis, NO hashtags) specifically tailored to the exact name/title above and what is visually showcased in THIS photo (form, atmosphere, surface tones, spatial elegance).',
-    '- "details": Write 4 or 5 concise, elegant Turkish bullet points (each 45-120 chars, NO bullet symbol, NO emojis, NO hashtags) describing ONLY the visible design details unique to THIS exact furniture photo (e.g., exact door profile/grooves, glass frame color/arch shape, interior warm LED lighting if visible, handle style/metal finish, wood countertop texture, color palette, modular structure). Make every bullet specific to THIS photo so two different pieces never get identical generic bullets.',
+    'JOB 2 — SOULFUL PROMO INTRO, VISUAL FEATURE BULLETS, CALLOUT LABELS & HASHTAGS (TURKISH):',
+    '- "promo_text": Write a warm, evocative, lifestyle-focused Turkish introduction (STRICTLY 2 flowing sentences, ~150-290 characters total, NO emojis, NO hashtags, NO dry technical specification listing). Capture the SOUL, emotion, and living atmosphere rather than listing shelves/hinges/measurements. Match the poetic rhythm and warmth of this reference example (adapting naturally to THIS specific collection category & photo — NEVER copy "kahve/Bergamo" unless the product is actually that coffee corner): "Yaşam alanınızda kahve keyfinin en asil halini deneyimlemeye hazır mısınız? Modern çizgileri sıcak aydınlatma detaylarıyla harmanlayan Bergamo Kahve Köşesi Koleksiyonu, titiz işçiliğiyle evinizin en sevilen köşesi olmaya aday." Sentence 1 = inviting lifestyle feeling/question suited to the category; Sentence 2 = blending the visual aura of THIS photo with the exact collection/product title and fine craftsmanship.',
+    '- "details": Write 4 or 5 concise, crystal-clear Turkish bullet points describing the distinct visible features unique to THIS exact photo (each 30-115 chars, crisp studio-catalog phrasing such as door grooves/arches, glass vitrine, warm integrated lighting, handle finish, natural wood grain, color harmony). Start each item with a bullet point "• " or clean phrase so they read cleanly as itemized features.',
     '- STRICT HONESTY RULE: NEVER invent numeric dimensions (cm/mm), prices, discounts, warranty, or invisible hardware specs.',
     '- "video_callouts": Write 3 ultra-short Turkish callout pairs matching the 3 detail_points (upper, middle, lower) on the target unit: each {"title":"MAX 24 CHARS UPPERCASE","detail":"max 38 chars concise description"}.',
     '- "hashtags": Generate 8 to 11 relevant Turkish social media hashtags (starting with #, lowercase, no spaces) tailored specifically to THIS furniture design, style, color, and category (do not repeat brand names; brand tags are merged in code).',
     '',
     'Respond ONLY with strict JSON matching this exact schema:',
-    '{"layout_type":"single|double|triple|multi","units":[{"label":"short Turkish name","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"promo_text":"3-4 sentence Turkish intro paragraph","details":["detail 1","detail 2","detail 3","detail 4","detail 5"],"video_callouts":[{"title":"UPPER TITLE","detail":"short detail"},{"title":"MIDDLE TITLE","detail":"short detail"},{"title":"LOWER TITLE","detail":"short detail"}],"hashtags":["#tag1","#tag2"],"notes":"1 short Turkish sentence"}'
+    '{"layout_type":"single|double|triple|multi","units":[{"label":"short Turkish name","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"promo_text":"2 soulful evocative Turkish sentences","details":["• feature 1","• feature 2","• feature 3","• feature 4","• feature 5"],"video_callouts":[{"title":"UPPER TITLE","detail":"short detail"},{"title":"MIDDLE TITLE","detail":"short detail"},{"title":"LOWER TITLE","detail":"short detail"}],"hashtags":["#tag1","#tag2"],"notes":"1 short Turkish sentence"}'
   ].join('\n');
 
   const discovered = await discoverActiveGeminiFlashModels(key);

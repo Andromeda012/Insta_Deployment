@@ -97,6 +97,12 @@ const PIECE_ROLE_LABELS = {
   kucuk_kahve_kosesi: 'Küçük Kahve Köşesi',
   orta_kahve_kosesi: 'Orta Kahve Köşesi',
   buyuk_kahve_kosesi: 'Büyük Kahve Köşesi',
+  karyola: 'Karyola / Baza',
+  moduler_dolap: 'Modüler Dolap',
+  makyaj_masasi: 'Makyaj Masası',
+  tv_unitesi: 'TV Ünitesi',
+  portmanto: 'Portmanto',
+  parca: 'Modül / Parça',
   main_bed: 'Karyola', bed: 'Karyola', wardrobe: 'Gardırop', dresser: 'Şifonyer',
   nightstand: 'Komodin', vanity: 'Makyaj Masası', mirror: 'Ayna', tv_unit: 'TV Ünitesi',
   table: 'Masa', chair: 'Sandalye', sofa: 'Koltuk', console: 'Konsol', part: 'Parça'
@@ -206,7 +212,7 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
   const bySlug = new Map((products || []).filter(p => p && p.slug).map(p => [p.slug, p]));
   const colBySlug = new Map(collections.filter(c => c && c.slug).map(c => [c.slug, c]));
 
-  const PIECE_SLUG_REGEX = /-(?:6-kapili-dolap|5-kapili-dolap|4-kapili-dolap|3-kapili-dolap|yatak-basligi|komodin|sifonyer|kucuk-kahve-kosesi|orta-kahve-kosesi|buyuk-kahve-kosesi|vanity|main-bed|wardrobe|nightstand|dresser|mirror|bed|dolap|parca|part)-\d+$/i;
+  const PIECE_SLUG_REGEX = /-(?:6-kapili-dolap|5-kapili-dolap|4-kapili-dolap|3-kapili-dolap|moduler-dolap|yatak-basligi|karyola|komodin|sifonyer|makyaj-masasi|tv-unitesi|portmanto|kucuk-kahve-kosesi|orta-kahve-kosesi|buyuk-kahve-kosesi|vanity|main-bed|wardrobe|nightstand|dresser|mirror|bed|dolap|parca|part)-\d+$/i;
   const PIECE_SKU_REGEX = /-P\d+$/i;
 
   const pieceSlugs = new Set(links.map(l => l.product_slug).filter(Boolean));
@@ -3255,13 +3261,15 @@ export function buildCollectionPostCaption(entity, postIndex = 1, platform = 'in
   const story = clean(entity.promoQuote || entity.shortDescription || '');
   const cta = `📩 Fiyat ve sipariş bilgisi için DM'den ulaşabilir veya WhatsApp hattımızdan yazabilirsiniz: ${BRAND.whatsapp}`;
   // Modül 7 veya tek seferlik Gemini Vision görsel analizinden gelen bu fotoğrafa özel 4-5 madde
-  const visualDetails = (Array.isArray(focalPlan?.details) && focalPlan.details.length >= 3)
+  const visualDetails = ((Array.isArray(focalPlan?.details) && focalPlan.details.length >= 3)
     ? focalPlan.details.slice(0, 5)
     : ((Array.isArray(entity.aiDetails) && entity.aiDetails.length >= 2)
         ? entity.aiDetails.slice(0, 5)
         : ((Array.isArray(entity?.aiFocalPlan?.details) && entity.aiFocalPlan.details.length >= 2)
             ? entity.aiFocalPlan.details.slice(0, 5)
-            : (Array.isArray(entity.features) ? entity.features.slice(0, 5) : [])));
+            : (Array.isArray(entity.features) ? entity.features.slice(0, 5) : []))))
+    .map(item => String(item || '').replace(/^[\s•✦▫️*\-–—]+/, '').trim())
+    .filter(Boolean);
 
   if (postIndex === 1) {
     // POST 01 — ÜRÜN & ÖLÇÜ TANITIMI

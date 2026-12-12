@@ -157,7 +157,7 @@ async function supabase(path, key, options = {}) {
 }
 
 // Yardımcı: Genişletilmiş katalog üstverisini (site_settings) oku/yaz
-async function readExtendedCatalogStore() {
+async function readExtendedCatalogStore({ strict = false } = {}) {
   try {
     const rows = await supabase(`/rest/v1/site_settings?key=eq.${EXTENDED_CATALOG_KEY}&select=data&limit=1`, SERVICE_KEY || ANON_KEY);
     const d = rows?.[0]?.data;
@@ -170,25 +170,37 @@ async function readExtendedCatalogStore() {
       media: Array.isArray(d?.media) ? d.media : [],
       marketing_profiles: (d && typeof d.marketing_profiles === 'object' && !Array.isArray(d.marketing_profiles)) ? d.marketing_profiles : {}
     };
-  } catch {
+  } catch (err) {
+    if (strict) throw err;
     return { product_meta: {}, collections: [], collection_products: [], door_models: [], foil_swatches: [], media: [], marketing_profiles: {} };
   }
 }
 
 async function writeExtendedCatalogStore(store) {
-  await supabase('/rest/v1/site_settings', SERVICE_KEY, {
-    method: 'POST',
-    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({
-      key: EXTENDED_CATALOG_KEY,
-      data: store,
-      updated_at: new Date().toISOString()
-    })
+  const payloadStr = JSON.stringify({
+    key: EXTENDED_CATALOG_KEY,
+    data: store,
+    updated_at: new Date().toISOString()
   });
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await supabase('/rest/v1/site_settings', SERVICE_KEY, {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: payloadStr
+      });
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0) await new Promise(r => setTimeout(r, 350));
+    }
+  }
+  throw lastErr;
 }
 
 // ── 1. ÜRÜN CRUD (MEVCUT SÖZLEŞME %100 KORUNDU + 3 ÜRÜN TÜRÜ DESTEĞİ) ─────────
-const PIECE_SLUG_REGEX = /-(?:6-kapili-dolap|5-kapili-dolap|4-kapili-dolap|3-kapili-dolap|yatak-basligi|komodin|sifonyer|kucuk-kahve-kosesi|orta-kahve-kosesi|buyuk-kahve-kosesi|main-bed|wardrobe|nightstand|dresser|vanity|mirror|bed|dolap|parca|part)-\d+$/i;
+const PIECE_SLUG_REGEX = /-(?:6-kapili-dolap|5-kapili-dolap|4-kapili-dolap|3-kapili-dolap|moduler-dolap|yatak-basligi|karyola|komodin|sifonyer|makyaj-masasi|tv-unitesi|portmanto|kucuk-kahve-kosesi|orta-kahve-kosesi|buyuk-kahve-kosesi|main-bed|wardrobe|nightstand|dresser|vanity|mirror|bed|dolap|parca|part)-\d+(?:-\d+)?$/i;
 const PIECE_SKU_REGEX = /-(?:P\d+|parca|piece)$/i;
 
 async function products(req, res) {
@@ -277,16 +289,14 @@ async function products(req, res) {
     try {
       await supabase(`/rest/v1/products?slug=like.${encodeURIComponent(slug)}-%`, SERVICE_KEY, { method: 'DELETE' });
     } catch (_) {}
-    try {
-      const extStore = await readExtendedCatalogStore();
-      delete extStore.product_meta[slug];
-      for (const k of Object.keys(extStore.product_meta || {})) {
-        if (k.startsWith(slug + '-')) delete extStore.product_meta[k];
-      }
-      extStore.collections = (extStore.collections || []).filter(c => c.slug !== slug);
-      extStore.collection_products = (extStore.collection_products || []).filter(cp => cp.product_slug !== slug && cp.collection_id !== slug && !cp.product_slug.startsWith(slug + '-'));
-      await writeExtendedCatalogStore(extStore);
-    } catch (_) {}
+    const extStore = await readExtendedCatalogStore({ strict: true });
+    delete extStore.product_meta[slug];
+    for (const k of Object.keys(extStore.product_meta || {})) {
+      if (k.startsWith(slug + '-')) delete extStore.product_meta[k];
+    }
+    extStore.collections = (extStore.collections || []).filter(c => c.slug !== slug);
+    extStore.collection_products = (extStore.collection_products || []).filter(cp => cp.product_slug !== slug && cp.collection_id !== slug && !cp.product_slug.startsWith(slug + '-'));
+    await writeExtendedCatalogStore(extStore);
     return res.status(200).json({ ok: true, deleted: true, slug });
   }
 
@@ -305,11 +315,12 @@ async function products(req, res) {
   for (const field of ['renkler', 'ozellikler']) {
     if (body[field] != null && !Array.isArray(body[field])) return res.status(400).json({ ok: false, error: `${field} bir dizi olmalıdır.` });
   }
+  const cleanFeatureText = x => String(x || '').replace(/^[\s•✦▫️*\-–—]+/, '').replace(/\s+/g, ' ').trim();
   const explicitDetails = Array.isArray(body.ai_details)
-    ? body.ai_details.map(x => String(x || '').trim()).filter(Boolean)
+    ? body.ai_details.map(cleanFeatureText).filter(Boolean)
     : [];
   let cleanedFeatures = Array.isArray(body.ozellikler)
-    ? body.ozellikler.map(x => String(x || '').trim()).filter(Boolean)
+    ? body.ozellikler.map(cleanFeatureText).filter(Boolean)
     : [];
   if (cleanedFeatures.length === 0 && explicitDetails.length > 0) {
     cleanedFeatures = explicitDetails;
@@ -357,17 +368,16 @@ async function products(req, res) {
 
   // Genişletilmiş alanları ve varsa koleksiyon bağlantısını kaydet
   let mergedProduct = saved?.[0] || corePayload;
-  try {
-    const extStore = await readExtendedCatalogStore();
-    const prevMeta = extStore.product_meta[body.slug] || {};
-    const nextVersion = Number(prevMeta.version || 0) + 1;
-    const resolvedGalleryImages = normalizeGalleryList(
-      body.gallery_images !== undefined ? body.gallery_images : (body.galeri !== undefined ? body.galeri : prevMeta.gallery_images),
-      corePayload.ana_resim || prevMeta.ana_resim || ''
-    );
-    const resolvedAiDetails = (body.ai_details !== undefined)
-      ? (Array.isArray(body.ai_details) ? body.ai_details.map(x => String(x || '').trim()).filter(Boolean) : [])
-      : (Array.isArray(prevMeta.ai_details) && prevMeta.ai_details.length ? prevMeta.ai_details : cleanedFeatures);
+  const extStore = await readExtendedCatalogStore({ strict: true });
+  const prevMeta = extStore.product_meta[body.slug] || {};
+  const nextVersion = Number(prevMeta.version || 0) + 1;
+  const resolvedGalleryImages = normalizeGalleryList(
+    body.gallery_images !== undefined ? body.gallery_images : (body.galeri !== undefined ? body.galeri : prevMeta.gallery_images),
+    corePayload.ana_resim || prevMeta.ana_resim || ''
+  );
+  const resolvedAiDetails = (body.ai_details !== undefined)
+    ? (Array.isArray(body.ai_details) ? body.ai_details.map(cleanFeatureText).filter(Boolean) : [])
+    : (Array.isArray(prevMeta.ai_details) && prevMeta.ai_details.length ? prevMeta.ai_details.map(cleanFeatureText).filter(Boolean) : cleanedFeatures);
     const resolvedSocialHashtags = (body.social_hashtags !== undefined)
       ? normalizeHashtagList(body.social_hashtags)
       : normalizeHashtagList(prevMeta.social_hashtags || []);
@@ -455,23 +465,35 @@ async function products(req, res) {
       if (existingColIdx >= 0) extStore.collections[existingColIdx] = colRecord;
       else extStore.collections.push(colRecord);
 
-      try {
-        await supabase('/rest/v1/collections?on_conflict=slug', SERVICE_KEY, {
-          method: 'POST',
-          headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify({
-            slug: colRecord.slug,
-            title: colRecord.title,
-            category: colRecord.category,
-            short_description: colRecord.short_description,
-            design_story: colRecord.design_story,
-            hero_image: colRecord.hero_image,
-            color_palette: colRecord.color_palette,
-            is_visible: true,
-            updated_at: now
-          })
-        });
-      } catch (_) {}
+      const colUpsertPromise = supabase('/rest/v1/collections?on_conflict=slug', SERVICE_KEY, {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          slug: colRecord.slug,
+          title: colRecord.title,
+          category: colRecord.category,
+          short_description: colRecord.short_description,
+          design_story: colRecord.design_story,
+          hero_image: colRecord.hero_image,
+          color_palette: colRecord.color_palette,
+          is_visible: true,
+          updated_at: now
+        })
+      }).catch(() => {});
+
+      const prevPieceSlugs = new Set([
+        ...(extStore.collection_products || [])
+          .filter(cp => cp && cp.collection_id === body.slug && cp.product_slug)
+          .map(cp => cp.product_slug),
+        ...(Array.isArray(prevMeta.collection_pieces)
+          ? prevMeta.collection_pieces.map(x => x?.slug).filter(Boolean)
+          : [])
+      ]);
+
+      const normalizedPiecesList = [];
+      const pieceCoresToUpsert = [];
+      const usedPieceSlugs = new Set([body.slug]);
+      const usedPieceSkus = new Set();
 
       if (Array.isArray(body.collection_pieces)) {
         extStore.collection_products = (extStore.collection_products || []).filter(cp => cp.collection_id !== body.slug);
@@ -486,9 +508,32 @@ async function products(req, res) {
           const pImage = pieceGallery[0] || String(piece.ana_resim || piece.image_url || corePayload.ana_resim || '').trim();
           if (!pTitle && !pImage) continue;
           const pRole = String(piece.piece_role || 'part').trim();
-          const rawPieceSlug = piece.slug || `${body.slug}-${pRole}-${idx + 1}`.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-          const pSlug = validSlug(rawPieceSlug) ? rawPieceSlug : `${body.slug}-parca-${idx + 1}`;
-          const pSku = String(piece.sku || `${body.sku || body.slug.toUpperCase()}-P${idx + 1}`).trim();
+          const roleSlug = pRole.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'parca';
+          const basePrefix = body.slug.slice(0, 120).replace(/-+$/, '');
+          let candidateSlug = String(piece.slug || `${basePrefix}-${roleSlug}-${idx + 1}`)
+            .toLowerCase()
+            .replace(/[^a-z0-9-]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 165)
+            .replace(/-+$/, '');
+          if (!validSlug(candidateSlug)) {
+            candidateSlug = `${basePrefix}-parca-${idx + 1}`.slice(0, 165);
+          }
+          let pSlug = candidateSlug;
+          let dupCounter = 2;
+          while (usedPieceSlugs.has(pSlug)) {
+            pSlug = `${candidateSlug.slice(0, 155)}-${dupCounter++}`;
+          }
+          usedPieceSlugs.add(pSlug);
+
+          const baseSku = String(piece.sku || `${body.sku || body.slug.toUpperCase()}-P${idx + 1}`).trim();
+          let pSku = baseSku;
+          let skuCounter = 2;
+          while (usedPieceSkus.has(pSku.toUpperCase())) {
+            pSku = `${baseSku}-${skuCounter++}`;
+          }
+          usedPieceSkus.add(pSku.toUpperCase());
+
           const pPrice = normalizePriceValue(piece.price);
           const pieceCore = {
             slug: pSlug,
@@ -505,13 +550,7 @@ async function products(req, res) {
             updated_at: now,
             created_at: now
           };
-          try {
-            await supabase('/rest/v1/products?on_conflict=slug', SERVICE_KEY, {
-              method: 'POST',
-              headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-              body: JSON.stringify(pieceCore)
-            });
-          } catch (_) {}
+          pieceCoresToUpsert.push(pieceCore);
 
           const prevPieceMeta = extStore.product_meta[pSlug] || {};
           extStore.product_meta[pSlug] = {
@@ -540,6 +579,18 @@ async function products(req, res) {
             updated_at: now
           };
 
+          normalizedPiecesList.push({
+            slug: pSlug,
+            sku: pSku,
+            piece_role: pRole,
+            title: pTitle || `${corePayload.title} - Parça ${idx + 1}`,
+            dimensions: String(piece.dimensions || ''),
+            price: pPrice,
+            ana_resim: pImage || corePayload.ana_resim,
+            gallery_images: pieceGallery,
+            presentation_mode: String(piece.presentation_mode || 'carousel_and_video')
+          });
+
           extStore.collection_products.push({
             id: `cp_${body.slug}_${pSlug}`,
             collection_id: body.slug,
@@ -554,6 +605,28 @@ async function products(req, res) {
             created_at: now
           });
         }
+        extMeta.collection_pieces = normalizedPiecesList;
+        extStore.product_meta[body.slug] = extMeta;
+
+        const removedSlugs = [...prevPieceSlugs].filter(oldSlug => oldSlug && oldSlug !== body.slug && !usedPieceSlugs.has(oldSlug));
+        for (const remSlug of removedSlugs) {
+          delete extStore.product_meta[remSlug];
+        }
+        const batchPiecePromise = pieceCoresToUpsert.length
+          ? supabase('/rest/v1/products?on_conflict=slug', SERVICE_KEY, {
+              method: 'POST',
+              headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+              body: JSON.stringify(pieceCoresToUpsert)
+            }).catch(() => {})
+          : Promise.resolve();
+        const cleanupRemovedPromise = removedSlugs.length
+          ? Promise.all(removedSlugs.map(rs =>
+              supabase(`/rest/v1/products?slug=eq.${encodeURIComponent(rs)}`, SERVICE_KEY, { method: 'DELETE' }).catch(() => {})
+            ))
+          : Promise.resolve();
+        await Promise.all([colUpsertPromise, batchPiecePromise, cleanupRemovedPromise]);
+      } else {
+        await colUpsertPromise;
       }
     }
 
@@ -598,7 +671,6 @@ async function products(req, res) {
 
     await writeExtendedCatalogStore(extStore);
     mergedProduct = { ...mergedProduct, ...extMeta, collection_ids: colIds || [] };
-  } catch (_) {}
 
   return res.status(200).json({ ok: true, product: mergedProduct });
 }
@@ -766,8 +838,15 @@ async function media(req, res) {
     return res.status(405).json({ ok: false, error: 'Method not allowed.' });
   }
   await authenticateRoles(req, ['admin', 'product_manager', 'content_manager', 'social_media']);
-  const { slug, data_url, mode, mime_type, file_size, folder, file_name, file_ext } = req.body || {};
-  if (!validSlug(slug)) return res.status(400).json({ ok: false, error: 'Geçersiz ürün/medya kodu.' });
+  const { slug: rawSlug, data_url, mode, mime_type, file_size, folder, file_name, file_ext } = req.body || {};
+  const normalizedSlug = String(rawSlug || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 140)
+    .replace(/-+$/g, '');
+  const slug = validSlug(rawSlug) ? String(rawSlug) : (validSlug(normalizedSlug) ? normalizedSlug : '');
+  if (!slug) return res.status(400).json({ ok: false, error: 'Geçersiz ürün/medya kodu.' });
   if (!SUPABASE_URL || !SERVICE_KEY) throw error('Storage server configuration is incomplete.', 503);
 
   const safeFolder = sanitizeMediaFolder(folder);
@@ -799,13 +878,14 @@ async function media(req, res) {
 
   if (typeof data_url !== 'string') return res.status(400).json({ ok: false, error: 'Medya verisi eksik.' });
 
-  const imgMatch = data_url.match(/^data:(image\/(?:png|jpeg|jpg|webp|avif));base64,([A-Za-z0-9+/=\s]+)$/);
+  const imgMatch = data_url.match(/^data:(image\/(?:png|jpeg|jpg|webp|avif))(?:;[^;]+)*;base64,([A-Za-z0-9+/=\s]+)$/i);
   if (imgMatch) {
-    const mime = imgMatch[1] === 'image/jpg' ? 'image/jpeg' : imgMatch[1];
+    const rawMime = imgMatch[1].toLowerCase();
+    const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
     const bytes = Buffer.from(imgMatch[2], 'base64');
     if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return res.status(413).json({ ok: false, error: 'Görsel en fazla 50 MB olabilir.' });
     const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : mime === 'image/avif' ? 'avif' : 'png';
-    const path = `${safeFolder}/${slug}-${Date.now()}.${ext}`;
+    const path = `${safeFolder}/${slug}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
     const up = await uploadBufferToR2(path, bytes, mime);
     return res.status(201).json({
       ok: true,
@@ -878,7 +958,7 @@ async function doors(req, res) {
     if (!targetSlug && !targetCode) {
       return res.status(400).json({ ok: false, error: 'Silinecek kapak kodu veya slug gerekli.' });
     }
-    const extStore = await readExtendedCatalogStore();
+    const extStore = await readExtendedCatalogStore({ strict: true });
     extStore.door_models = (extStore.door_models || []).filter(d => {
       if (targetSlug && d.slug === targetSlug) return false;
       if (targetCode && String(d.code || '').toUpperCase() === targetCode) return false;
@@ -907,7 +987,7 @@ async function doors(req, res) {
     return res.status(400).json({ ok: false, error: '3D kapak modeli (.glb / .gltf) zorunludur.' });
   }
 
-  const extStore = await readExtendedCatalogStore();
+  const extStore = await readExtendedCatalogStore({ strict: true });
   const existingIdx = (extStore.door_models || []).findIndex(d =>
     (body.slug && d.slug === String(body.slug).trim()) ||
     String(d.code || '').toUpperCase() === code
@@ -979,8 +1059,8 @@ async function doors(req, res) {
 
 // ── 4C. FOLYO RENK KARTELASI CRUD ────────────────────────────────────────────
 async function foils(req, res) {
-  const extStore = await readExtendedCatalogStore();
   if (req.method === 'GET') {
+    const extStore = await readExtendedCatalogStore();
     const list = (extStore.foil_swatches || []).length ? extStore.foil_swatches : DEFAULT_FOIL_SWATCHES;
     return res.status(200).json({ ok: true, foils: list });
   }
@@ -989,6 +1069,7 @@ async function foils(req, res) {
     return res.status(405).json({ ok: false, error: 'Method not allowed.' });
   }
   await authenticateRoles(req, ['admin', 'product_manager', 'content_manager']);
+  const extStore = await readExtendedCatalogStore({ strict: true });
   const body = req.body || {};
   const baseList = (extStore.foil_swatches || []).length ? [...extStore.foil_swatches] : [...DEFAULT_FOIL_SWATCHES];
 
@@ -1059,19 +1140,33 @@ async function collections(req, res) {
       colMap.set(c.slug, { ...existing, ...c, id: existing.id || c.id || c.slug });
     }
 
-    // Parça ilişkilerini birleştir
-    const combinedParts = [...(Array.isArray(dbParts) ? dbParts : [])];
-    for (const cp of (extStore.collection_products || [])) {
-      if (!combinedParts.some(x => x.collection_id === cp.collection_id && x.product_slug === cp.product_slug)) {
-        combinedParts.push(cp);
+    // Parça ilişkilerini birleştir (extStore kayıtları güncel galeri/ölçü/fiyat verisini içerir)
+    const combinedPartsMap = new Map();
+    for (const dp of (Array.isArray(dbParts) ? dbParts : [])) {
+      if (dp?.collection_id && dp?.product_slug) {
+        combinedPartsMap.set(`${dp.collection_id}::${dp.product_slug}`, { ...dp });
       }
     }
+    for (const cp of (extStore.collection_products || [])) {
+      if (cp?.collection_id && cp?.product_slug) {
+        const k = `${cp.collection_id}::${cp.product_slug}`;
+        const prev = combinedPartsMap.get(k) || {};
+        combinedPartsMap.set(k, { ...prev, ...cp });
+      }
+    }
+    const combinedParts = Array.from(combinedPartsMap.values());
 
-    // Otomatik Koleksiyon ve Parça Keşfi (Koleksiyon parçalarının üst koleksiyonunu otomatik derle)
+    // Otomatik Koleksiyon ve Parça Keşfi (Modül 7'de collection_pieces açıkça yönetilenlerde silinmiş parçaları geri getirme)
+    const explicitManagedCols = new Set(
+      Object.entries(extStore.product_meta || {})
+        .filter(([, meta]) => meta?.product_type === 'collection' && Array.isArray(meta?.collection_pieces) && meta.collection_pieces.length > 0)
+        .map(([colSlug]) => colSlug)
+    );
     for (const p of (allProducts || [])) {
       if (!p || !p.slug) continue;
       if (PIECE_SLUG_REGEX.test(p.slug)) {
         const parentSlug = p.slug.replace(PIECE_SLUG_REGEX, '');
+        if (explicitManagedCols.has(parentSlug)) continue;
         if (!colMap.has(parentSlug)) {
           const parentProd = (allProducts || []).find(x => x.slug === parentSlug);
           if (parentProd) {
@@ -1179,7 +1274,7 @@ async function collections(req, res) {
       await supabase(`/rest/v1/products?slug=eq.${encodeURIComponent(slug)}`, SERVICE_KEY, { method: 'DELETE' });
       await supabase(`/rest/v1/products?slug=like.${encodeURIComponent(slug)}-%`, SERVICE_KEY, { method: 'DELETE' });
     } catch (_) {}
-    const extStore = await readExtendedCatalogStore();
+    const extStore = await readExtendedCatalogStore({ strict: true });
     extStore.collections = (extStore.collections || []).filter(c => c.slug !== slug);
     extStore.collection_products = (extStore.collection_products || []).filter(cp => cp.collection_id !== slug && !cp.product_slug.startsWith(slug + '-'));
     delete extStore.product_meta[slug];
@@ -1221,7 +1316,7 @@ async function collections(req, res) {
     savedCol = saved?.[0] || null;
   } catch (_) {}
 
-  const extStore = await readExtendedCatalogStore();
+  const extStore = await readExtendedCatalogStore({ strict: true });
   const existingIdx = (extStore.collections || []).findIndex(c => c.slug === slug);
   const prevRec = existingIdx >= 0 ? extStore.collections[existingIdx] : {};
   const prevVersion = Number(prevRec.version || 0);
@@ -1312,7 +1407,7 @@ async function collectionProducts(req, res) {
     try {
       await supabase(`/rest/v1/collection_products?collection_id=eq.${encodeURIComponent(colId)}&product_slug=eq.${encodeURIComponent(prodSlug)}`, SERVICE_KEY, { method: 'DELETE' });
     } catch (_) {}
-    const extStore = await readExtendedCatalogStore();
+    const extStore = await readExtendedCatalogStore({ strict: true });
     extStore.collection_products = (extStore.collection_products || []).filter(
       cp => !(cp.collection_id === colId && cp.product_slug === prodSlug)
     );
@@ -1344,7 +1439,7 @@ async function collectionProducts(req, res) {
       savedItem = saved?.[0] || null;
     } catch (_) {}
 
-    const extStore = await readExtendedCatalogStore();
+    const extStore = await readExtendedCatalogStore({ strict: true });
     extStore.collection_products = (extStore.collection_products || []).filter(
       cp => !(cp.collection_id === colId && cp.product_slug === prodSlug)
     );
@@ -1428,7 +1523,7 @@ async function productMedia(req, res) {
     try {
       await supabase(`/rest/v1/product_media?id=eq.${encodeURIComponent(id)}`, SERVICE_KEY, { method: 'DELETE' });
     } catch (_) {}
-    const extStore = await readExtendedCatalogStore();
+    const extStore = await readExtendedCatalogStore({ strict: true });
     extStore.media = (extStore.media || []).filter(m => m.id !== id);
     await writeExtendedCatalogStore(extStore);
     return res.status(200).json({ ok: true, deleted: true, id });
@@ -1475,7 +1570,7 @@ async function productMedia(req, res) {
       savedRow = saved?.[0] || null;
     } catch (_) {}
 
-    const extStore = await readExtendedCatalogStore();
+    const extStore = await readExtendedCatalogStore({ strict: true });
     const fullMedia = {
       id: savedRow?.id || `media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       ...dbPayload,
@@ -1692,12 +1787,24 @@ function buildCategoryFallbackPromo(title, kategori) {
   const safeTitle = String(title || 'Global Mobilya Tasarımı').trim();
   const lowerCat = String(kategori || '').toLocaleLowerCase('tr-TR');
   if (lowerCat.includes('kahve')) {
-    return `${safeTitle}, mekânınıza sıcak bir barista atmosferi kazandıran mimari hatlarıyla günlük kahve ritüellerini keyfe dönüştürür. Dengeli depolama bölmeleri, ferah tezgâh yüzeyi ve ince detay işçiliğiyle estetik ile işlevselliği tek potada buluşturur. İstanbul atölyemizde ölçülerinize özel olarak uyarlanabilen yapısıyla her yaşam alanına kusursuz uyum sağlar.`;
+    return `Yaşam alanınızda kahve keyfinin en asil halini deneyimlemeye hazır mısınız? Modern çizgileri sıcak atmosfer detaylarıyla harmanlayan ${safeTitle}, titiz işçiliğiyle evinizin en sevilen köşesi olmaya aday.`;
+  }
+  if (lowerCat.includes('yatak')) {
+    return `Güne dingin bir huzurla uyanacağınız zamansız bir yaşam alanı hayal edin. Doğal doku uyumunu ince detaylarla buluşturan ${safeTitle}, estetik duruşuyla yatak odanızın en özel köşesi olmaya aday.`;
   }
   if (lowerCat.includes('dolap')) {
-    return `${safeTitle}, mimari sade çizgileri ve sistemli iç kurgusuyla yaşam alanlarınıza düzenli bir zarafet kazandırır. Özenle seçilen yüzey dokuları ve sessiz mekanizmaları sayesinde uzun yıllar konforlu bir kullanım deneyimi sunar. Mekânınızın yüksekliğine ve genişliğine özel üretilebilen yapısıyla bütüncül bir uyum yaratır.`;
+    return `Yaşam alanınızda düzenin ve sade şıklığın en kusursuz uyumunu yaşamaya hazır mısınız? Ferah mimari hatlarını zarif dokularla harmanlayan ${safeTitle}, titiz işçiliğiyle evinize kalıcı bir zarafet katmaya aday.`;
   }
-  return `${safeTitle}, zamansız tasarım dili ve özenli atölye işçiliğiyle yaşam alanınıza karakter kazandırır. Doğal doku uyumu, dengeli oranları ve fonksiyonel saklama detaylarıyla hem estetik hem günlük kullanımda yüksek konfor sunar. Özel ölçü seçenekleriyle evinizin mimarisine birebir uyarlanır.`;
+  if (lowerCat.includes('genç') || lowerCat.includes('genc')) {
+    return `Enerjisi yüksek, ilham veren ve her anınıza eşlik eden bir oda tasarlamaya hazır mısınız? Özgün çizgileri modern konforla buluşturan ${safeTitle}, zamansız tarzıyla yaşam alanınızın vazgeçilmezi olmaya aday.`;
+  }
+  if (lowerCat.includes('portmanto')) {
+    return `Evinize adım attığınız ilk anda sizi karşılayan asil bir şıklığa hazır mısınız? Sade hatları sıcak detaylarla bütünleyen ${safeTitle}, özenli işçiliğiyle antrelerinize davetkâr bir imza bırakmaya aday.`;
+  }
+  if (lowerCat.includes('şifonyer') || lowerCat.includes('sifonyer')) {
+    return `Zarif dokunuşlarla mekânınıza sakin bir denge katmaya hazır mısınız? İnce işçiliği zamansız formlarla buluşturan ${safeTitle}, seçkin görünümüyle evinizin en özel tamamlayıcısı olmaya aday.`;
+  }
+  return `Yaşam alanınızda estetik ve sıcaklığın en özel uyumunu keşfetmeye hazır mısınız? Zamansız çizgileri özenli detaylarla harmanlayan ${safeTitle}, titiz işçiliğiyle evinizin en sevilen parçası olmaya aday.`;
 }
 
 function buildCategoryFallbackHashtags(title = '', kategori = '') {
@@ -1744,6 +1851,7 @@ async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, 
       const hashtags = (Array.isArray(plan.hashtags) && plan.hashtags.length >= 3)
         ? plan.hashtags
         : buildCategoryFallbackHashtags(title, kategori);
+      const detailsBulleted = details.map(d => `• ${String(d || '').replace(/^[\s•✦▫️*\-–—]+/, '').trim()}`).filter(x => x.length > 2);
 
       return {
         ok: true,
@@ -1752,6 +1860,8 @@ async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, 
         fallback: false,
         promo_text: promoText,
         details,
+        details_bulleted: detailsBulleted,
+        details_text: detailsBulleted.join('\n'),
         features: details,
         hashtags,
         video_callouts: plan.videoCallouts || [],
@@ -1767,6 +1877,7 @@ async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, 
   }
 
   const fbDetails = getCategoryFallbackFeatures(kategori);
+  const fbDetailsBulleted = fbDetails.map(d => `• ${String(d || '').replace(/^[\s•✦▫️*\-–—]+/, '').trim()}`);
   const fbPromo = buildCategoryFallbackPromo(title, kategori);
   const fbHashtags = buildCategoryFallbackHashtags(title, kategori);
   const fbPlan = buildGeometricFocalPlan({
@@ -1786,6 +1897,8 @@ async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, 
     warning: geminiError,
     promo_text: fbPromo,
     details: fbDetails,
+    details_bulleted: fbDetailsBulleted,
+    details_text: fbDetailsBulleted.join('\n'),
     features: fbDetails,
     hashtags: fbHashtags,
     video_callouts: fbPlan.videoCallouts || [],
@@ -2341,7 +2454,7 @@ async function handleB2CPublicCatalog(req, res) {
     }
   }
 
-  const PIECE_SLUG_RE = /-(?:6-kapili-dolap|5-kapili-dolap|4-kapili-dolap|3-kapili-dolap|komodin|sifonyer|kucuk-kahve-kosesi|orta-kahve-kosesi|buyuk-kahve-kosesi|main-bed|wardrobe|nightstand|dresser|vanity|mirror|bed|dolap|parca|part)-\d+$/i;
+  const PIECE_SLUG_RE = /-(?:6-kapili-dolap|5-kapili-dolap|4-kapili-dolap|3-kapili-dolap|moduler-dolap|yatak-basligi|karyola|komodin|sifonyer|makyaj-masasi|tv-unitesi|portmanto|kucuk-kahve-kosesi|orta-kahve-kosesi|buyuk-kahve-kosesi|main-bed|wardrobe|nightstand|dresser|vanity|mirror|bed|dolap|parca|part)-\d+(?:-\d+)?$/i;
   const PIECE_SKU_RE = /-(?:P\d+|parca|piece)$/i;
   const prodBySlug = new Map(rawProducts.map(p => [p.slug, p]));
 

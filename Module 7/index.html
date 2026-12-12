@@ -184,10 +184,61 @@
     .dropzone-box {
       border: 2px dashed rgba(212, 175, 55, 0.45); background: rgba(11, 17, 32, 0.6);
       border-radius: 12px; padding: 12px; text-align: center; cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .dropzone-box.drag-over,
+    .piece-item-card.drag-over {
+      border-color: #38bdf8 !important;
+      background: rgba(56, 189, 248, 0.14) !important;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.3);
     }
     .dropzone-preview {
       width: 100%; height: 150px; border-radius: 10px; object-fit: cover;
       display: none; margin-top: 8px; border: 1px solid var(--card-border);
+    }
+
+    .total-photos-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 99px; font-size: 10.5px; font-weight: 800;
+      background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #bae6fd; font-family: 'JetBrains Mono', monospace;
+    }
+
+    .save-progress-card {
+      display: none;
+      margin-top: 14px;
+      padding: 11px 13px;
+      border-radius: 11px;
+      background: rgba(9, 14, 26, 0.9);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .save-progress-card.is-success {
+      border-color: rgba(16, 185, 129, 0.55);
+      background: rgba(6, 78, 59, 0.25);
+    }
+    .save-progress-card.is-error {
+      border-color: rgba(239, 68, 68, 0.55);
+      background: rgba(127, 29, 29, 0.25);
+    }
+    .save-progress-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 11.5px; font-weight: 700; color: #f8fafc; margin-bottom: 7px;
+    }
+    .save-progress-track {
+      width: 100%; height: 8px; border-radius: 99px; overflow: hidden;
+      background: rgba(148, 163, 184, 0.2);
+    }
+    .save-progress-fill {
+      width: 0%; height: 100%; border-radius: 99px;
+      background: linear-gradient(90deg, #38bdf8, #10b981);
+      transition: width 0.22s ease;
+    }
+    .save-progress-card.is-error .save-progress-fill {
+      background: linear-gradient(90deg, #f87171, #ef4444);
+    }
+    .save-progress-sub {
+      font-size: 10.5px; color: var(--text-muted); margin-top: 6px;
+      display: flex; justify-content: space-between; gap: 8px;
     }
 
     /* KOLEKSİYON PARÇALARI DİNAMİK KARTLARI */
@@ -407,11 +458,16 @@
           </div>
         </div>
 
+        <div id="independentDimsWrap" class="form-group" style="display:none;">
+          <label>Ürün Ölçüsü (Opsiyonel — Bağımsız Ürün)</label>
+          <input type="text" id="prod_dimensions" class="form-control" placeholder="Örn: 120x200x45 cm veya Genişlik: 120 cm | Yükseklik: 200 cm | Derinlik: 45 cm">
+        </div>
+
         <!-- ANA GÖRSEL -->
         <div style="background:rgba(56,189,248,0.06); border:1px solid rgba(56,189,248,0.25); border-radius:12px; padding:12px; margin-bottom:12px;">
           <div class="form-group" style="margin-bottom:0;">
             <label id="lblMainPhoto">Koleksiyon Ana Tanıtım Fotoğrafı (Zorunlu): <span style="color:#f87171;">*</span></label>
-            <div class="dropzone-box" id="mainPhotoDropzone" onclick="document.getElementById('fileInput').click()">
+            <div class="dropzone-box" id="mainPhotoDropzone" onclick="document.getElementById('fileInput').click()" ondragover="handleBoxDragOver(event, this)" ondragleave="handleBoxDragLeave(event, this)" ondrop="handleMainPhotoDrop(event, this)">
               <div id="dropzoneText">
                 <div style="font-size:22px; margin-bottom:2px;">📸</div>
                 <strong style="font-size:12px; color:#fde68a;">Ana Fotoğrafı Seçin veya Sürükleyin (Zorunlu)</strong>
@@ -421,9 +477,9 @@
               <img id="imagePreview" class="dropzone-preview" alt="Önizleme">
             </div>
           </div>
-          <div id="independentGalleryExtrasWrap" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed rgba(56,189,248,0.25);">
+          <div id="independentGalleryExtrasWrap" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed rgba(56,189,248,0.25);" ondragover="handleBoxDragOver(event, this)" ondragleave="handleBoxDragLeave(event, this)" ondrop="handleIndependentExtrasDrop(event, this)">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-              <label style="font-size:10.5px; color:#bae6fd; margin:0; text-transform:uppercase; font-weight:700;">Ek Açı Fotoğrafları (Opsiyonel Çoklu Görsel)</label>
+              <label style="font-size:10.5px; color:#bae6fd; margin:0; text-transform:uppercase; font-weight:700;">Ek Açı Fotoğrafları (Çoklu Görsel Sürükle/Seç)</label>
               <button type="button" class="btn btn-outline" style="padding:4px 10px; font-size:10.5px;" onclick="document.getElementById('indGalleryFileInput').click()">+ Açı Görseli Ekle</button>
               <input type="file" id="indGalleryFileInput" accept="image/*" multiple style="display:none;" onchange="handleIndependentExtrasSelect(event)">
             </div>
@@ -433,14 +489,17 @@
 
         <!-- BÖLÜM 2: ALT ÜRÜNLER / KOLEKSİYON PARÇALARI -->
         <div id="collectionPiecesSection">
-          <div class="form-section-tag tag-pieces">
-            <span>2. Alt Ürünler — Tür, Ad, Ölçü ve Çoklu Görseller (Fiyat Opsiyonel) <span style="color:#f87171;">*</span></span>
-            <button type="button" class="btn btn-emerald" style="padding:4px 10px; font-size:11px;" onclick="addCollectionPieceRow()">
-              + Alt Ürün Ekle
-            </button>
+          <div class="form-section-tag tag-pieces" style="gap:8px; flex-wrap:wrap;">
+            <span>2. Alt Ürünler — Tür, Ad, Ölçü ve Çoklu Görseller <span style="color:#f87171;">*</span></span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="totalPhotosSummaryBadge" class="total-photos-chip">📷 Toplam 0 Görsel</span>
+              <button type="button" class="btn btn-emerald" style="padding:4px 10px; font-size:11px;" onclick="addCollectionPieceRow()">
+                + Alt Ürün Ekle
+              </button>
+            </div>
           </div>
           <p style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">
-            Her alt ürün için <strong>tür, ad, ölçü ve en az 1 görsel</strong> zorunludur; web ürün sayfası farklı açılardan gösterim için birden fazla görsel ekleyebilirsiniz:
+            Her alt ürün için <strong>tür, ad, ölçü ve en az 1 görsel</strong> zorunludur; web sayfası açıları için tek seferde <strong>50+ fotoğraf</strong> seçebilir veya kartların üzerine sürükleyebilirsiniz:
           </p>
           <div id="collectionPiecesContainer" class="pieces-list"></div>
         </div>
@@ -458,13 +517,13 @@
           </div>
 
           <div class="form-group">
-            <label style="color:#fde68a;">1. Tanıtım Metni (3–4 Cümle — Web &amp; Sosyal Medya Girişi) <span style="color:#f87171;">*</span></label>
-            <textarea id="prod_promo_quote" class="form-control" required rows="4" placeholder="Koleksiyon adı ve ana görsel üzerinden 3–4 cümlelik tanıtım metni üretilir veya buradan doğrudan düzenleyebilirsiniz..."></textarea>
+            <label style="color:#fde68a;">1. Ana Tanıtım Metni (Ruh &amp; Atmosfer Odaklı — 2 Cümle) <span style="color:#f87171;">*</span></label>
+            <textarea id="prod_promo_quote" class="form-control" required rows="3" placeholder="Örn: Yaşam alanınızda kahve keyfinin en asil halini deneyimlemeye hazır mısınız? Modern çizgileri sıcak aydınlatma detaylarıyla harmanlayan Bergamo Kahve Köşesi Koleksiyonu, titiz işçiliğiyle evinizin en sevilen köşesi olmaya aday."></textarea>
           </div>
 
           <div class="form-group">
-            <label style="color:#38bdf8;">2. Görsele Özel Detaylar (4–5 Madde — Sosyal Medya &amp; Web)</label>
-            <textarea id="prod_ai_details" class="form-control" rows="5" placeholder="Her satıra 1 madde gelecek şekilde 4–5 adet ürün/koleksiyon detayı (Gemini ile üretilebilir ve düzenlenebilir)..." oninput="syncDetailsToHiddenFeatures()"></textarea>
+            <label style="color:#38bdf8;">2. Ürün Özellikleri / Görsele Özel Detaylar (Başında • ile madde madde)</label>
+            <textarea id="prod_ai_details" class="form-control" rows="5" placeholder="• Modern dikey çizgili membran kapak tasarımı&#10;• Kemer formlu temperli cam vitrin ve sıcak LED ışık&#10;• Ergonomik tezgâh ve gizli depolama modülleri" oninput="syncDetailsToHiddenFeatures()" onkeydown="handleDetailsBulletKeydown(event)" onblur="formatDetailsBulletsOnBlur()"></textarea>
             <input type="hidden" id="prod_features" value="">
           </div>
 
@@ -540,6 +599,20 @@
           </div>
         </details>
 
+        <div id="m7SaveProgressWrap" class="save-progress-card">
+          <div class="save-progress-top">
+            <span id="m7SaveProgressText">⏳ Kayıt hazırlanıyor...</span>
+            <span id="m7SaveProgressPct" style="font-family:'JetBrains Mono', monospace; color:#38bdf8;">0%</span>
+          </div>
+          <div class="save-progress-track">
+            <div id="m7SaveProgressFill" class="save-progress-fill"></div>
+          </div>
+          <div class="save-progress-sub">
+            <span id="m7SaveProgressDetail">Görseller R2 CDN'e aktarılıyor</span>
+            <span id="m7SaveProgressCount">0 / 0</span>
+          </div>
+        </div>
+
         <div style="display:flex; gap:10px; margin-top:16px;">
           <button class="btn btn-gold" id="btnSaveProduct" style="flex:1; padding:12px;" onclick="saveProductToSupabase()">
             💾 Koleksiyonu ve Alt Ürünlerini Kaydet
@@ -582,10 +655,10 @@
           <label style="display:block; font-size:11px; font-weight:700; color:#bae6fd; margin-bottom:6px; text-transform:uppercase;">
             📸 Ana Kapak Görseli (2D Fotoğraf) <span style="color:#f87171;">*</span>
           </label>
-          <div class="dropzone-box" id="doorImgDropzone" onclick="document.getElementById('doorImgFileInput').click()">
+          <div class="dropzone-box" id="doorImgDropzone" onclick="document.getElementById('doorImgFileInput').click()" ondragover="handleBoxDragOver(event, this)" ondragleave="handleBoxDragLeave(event, this)" ondrop="handleDoorImgDrop(event, this)">
             <div id="doorImgDropText">
               <div style="font-size:22px; margin-bottom:2px;">🚪</div>
-              <strong style="font-size:12px; color:#fde68a;">Kapak 2D Görselini Seçin (Zorunlu)</strong>
+              <strong style="font-size:12px; color:#fde68a;">Kapak 2D Görselini Seçin veya Sürükleyin (Zorunlu)</strong>
               <p style="font-size:10.5px; color:var(--text-muted);">PNG, JPG veya WebP • Cloudflare R2 CDN'e otomatik yüklenir</p>
             </div>
             <input type="file" id="doorImgFileInput" accept="image/*" style="display:none;" onchange="handleDoorImgFileSelect(event)">
@@ -599,10 +672,10 @@
           <label style="display:block; font-size:11px; font-weight:700; color:#6ee7b7; margin-bottom:6px; text-transform:uppercase;">
             🧊 3D Kapak Modeli (.GLB / .GLTF) <span style="color:#f87171;">*</span>
           </label>
-          <div class="dropzone-box" style="border-color:rgba(16,185,129,0.45);" onclick="document.getElementById('door3dFileInput').click()">
+          <div class="dropzone-box" id="door3dDropzone" style="border-color:rgba(16,185,129,0.45);" onclick="document.getElementById('door3dFileInput').click()" ondragover="handleBoxDragOver(event, this)" ondragleave="handleBoxDragLeave(event, this)" ondrop="handleDoor3dDrop(event, this)">
             <div id="door3dDropText">
               <div style="font-size:22px; margin-bottom:2px;">🧊</div>
-              <strong style="font-size:12px; color:#6ee7b7;">3D Kapak Dosyasını (.glb / .gltf) Seçin (Zorunlu)</strong>
+              <strong style="font-size:12px; color:#6ee7b7;">3D Kapak Dosyasını (.glb / .gltf) Seçin veya Sürükleyin (Zorunlu)</strong>
               <p style="font-size:10.5px; color:var(--text-muted);">100 MB'a kadar doğrudan R2 imzalı yükleme + anında 360° canlı önizleme</p>
             </div>
             <input type="file" id="door3dFileInput" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" style="display:none;" onchange="handleDoor3dFileSelect(event)">
@@ -753,6 +826,20 @@
           </div>
         </details>
 
+        <div id="m7DoorSaveProgressWrap" class="save-progress-card">
+          <div class="save-progress-top">
+            <span id="m7DoorSaveProgressText">⏳ Kapak kaydı hazırlanıyor...</span>
+            <span id="m7DoorSaveProgressPct" style="font-family:'JetBrains Mono', monospace; color:#38bdf8;">0%</span>
+          </div>
+          <div class="save-progress-track">
+            <div id="m7DoorSaveProgressFill" class="save-progress-fill"></div>
+          </div>
+          <div class="save-progress-sub">
+            <span id="m7DoorSaveProgressDetail">Medya &amp; 3D verisi yükleniyor</span>
+            <span id="m7DoorSaveProgressCount">0 / 0</span>
+          </div>
+        </div>
+
         <div style="display:flex; gap:10px; margin-top:16px;">
           <button class="btn btn-primary" id="btnSaveDoor" style="flex:1; padding:12px; font-size:13px;" onclick="saveDoorToSupabase()">
             💾 Kapak Modelini Kaydet (2D + 3D)
@@ -868,13 +955,37 @@
       '5_kapili_dolap': '5 Kapılı Dolap',
       '4_kapili_dolap': '4 Kapılı Dolap',
       '3_kapili_dolap': '3 Kapılı Dolap',
+      'moduler_dolap': 'Modüler Dolap',
       'yatak_basligi': 'Yatak Başlığı',
+      'karyola': 'Karyola / Baza',
       'komodin': 'Komodin',
       'sifonyer': 'Şifonyer',
+      'makyaj_masasi': 'Makyaj Masası',
+      'tv_unitesi': 'TV Ünitesi',
+      'portmanto': 'Portmanto',
       'kucuk_kahve_kosesi': 'Küçük Kahve Köşesi',
       'orta_kahve_kosesi': 'Orta Kahve Köşesi',
-      'buyuk_kahve_kosesi': 'Büyük Kahve Köşesi'
+      'buyuk_kahve_kosesi': 'Büyük Kahve Köşesi',
+      'parca': 'Diğer Modül / Parça'
     };
+
+    const LEGACY_ROLE_ALIASES = {
+      wardrobe: '6_kapili_dolap',
+      main_bed: 'karyola',
+      bed: 'karyola',
+      nightstand: 'komodin',
+      dresser: 'sifonyer',
+      vanity: 'makyaj_masasi',
+      tv_unit: 'tv_unitesi',
+      part: 'parca'
+    };
+
+    function normalizePieceRole(rawRole) {
+      const r = String(rawRole || '').trim().toLowerCase();
+      if (PIECE_ROLE_LABELS[r]) return r;
+      if (LEGACY_ROLE_ALIASES[r] && PIECE_ROLE_LABELS[LEGACY_ROLE_ALIASES[r]]) return LEGACY_ROLE_ALIASES[r];
+      return 'parca';
+    }
 
     function populateMainCategoryDropdown(entityType, selectedCategory = null) {
       const sel = document.getElementById('prod_main_category');
@@ -916,6 +1027,7 @@
 
     let sb = createModule7AuthClient();
     let accessToken = null;
+    let lastTokenFetchedAt = 0;
     let catalogItems = [];
     let cachedCollections = [];
     let cachedDoors = [];
@@ -932,9 +1044,164 @@
     let doorCadFileData = '';
     let doorUsdzFileObj = null;
     let pieceRowsState = [];
+    let isSavingCatalogItem = false;
+
+    // 50+ yüksek çözünürlüklü görseli DOM şişirmeden tutan hafif bellek deposu
+    let _localAssetSeq = 0;
+    let _r2CorsDisabledThisSession = false;
+    const _localAssets = new Map();
+    const _fingerprintUrlCache = new Map();
 
     function escapeHtml(str) {
       return String(str || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    function escapeJsSingle(str) {
+      return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r|\n/g, ' ');
+    }
+
+    function resolveDisplayMediaUrl(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      if (s.startsWith('local://')) {
+        const entry = _localAssets.get(s);
+        return entry ? (entry.uploadedUrl || entry.thumbUrl || entry.objectUrl || '') : '';
+      }
+      if (s.startsWith('http://') || s.startsWith('https://') || s.startsWith('data:') || s.startsWith('blob:')) {
+        return s;
+      }
+      if (s.startsWith('/r2/')) {
+        return `${window.location.origin}${s}`;
+      }
+      return `https://beta.globalkapakmobilya.com${s.startsWith('/') ? '' : '/'}${s}`;
+    }
+
+    function isLocalAssetPending(ref) {
+      const s = String(ref || '').trim();
+      if (!s) return false;
+      if (s.startsWith('local://')) {
+        const entry = _localAssets.get(s);
+        return Boolean(entry && !entry.uploadedUrl);
+      }
+      return s.startsWith('data:image');
+    }
+
+    function fileFingerprint(file) {
+      if (!file) return '';
+      return `${file.name || 'img'}|${file.size || 0}|${file.lastModified || 0}|${file.type || ''}`;
+    }
+
+    function revokeLocalAsset(ref) {
+      if (!ref || !String(ref).startsWith('local://')) return;
+      const entry = _localAssets.get(ref);
+      if (entry?.objectUrl) {
+        try { URL.revokeObjectURL(entry.objectUrl); } catch (_) {}
+      }
+      _localAssets.delete(ref);
+    }
+
+    function clearAllLocalAssets() {
+      for (const ref of Array.from(_localAssets.keys())) {
+        revokeLocalAsset(ref);
+      }
+    }
+
+    function loadHtmlImg(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Görsel çözümlenemedi.'));
+        img.src = src;
+      });
+    }
+
+    async function makeSmallPreviewThumbUrl(file, objectUrl, maxDim = 240) {
+      try {
+        const img = await loadHtmlImg(objectUrl);
+        const w0 = img.naturalWidth || img.width || 1;
+        const h0 = img.naturalHeight || img.height || 1;
+        const scale = Math.min(1, maxDim / Math.max(w0, h0));
+        const w = Math.max(1, Math.round(w0 * scale));
+        const h = Math.max(1, Math.round(h0 * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        return canvas.toDataURL('image/jpeg', 0.78);
+      } catch (_) {
+        return objectUrl || '';
+      }
+    }
+
+    async function registerLocalImageFiles(fileList) {
+      const files = Array.from(fileList || []).filter(f =>
+        f && ((f.type && f.type.startsWith('image/')) || /\.(jpe?g|png|webp|avif)$/i.test(f.name || ''))
+      );
+      const refs = [];
+      for (const file of files) {
+        if (file.size > 50 * 1024 * 1024) {
+          showCustomToast(`⚠️ "${file.name}" 50 MB sınırını aştığı için atlandı.`, 'warning');
+          continue;
+        }
+        const fp = fileFingerprint(file);
+        const id = `local://m7_img_${++_localAssetSeq}`;
+        const objectUrl = URL.createObjectURL(file);
+        const thumbUrl = await makeSmallPreviewThumbUrl(file, objectUrl, 240);
+        _localAssets.set(id, {
+          id,
+          file,
+          fingerprint: fp,
+          objectUrl,
+          thumbUrl,
+          mimeType: file.type || 'image/jpeg',
+          size: file.size || 0,
+          uploadedUrl: _fingerprintUrlCache.get(fp) || ''
+        });
+        refs.push(id);
+      }
+      return refs;
+    }
+
+    // Küçük ilerleme çubuğu yardımcıları (Mobilya + Kapak formu)
+    function setSaveProgress(prefix, { visible = true, pct = 0, text = '', detail = '', countText = '', status = 'active' } = {}) {
+      const wrap = document.getElementById(`${prefix}Wrap`);
+      const textEl = document.getElementById(`${prefix}Text`);
+      const pctEl = document.getElementById(`${prefix}Pct`);
+      const fillEl = document.getElementById(`${prefix}Fill`);
+      const detailEl = document.getElementById(`${prefix}Detail`);
+      const countEl = document.getElementById(`${prefix}Count`);
+      if (!wrap) return;
+      if (!visible) {
+        wrap.style.display = 'none';
+        wrap.classList.remove('is-success', 'is-error');
+        return;
+      }
+      wrap.style.display = 'block';
+      wrap.classList.toggle('is-success', status === 'success');
+      wrap.classList.toggle('is-error', status === 'error');
+      const clampedPct = Math.max(0, Math.min(100, Math.round(pct)));
+      if (textEl && text) textEl.textContent = text;
+      if (pctEl) pctEl.textContent = `${clampedPct}%`;
+      if (fillEl) fillEl.style.width = `${clampedPct}%`;
+      if (detailEl && detail !== undefined) detailEl.textContent = detail;
+      if (countEl && countText !== undefined) countEl.textContent = countText;
+    }
+
+    function handleBoxDragOver(event, el) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (el) el.classList.add('drag-over');
+    }
+
+    function handleBoxDragLeave(event, el) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (el) el.classList.remove('drag-over');
+    }
+
+    function stripBulletPrefix(line) {
+      return String(line || '').replace(/^[\s•✦▫️*\-–—]+/, '').trim();
     }
 
     function syncDetailsToHiddenFeatures() {
@@ -943,18 +1210,46 @@
       if (!detailsEl || !hidden) return;
       const lines = detailsEl.value
         .split('\n')
-        .map(s => s.replace(/^[\s•✦*\-–—]+/, '').trim())
+        .map(stripBulletPrefix)
         .filter(Boolean);
       hidden.value = lines.join('\n');
+    }
+
+    function formatDetailsBulletsOnBlur() {
+      const detailsEl = document.getElementById('prod_ai_details');
+      const hidden = document.getElementById('prod_features');
+      if (!detailsEl) return;
+      const lines = detailsEl.value
+        .split('\n')
+        .map(stripBulletPrefix)
+        .filter(Boolean);
+      detailsEl.value = lines.map(s => `• ${s}`).join('\n');
+      if (hidden) hidden.value = lines.join('\n');
+    }
+
+    function handleDetailsBulletKeydown(event) {
+      if (event.key !== 'Enter' || event.shiftKey) return;
+      const el = event.target;
+      const start = el.selectionStart || 0;
+      const end = el.selectionEnd || 0;
+      const val = el.value;
+      const before = val.slice(0, start);
+      const after = val.slice(end);
+      event.preventDefault();
+      const insert = '\n• ';
+      el.value = before + insert + after;
+      const nextPos = start + insert.length;
+      el.setSelectionRange(nextPos, nextPos);
+      syncDetailsToHiddenFeatures();
     }
 
     function renderAiFeaturesPreview(features = []) {
       const detailsEl = document.getElementById('prod_ai_details');
       const hidden = document.getElementById('prod_features');
       const clean = (Array.isArray(features) ? features : [])
-        .map(s => String(s || '').replace(/^[\s•✦*\-–—]+/, '').trim())
+        .map(stripBulletPrefix)
         .filter(Boolean);
-      if (detailsEl) detailsEl.value = clean.join('\n');
+      if (detailsEl) detailsEl.value = clean.map(s => `• ${s}`).join('\n');
       if (hidden) hidden.value = clean.join('\n');
     }
 
@@ -989,7 +1284,7 @@
       }
       grid.innerHTML = independentGalleryState.map((src, i) => `
         <div class="piece-thumb-tile">
-          <img src="${escapeHtml(src)}" alt="Açı ${i + 1}">
+          <img src="${escapeHtml(resolveDisplayMediaUrl(src))}" alt="Açı ${i + 1}">
           <div class="piece-thumb-actions" style="justify-content:flex-end;">
             <button type="button" class="piece-mini-btn del" title="Kaldır" onclick="removeIndependentExtraImage(${i})">×</button>
           </div>
@@ -997,54 +1292,81 @@
       `).join('');
     }
 
+    async function appendIndependentExtraFiles(files) {
+      const refs = await registerLocalImageFiles(files);
+      if (!refs.length) return;
+      const seenFp = new Set(
+        independentGalleryState
+          .map(r => _localAssets.get(r)?.fingerprint || r)
+          .filter(Boolean)
+      );
+      for (const ref of refs) {
+        const entry = _localAssets.get(ref);
+        const key = entry?.fingerprint || ref;
+        if (!seenFp.has(key)) {
+          seenFp.add(key);
+          independentGalleryState.push(ref);
+        } else {
+          revokeLocalAsset(ref);
+        }
+      }
+      renderIndependentGalleryExtras();
+    }
+
     async function handleIndependentExtrasSelect(event) {
       const files = Array.from(event.target.files || []);
       if (!files.length) return;
-      const dataUrls = await Promise.all(files.map(readFileAsDataUrl));
-      dataUrls.forEach(u => {
-        if (u && !independentGalleryState.includes(u)) independentGalleryState.push(u);
-      });
+      await appendIndependentExtraFiles(files);
       event.target.value = '';
-      renderIndependentGalleryExtras();
+    }
+
+    async function handleIndependentExtrasDrop(event, el) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (el) el.classList.remove('drag-over');
+      const files = Array.from(event.dataTransfer?.files || []);
+      if (files.length) await appendIndependentExtraFiles(files);
     }
 
     function removeIndependentExtraImage(idx) {
-      independentGalleryState.splice(idx, 1);
+      const removed = independentGalleryState.splice(idx, 1)[0];
+      revokeLocalAsset(removed);
       renderIndependentGalleryExtras();
     }
 
-    function createVisionThumbnailDataUrl(srcDataUrl, maxDim = 960) {
-      return new Promise(resolve => {
-        if (!srcDataUrl || !srcDataUrl.startsWith('data:image')) return resolve(srcDataUrl || '');
-        const img = new Image();
-        img.onload = function() {
-          try {
-            let w = img.width || 800;
-            let h = img.height || 800;
-            if (w > maxDim || h > maxDim) {
-              if (w >= h) {
-                h = Math.round((h * maxDim) / w);
-                w = maxDim;
-              } else {
-                w = Math.round((w * maxDim) / h);
-                h = maxDim;
-              }
-            }
-            const canvas = document.createElement('canvas');
-            canvas.width = w;
-            canvas.height = h;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, w, h);
-            resolve(canvas.toDataURL('image/jpeg', 0.82));
-          } catch (_) {
-            resolve(srcDataUrl);
+    async function createVisionThumbnailDataUrl(srcRefOrUrl, maxDim = 960) {
+      if (!srcRefOrUrl) return '';
+      if (srcRefOrUrl.startsWith('http://') || srcRefOrUrl.startsWith('https://') || srcRefOrUrl.startsWith('/r2/')) {
+        return srcRefOrUrl;
+      }
+      const entry = srcRefOrUrl.startsWith('local://') ? _localAssets.get(srcRefOrUrl) : null;
+      const loadSrc = entry ? (entry.uploadedUrl || entry.objectUrl || entry.thumbUrl) : srcRefOrUrl;
+      if (!loadSrc) return '';
+      if (loadSrc.startsWith('http://') || loadSrc.startsWith('https://')) return loadSrc;
+      try {
+        const img = await loadHtmlImg(loadSrc);
+        let w = img.naturalWidth || img.width || 800;
+        let h = img.naturalHeight || img.height || 800;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) {
+            h = Math.max(1, Math.round((h * maxDim) / w));
+            w = maxDim;
+          } else {
+            w = Math.max(1, Math.round((w * maxDim) / h));
+            h = maxDim;
           }
-        };
-        img.onerror = function() {
-          resolve(srcDataUrl);
-        };
-        img.src = srcDataUrl;
-      });
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        return canvas.toDataURL('image/jpeg', 0.84);
+      } catch (_) {
+        if (srcRefOrUrl.startsWith('data:image')) return srcRefOrUrl;
+        if (entry?.file) return readFileAsDataUrl(entry.file);
+        return '';
+      }
     }
 
     async function generateAiFeatures(silent = false, explicitImageUrl = '') {
@@ -1070,9 +1392,7 @@
 
       try {
         syncPieceRowsFromDOM();
-        const visionImage = rawImg.startsWith('data:image')
-          ? await createVisionThumbnailDataUrl(rawImg, 960)
-          : rawImg;
+        const visionImage = await createVisionThumbnailDataUrl(rawImg, 960);
 
         const res = await module7Api('/api/module7?action=generate-features', {
           method: 'POST',
@@ -1113,7 +1433,7 @@
           showCustomToast(
             res.fallback
               ? `⚠️ Gemini API uyarısı (${res.warning || 'Billing/kota kontrol edin'}); alanlar akıllı şablonla dolduruldu.`
-              : '✨ Tanıtım metni, 4–5 görsel detay, hashtagler ve kamera odak noktaları tek seferde hazırlandı!',
+              : '✨ Ana tanıtım, madde madde özellikler, hashtagler ve kamera odak noktaları hazırlandı!',
             res.fallback ? 'warning' : 'success'
           );
         }
@@ -1133,17 +1453,18 @@
       }
     }
 
-    async function getActiveClerkToken() {
+    async function getActiveClerkToken(forceRefresh = false) {
+      const tokenOpts = forceRefresh ? { skipCache: true } : undefined;
       try {
         if (window.top && window.top.Clerk && window.top.Clerk.session) {
-          const t = await window.top.Clerk.session.getToken();
-          if (t) return t;
+          const t = await window.top.Clerk.session.getToken(tokenOpts);
+          if (t) { lastTokenFetchedAt = Date.now(); return t; }
         }
       } catch (_) {}
       try {
         if (window.Clerk && window.Clerk.session) {
-          const t = await window.Clerk.session.getToken();
-          if (t) return t;
+          const t = await window.Clerk.session.getToken(tokenOpts);
+          if (t) { lastTokenFetchedAt = Date.now(); return t; }
         }
       } catch (_) {}
       const fromSession = sessionStorage.getItem('gm_clerk_jwt');
@@ -1160,29 +1481,75 @@
 
     function showModule7Login() {
       // Kimlik doğrulama yalnızca merkezi Clerk Production oturumu üzerinden yapılır.
-      if (window.self === window.top) {
+      if (window.self === window.top && !isSavingCatalogItem) {
         window.location.replace('/index.html');
       }
     }
 
-    async function module7Api(path, options = {}) {
-      accessToken = (await getActiveClerkToken()) || accessToken;
+    async function module7Api(path, options = {}, _retried = false) {
+      const needFresh = _retried || !accessToken || (Date.now() - lastTokenFetchedAt > 25000);
+      if (needFresh) {
+        accessToken = (await getActiveClerkToken(_retried)) || accessToken;
+      }
       const headers = { ...(options.headers || {}) };
       if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
       if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-      const response = await fetch(path, { ...options, headers, cache: 'no-store' });
-      const result = await response.json().catch(() => ({}));
-      if (response.status === 401) {
+
+      const ctrl = new AbortController();
+      const timeoutMs = Number(options.timeoutMs || 55000);
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      let response;
+      try {
+        response = await fetch(path, { ...options, headers, cache: 'no-store', signal: ctrl.signal });
+      } catch (netErr) {
+        clearTimeout(timer);
+        if (netErr?.name === 'AbortError') {
+          throw new Error(`Sunucu yanıt süresi aşıldı (${Math.round(timeoutMs / 1000)} sn).`);
+        }
+        throw netErr;
+      }
+      clearTimeout(timer);
+
+      const rawText = await response.text().catch(() => '');
+      let result = {};
+      try {
+        result = rawText ? JSON.parse(rawText) : {};
+      } catch (_) {
+        result = {};
+      }
+
+      if (response.status === 401 && !_retried) {
+        accessToken = await getActiveClerkToken(true);
+        if (accessToken) {
+          return module7Api(path, options, true);
+        }
         accessToken = null;
         showModule7Login();
       }
-      if (!response.ok || result.ok === false) throw new Error(result.error || 'İstek tamamlanamadı.');
+      if (!response.ok || result.ok === false) {
+        const fallbackDetail = rawText && !rawText.trim().startsWith('<') ? rawText.trim().slice(0, 140) : '';
+        const errMsg = result.error || result.message || (response.status === 413 ? 'Görsel/istek boyutu sunucu sınırını (4.5 MB) aştı.' : `Sunucu hatası (HTTP ${response.status}${fallbackDetail ? ': ' + fallbackDetail : ''})`);
+        throw new Error(errMsg);
+      }
       return result;
     }
 
     // 3 GİRİŞ MODU SEÇİCİ (KOLEKSİYON / BAĞIMSIZ ÜRÜN / KAPAK MODELİ)
     function setEntityCreationType(type, selectedCategory = null) {
-      currentEntityCreationType = ['independent', 'door_model'].includes(type) ? type : 'collection';
+      const nextType = ['independent', 'door_model'].includes(type) ? type : 'collection';
+      const editSlugInput = document.getElementById('edit_slug');
+      if (selectedCategory === null && editSlugInput && editSlugInput.value) {
+        const wasDoor = currentEntityCreationType === 'door_model';
+        const nowDoor = nextType === 'door_model';
+        if (wasDoor !== nowDoor) {
+          editSlugInput.value = '';
+          document.getElementById('formModeTitle').textContent = '➕ Yeni Koleksiyon, Ürün veya Kapak Girişi';
+          if (document.getElementById('btnCancelEdit')) document.getElementById('btnCancelEdit').style.display = 'none';
+          if (document.getElementById('btnCancelDoorEdit')) document.getElementById('btnCancelDoorEdit').style.display = 'none';
+        }
+      }
+
+      currentEntityCreationType = nextType;
       document.getElementById('typeBtn_collection').classList.toggle('active', currentEntityCreationType === 'collection');
       document.getElementById('typeBtn_independent').classList.toggle('active', currentEntityCreationType === 'independent');
       const doorBtn = document.getElementById('typeBtn_door_model');
@@ -1202,24 +1569,29 @@
 
       const piecesSection = document.getElementById('collectionPiecesSection');
       const indExtrasWrap = document.getElementById('independentGalleryExtrasWrap');
+      const indDimsWrap = document.getElementById('independentDimsWrap');
       const badge = document.getElementById('entityTypeLabelBadge');
       const lblTitle = document.getElementById('lblProdTitle');
       const lblMainCategory = document.getElementById('lblMainCategory');
       const lblMainPhoto = document.getElementById('lblMainPhoto');
       const btnSave = document.getElementById('btnSaveProduct');
+      const isEditing = Boolean(editSlugInput && editSlugInput.value.trim());
 
       populateMainCategoryDropdown(currentEntityCreationType, selectedCategory);
 
       if (currentEntityCreationType === 'collection') {
         piecesSection.style.display = 'block';
         if (indExtrasWrap) indExtrasWrap.style.display = 'none';
+        if (indDimsWrap) indDimsWrap.style.display = 'none';
         badge.textContent = 'Koleksiyon + Alt Ürünleri';
         lblTitle.textContent = 'Koleksiyon Adı:';
         if (lblMainCategory) lblMainCategory.textContent = 'Koleksiyon Ana Kategorisi:';
         lblMainPhoto.textContent = 'Koleksiyon Ana Tanıtım Fotoğrafı:';
-        btnSave.textContent = '💾 Koleksiyonu ve Alt Ürünlerini Kaydet';
+        btnSave.textContent = isEditing ? '💾 Değişiklikleri Güncelle' : '💾 Koleksiyonu ve Alt Ürünlerini Kaydet';
         if (pieceRowsState.length === 0) {
           initDefaultCollectionPieceRows();
+        } else {
+          updateTotalPhotosBadge();
         }
       } else {
         piecesSection.style.display = 'none';
@@ -1227,11 +1599,12 @@
           indExtrasWrap.style.display = 'block';
           renderIndependentGalleryExtras();
         }
+        if (indDimsWrap) indDimsWrap.style.display = 'block';
         badge.textContent = 'Bağımsız Ürün';
         lblTitle.textContent = 'Bağımsız Ürün Adı:';
         if (lblMainCategory) lblMainCategory.textContent = 'Bağımsız Ürün Ana Kategorisi:';
         lblMainPhoto.textContent = 'Ürün Ana Fotoğrafı:';
-        btnSave.textContent = '💾 Bağımsız Ürünü Kaydet';
+        btnSave.textContent = isEditing ? '💾 Değişiklikleri Güncelle' : '💾 Bağımsız Ürünü Kaydet';
       }
     }
 
@@ -1285,7 +1658,10 @@
 
     function removeCollectionPieceRow(idx) {
       syncPieceRowsFromDOM();
-      pieceRowsState.splice(idx, 1);
+      const removed = pieceRowsState.splice(idx, 1)[0];
+      if (removed && Array.isArray(removed.gallery_images)) {
+        removed.gallery_images.forEach(revokeLocalAsset);
+      }
       renderCollectionPieceRows();
     }
 
@@ -1305,22 +1681,62 @@
       });
     }
 
-    async function handlePieceFileSelect(idx, event) {
-      syncPieceRowsFromDOM();
-      const files = Array.from(event.target.files || []);
-      if (!files.length || !pieceRowsState[idx]) return;
-      const dataUrls = await Promise.all(files.map(readFileAsDataUrl));
-      if (!Array.isArray(pieceRowsState[idx].gallery_images)) {
-        pieceRowsState[idx].gallery_images = pieceRowsState[idx].ana_resim ? [pieceRowsState[idx].ana_resim] : [];
+    function updateTotalPhotosBadge() {
+      const badge = document.getElementById('totalPhotosSummaryBadge');
+      if (!badge) return;
+      const hasMain = currentImageBase64 ? 1 : 0;
+      let piecePhotos = 0;
+      for (const p of pieceRowsState) {
+        const imgs = Array.isArray(p.gallery_images) && p.gallery_images.length
+          ? p.gallery_images
+          : (p.ana_resim ? [p.ana_resim] : []);
+        piecePhotos += imgs.length;
       }
-      dataUrls.forEach(u => {
-        if (u && !pieceRowsState[idx].gallery_images.includes(u)) {
-          pieceRowsState[idx].gallery_images.push(u);
+      const total = hasMain + piecePhotos;
+      badge.textContent = `📷 Toplam ${total} Görsel (Ana: ${hasMain} • Alt: ${piecePhotos})`;
+    }
+
+    async function appendPieceImageFiles(idx, fileList) {
+      syncPieceRowsFromDOM();
+      const pr = pieceRowsState[idx];
+      if (!pr) return;
+      const refs = await registerLocalImageFiles(fileList);
+      if (!refs.length) return;
+      if (!Array.isArray(pr.gallery_images)) {
+        pr.gallery_images = pr.ana_resim ? [pr.ana_resim] : [];
+      }
+      const seenFp = new Set(
+        pr.gallery_images
+          .map(r => _localAssets.get(r)?.fingerprint || r)
+          .filter(Boolean)
+      );
+      for (const ref of refs) {
+        const entry = _localAssets.get(ref);
+        const key = entry?.fingerprint || ref;
+        if (!seenFp.has(key)) {
+          seenFp.add(key);
+          pr.gallery_images.push(ref);
+        } else {
+          revokeLocalAsset(ref);
         }
-      });
-      pieceRowsState[idx].ana_resim = pieceRowsState[idx].gallery_images[0] || '';
-      event.target.value = '';
+      }
+      pr.ana_resim = pr.gallery_images[0] || '';
       renderCollectionPieceRows();
+    }
+
+    async function handlePieceFileSelect(idx, event) {
+      const files = Array.from(event.target.files || []);
+      if (!files.length) return;
+      await appendPieceImageFiles(idx, files);
+      event.target.value = '';
+    }
+
+    async function handlePieceFileDrop(idx, event, el) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (el) el.classList.remove('drag-over');
+      const files = Array.from(event.dataTransfer?.files || []);
+      if (files.length) await appendPieceImageFiles(idx, files);
     }
 
     function setPiecePrimaryImage(idx, imgIdx) {
@@ -1333,12 +1749,34 @@
       renderCollectionPieceRows();
     }
 
+    function movePieceImageLeft(idx, imgIdx) {
+      syncPieceRowsFromDOM();
+      const pr = pieceRowsState[idx];
+      if (!pr || !Array.isArray(pr.gallery_images) || imgIdx <= 0) return;
+      const tmp = pr.gallery_images[imgIdx - 1];
+      pr.gallery_images[imgIdx - 1] = pr.gallery_images[imgIdx];
+      pr.gallery_images[imgIdx] = tmp;
+      pr.ana_resim = pr.gallery_images[0] || '';
+      renderCollectionPieceRows();
+    }
+
     function removePieceImage(idx, imgIdx) {
       syncPieceRowsFromDOM();
       const pr = pieceRowsState[idx];
       if (!pr || !Array.isArray(pr.gallery_images)) return;
-      pr.gallery_images.splice(imgIdx, 1);
+      const removed = pr.gallery_images.splice(imgIdx, 1)[0];
+      revokeLocalAsset(removed);
       pr.ana_resim = pr.gallery_images[0] || '';
+      renderCollectionPieceRows();
+    }
+
+    function clearPieceImages(idx) {
+      syncPieceRowsFromDOM();
+      const pr = pieceRowsState[idx];
+      if (!pr) return;
+      if (Array.isArray(pr.gallery_images)) pr.gallery_images.forEach(revokeLocalAsset);
+      pr.gallery_images = [];
+      pr.ana_resim = '';
       renderCollectionPieceRows();
     }
 
@@ -1347,6 +1785,7 @@
       if (!container) return;
       if (pieceRowsState.length === 0) {
         container.innerHTML = `<div style="padding:12px; text-align:center; color:#fca5a5; font-size:11.5px; border:1px dashed #ef4444; border-radius:9px;">⚠️ Koleksiyon kaydedilebilmesi için en az 1 alt ürün eklenmelidir. "+ Alt Ürün Ekle" butonuna tıklayın.</div>`;
+        updateTotalPhotosBadge();
         return;
       }
 
@@ -1355,7 +1794,7 @@
           ? p.gallery_images
           : (p.ana_resim ? [p.ana_resim] : []);
         return `
-          <div class="piece-item-card" data-idx="${idx}">
+          <div class="piece-item-card" data-idx="${idx}" ondragover="handleBoxDragOver(event, this)" ondragleave="handleBoxDragLeave(event, this)" ondrop="handlePieceFileDrop(${idx}, event, this)">
             <div class="piece-item-header">
               <strong style="font-size:11.5px; color:#34d399;">🧩 Alt Ürün #${idx + 1} (${imgs.length} Görsel)</strong>
               <button type="button" class="btn btn-danger" style="padding:3px 8px; font-size:10.5px;" onclick="removeCollectionPieceRow(${idx})">Kaldır</button>
@@ -1369,11 +1808,11 @@
               </div>
               <div>
                 <label style="font-size:10px; color:var(--text-muted); display:block; margin-bottom:3px;">Alt Ürün Adı <span style="color:#f87171;">*</span></label>
-                <input type="text" class="form-control p-title" required style="padding:7px 9px; font-size:11.5px;" placeholder="Örn: Bergamo Orta Modül" value="${escapeHtml(p.title)}">
+                <input type="text" class="form-control p-title" required style="padding:7px 9px; font-size:11.5px;" placeholder="Örn: Bohem 6 Kapılı Dolap" value="${escapeHtml(p.title)}">
               </div>
               <div>
                 <label style="font-size:10px; color:var(--text-muted); display:block; margin-bottom:3px;">Ölçü (Zorunlu) <span style="color:#f87171;">*</span></label>
-                <input type="text" class="form-control p-dims" required style="padding:7px 9px; font-size:11.5px;" placeholder="120x200x45 cm" value="${escapeHtml(p.dimensions)}">
+                <input type="text" class="form-control p-dims" required style="padding:7px 9px; font-size:11.5px;" placeholder="230x200x52 cm" value="${escapeHtml(p.dimensions)}">
               </div>
               <div>
                 <label style="font-size:10px; color:var(--text-muted); display:block; margin-bottom:3px;">Fiyat (₺ Ops.)</label>
@@ -1382,10 +1821,11 @@
             </div>
             <div style="margin-top:6px;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-                <label style="font-size:10px; color:var(--text-muted); margin:0;">Alt Ürün Fotoğrafları (İlk görsel vitrin kapağıdır, çoklu açı ekleyebilirsiniz) <span style="color:#f87171;">*</span></label>
-                <div style="display:flex; align-items:center; gap:8px;">
+                <label style="font-size:10px; color:var(--text-muted); margin:0;">Alt Ürün Fotoğrafları (İlk görsel vitrin kapağıdır • Çoklu seçin veya sürükleyin) <span style="color:#f87171;">*</span></label>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                   <button type="button" class="btn btn-outline" style="padding:5px 11px; font-size:11px; white-space:nowrap;" onclick="document.getElementById('pieceFile_${idx}').click()">📷 + Görsel Ekle (Çoklu)</button>
                   <input type="file" id="pieceFile_${idx}" accept="image/*" multiple style="display:none;" onchange="handlePieceFileSelect(${idx}, event)">
+                  ${imgs.length > 1 ? `<button type="button" class="btn btn-outline" style="padding:4px 8px; font-size:10px; color:#fca5a5; border-color:rgba(239,68,68,0.35);" onclick="clearPieceImages(${idx})">Temizle</button>` : ''}
                   <span style="font-size:10.5px; color:${imgs.length ? '#34d399' : '#fca5a5'}; font-weight:700;">${imgs.length ? `✅ ${imgs.length} görsel` : '⚠️ En az 1 görsel zorunlu'}</span>
                   <input type="hidden" class="p-img-url" value="${escapeHtml(imgs[0] || '')}">
                 </div>
@@ -1394,10 +1834,13 @@
                 <div class="piece-gallery-strip">
                   ${imgs.map((src, imgIdx) => `
                     <div class="piece-thumb-tile ${imgIdx === 0 ? 'is-primary' : ''}">
-                      ${imgIdx === 0 ? '<span class="piece-thumb-badge">ANA</span>' : ''}
-                      <img src="${escapeHtml(src)}" onerror="this.src='https://beta.globalkapakmobilya.com/resim/logo.png'" alt="">
+                      ${imgIdx === 0 ? '<span class="piece-thumb-badge">ANA</span>' : `<span class="piece-thumb-badge" style="background:rgba(15,23,42,0.82); color:#cbd5e1;">#${imgIdx + 1}</span>`}
+                      <img src="${escapeHtml(resolveDisplayMediaUrl(src))}" onerror="this.src='https://beta.globalkapakmobilya.com/resim/logo.png'" alt="">
                       <div class="piece-thumb-actions">
-                        ${imgIdx > 0 ? `<button type="button" class="piece-mini-btn" title="Ana görsel yap" onclick="setPiecePrimaryImage(${idx}, ${imgIdx})">★ Ana</button>` : '<span></span>'}
+                        <div style="display:flex; gap:2px;">
+                          ${imgIdx > 1 ? `<button type="button" class="piece-mini-btn" title="Sola al" onclick="movePieceImageLeft(${idx}, ${imgIdx})">◀</button>` : ''}
+                          ${imgIdx > 0 ? `<button type="button" class="piece-mini-btn" title="Ana görsel yap" onclick="setPiecePrimaryImage(${idx}, ${imgIdx})">★</button>` : '<span></span>'}
+                        </div>
                         <button type="button" class="piece-mini-btn del" title="Görseli kaldır" onclick="removePieceImage(${idx}, ${imgIdx})">×</button>
                       </div>
                     </div>
@@ -1408,6 +1851,7 @@
           </div>
         `;
       }).join('');
+      updateTotalPhotosBadge();
     }
 
     async function loadCatalogFromSupabase() {
@@ -1439,8 +1883,12 @@
       ]));
       const sel = document.getElementById('filterCategory');
       if (sel) {
+        const prev = sel.value || 'ALL';
         sel.innerHTML = '<option value="ALL">Tüm Kategoriler</option>' +
           cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        if (prev && Array.from(sel.options).some(o => o.value === prev)) {
+          sel.value = prev;
+        }
       }
     }
 
@@ -1512,7 +1960,7 @@
           social_hashtags: colSocialHashtags,
           ai_focal_plan: c.ai_focal_plan || matchingProd.ai_focal_plan || null,
           materials: Array.isArray(c.materials) ? c.materials : (matchingProd.materials || []),
-          olculer: c.dimensions?.raw || matchingProd.body || '',
+          olculer: matchingProd.dimensions_json?.raw || c.dimensions?.raw || '',
           target_site: c.target_site || matchingProd.target_site || 'mobilya_web',
           model_3d_url: c.model_3d_url || matchingProd.model_3d_url || '',
           marketing_preferences: c.marketing_preferences || matchingProd.marketing_preferences || {},
@@ -1572,7 +2020,7 @@
           social_hashtags: Array.isArray(p.social_hashtags) ? p.social_hashtags : [],
           ai_focal_plan: p.ai_focal_plan || null,
           materials: Array.isArray(p.materials) ? p.materials : [],
-          olculer: p.body || '',
+          olculer: p.dimensions_json?.raw || (p.body && p.body !== (p.promo_quote || p.intro_story_text || p.design_story || '') ? p.body : ''),
           target_site: p.target_site || 'mobilya_web',
           model_3d_url: p.model_3d_url || '',
           marketing_preferences: p.marketing_preferences || {},
@@ -1620,9 +2068,7 @@
 
       grid.innerHTML = filtered.map(item => {
         const imgUrl = item.ana_resim
-          ? (item.ana_resim.startsWith('http') || item.ana_resim.startsWith('data:')
-              ? item.ana_resim
-              : `https://beta.globalkapakmobilya.com${item.ana_resim.startsWith('/') ? '' : '/'}${item.ana_resim}`)
+          ? resolveDisplayMediaUrl(item.ana_resim)
           : 'https://beta.globalkapakmobilya.com/resim/logo.png';
 
         const parts = Array.isArray(item.parts) ? item.parts : [];
@@ -1637,7 +2083,7 @@
             <div class="prod-thumb-wrap">
               <span class="prod-sku-tag">${escapeHtml(item.sku)}</span>
               <span class="prod-type-badge ${typeBadgeClass}">${typeBadgeLabel}</span>
-              ${item.model_3d_url ? `<button type="button" class="badge-3d-chip" onclick="open3dModal('${escapeHtml(item.model_3d_url)}','${escapeHtml(item.sku)} — ${escapeHtml(item.title)}')">🧊 3D İncele</button>` : ''}
+              ${item.model_3d_url ? `<button type="button" class="badge-3d-chip" onclick="open3dModal('${escapeHtml(escapeJsSingle(item.model_3d_url))}','${escapeHtml(escapeJsSingle(item.sku))} — ${escapeHtml(escapeJsSingle(item.title))}')">🧊 3D İncele</button>` : ''}
               <span class="badge-site-chip">${siteShort}</span>
               <img class="prod-thumb" src="${escapeHtml(imgUrl)}" onerror="this.src='https://beta.globalkapakmobilya.com/resim/logo.png'" alt="${escapeHtml(item.title)}">
             </div>
@@ -1666,7 +2112,7 @@
                 <div class="linked-pieces-box">
                   <strong style="color:#38bdf8; display:block; margin-bottom:4px;">🧩 Alt Ürünler (${parts.length}):</strong>
                   ${parts.length ? parts.map(p => {
-                    const roleLbl = PIECE_ROLE_LABELS[p.role_in_collection || p.piece_role] || 'Alt Ürün';
+                    const roleLbl = PIECE_ROLE_LABELS[normalizePieceRole(p.role_in_collection || p.piece_role)] || 'Alt Ürün';
                     const dimsLbl = p.dimensions || p.olculer || '';
                     const imgCnt = Array.isArray(p.gallery_images) && p.gallery_images.length ? p.gallery_images.length : (p.ana_resim ? 1 : 0);
                     const pPriceLbl = (p.price !== null && p.price !== undefined && p.price !== '')
@@ -1681,11 +2127,11 @@
               ` : ''}
               <div class="prod-actions">
                 ${item.isDoor ? `
-                  <button class="prod-btn" onclick="editDoorEntity('${escapeHtml(item.slug)}')">✏️ Düzenle</button>
-                  <button class="prod-btn prod-btn-delete" onclick="deleteDoorEntity('${escapeHtml(item.slug)}', '${escapeHtml(item.sku)}')">🗑️ Sil</button>
+                  <button class="prod-btn" onclick="editDoorEntity('${escapeHtml(escapeJsSingle(item.slug))}')">✏️ Düzenle</button>
+                  <button class="prod-btn prod-btn-delete" onclick="deleteDoorEntity('${escapeHtml(escapeJsSingle(item.slug))}', '${escapeHtml(escapeJsSingle(item.sku))}')">🗑️ Sil</button>
                 ` : `
-                  <button class="prod-btn" onclick="editUnifiedEntity('${escapeHtml(item.slug)}', ${item.isCollection})">✏️ Düzenle</button>
-                  <button class="prod-btn prod-btn-delete" onclick="deleteUnifiedEntity('${escapeHtml(item.slug)}', '${escapeHtml(item.title)}', ${item.isCollection})">🗑️ Sil</button>
+                  <button class="prod-btn" onclick="editUnifiedEntity('${escapeHtml(escapeJsSingle(item.slug))}', ${Boolean(item.isCollection)})">✏️ Düzenle</button>
+                  <button class="prod-btn prod-btn-delete" onclick="deleteUnifiedEntity('${escapeHtml(escapeJsSingle(item.slug))}', '${escapeHtml(escapeJsSingle(item.title))}', ${Boolean(item.isCollection)})">🗑️ Sil</button>
                 `}
               </div>
             </div>
@@ -1697,29 +2143,51 @@
       renderUnifiedCatalog();
     }
 
-    function handleFileSelect(event) {
+    async function applyMainPhotoFile(file) {
+      if (!file) return;
+      const prevEntry = currentImageBase64?.startsWith('local://') ? _localAssets.get(currentImageBase64) : null;
+      if (prevEntry && prevEntry.fingerprint === fileFingerprint(file)) return;
+      const refs = await registerLocalImageFiles([file]);
+      if (!refs.length) return;
+      if (currentImageBase64 && currentImageBase64.startsWith('local://')) {
+        revokeLocalAsset(currentImageBase64);
+      }
+      currentImageBase64 = refs[0];
+      showImagePreview(resolveDisplayMediaUrl(currentImageBase64));
+      const urlInput = document.getElementById('prod_image_url');
+      if (urlInput) urlInput.value = '';
+      updateTotalPhotosBadge();
+      const badge = document.getElementById('aiFeaturesStatusBadge');
+      if (badge) {
+        badge.textContent = '📸 Ana görsel hazır — Hazır olduğunuzda "✨ Gemini ile Üret" butonuna basın';
+        badge.style.color = '#38bdf8';
+      }
+    }
+
+    async function handleFileSelect(event) {
       const file = event.target.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = function(e) {
-        currentImageBase64 = e.target.result;
-        showImagePreview(currentImageBase64);
-        const urlInput = document.getElementById('prod_image_url');
-        if (urlInput) urlInput.value = '';
-        const badge = document.getElementById('aiFeaturesStatusBadge');
-        if (badge) {
-          badge.textContent = '📸 Ana görsel hazır — Hazır olduğunuzda "✨ Gemini ile Üret" butonuna basın';
-          badge.style.color = '#38bdf8';
-        }
-      };
-      reader.readAsDataURL(file);
+      await applyMainPhotoFile(file);
+      event.target.value = '';
+    }
+
+    async function handleMainPhotoDrop(event, el) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (el) el.classList.remove('drag-over');
+      const file = event.dataTransfer?.files?.[0];
+      if (file) await applyMainPhotoFile(file);
     }
 
     function handleUrlInput(val) {
       val = val.trim();
       if (val) {
+        if (currentImageBase64 && currentImageBase64.startsWith('local://')) {
+          revokeLocalAsset(currentImageBase64);
+        }
         currentImageBase64 = val;
-        showImagePreview(val);
+        showImagePreview(resolveDisplayMediaUrl(val));
+        updateTotalPhotosBadge();
         const badge = document.getElementById('aiFeaturesStatusBadge');
         if (badge) {
           badge.textContent = '📸 Ana görsel hazır — Hazır olduğunuzda "✨ Gemini ile Üret" butonuna basın';
@@ -1730,54 +2198,195 @@
 
     function showImagePreview(src) {
       const preview = document.getElementById('imagePreview');
-      preview.src = src;
+      preview.src = resolveDisplayMediaUrl(src);
       preview.style.display = 'block';
       document.getElementById('dropzoneText').style.display = 'none';
     }
 
-    async function uploadImageIfNeeded(slugPrefix, imgDataOrUrl, folder = 'products') {
-      if (!imgDataOrUrl) return '';
-      if (imgDataOrUrl.startsWith('data:image')) {
-        const blobRes = await fetch(imgDataOrUrl);
-        const blob = await blobRes.blob();
-        const maxBytes = 50 * 1024 * 1024; // 50 MB
-        if (blob.size > maxBytes) {
-          throw new Error('Görsel boyutu en fazla 50 MB olabilir.');
+    function sanitizeUploadSlugPrefix(rawSlug) {
+      const trMap = { 'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'Ç': 'c', 'Ğ': 'g', 'İ': 'i', 'Ö': 'o', 'Ş': 's', 'Ü': 'u' };
+      const cleaned = String(rawSlug || '')
+        .replace(/[çğıöşüÇĞİÖŞÜ]/g, m => trMap[m] || m)
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 140)
+        .replace(/-+$/g, '');
+      return cleaned || `medya-${Date.now()}`;
+    }
+
+    function dataUrlToBlob(dataUrl) {
+      const parts = String(dataUrl || '').split(',');
+      const meta = parts[0] || '';
+      const b64 = parts[1] || '';
+      const mimeMatch = meta.match(/data:([^;]+);base64/i);
+      const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+      const binary = atob(b64);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
+    }
+
+    async function prepareFallbackCompressedDataUrl(blobOrFile, maxBinaryBytes = 2400 * 1024) {
+      const objUrl = URL.createObjectURL(blobOrFile);
+      try {
+        const img = await loadHtmlImg(objUrl);
+        const w0 = img.naturalWidth || img.width || 1200;
+        const h0 = img.naturalHeight || img.height || 1200;
+        const attempts = [
+          { maxDim: 2400, q: 0.90 },
+          { maxDim: 1920, q: 0.84 },
+          { maxDim: 1600, q: 0.78 },
+          { maxDim: 1280, q: 0.70 }
+        ];
+        let lastUrl = '';
+        for (const { maxDim, q } of attempts) {
+          const scale = Math.min(1, maxDim / Math.max(w0, h0));
+          const w = Math.max(1, Math.round(w0 * scale));
+          const h = Math.max(1, Math.round(h0 * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          lastUrl = canvas.toDataURL('image/jpeg', q);
+          const approxBytes = Math.ceil((lastUrl.length * 3) / 4);
+          if (approxBytes <= maxBinaryBytes) return lastUrl;
         }
+        return lastUrl;
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    }
 
-        const signRes = await module7Api('/api/module7?action=media', {
-          method: 'POST',
-          body: JSON.stringify({
-            mode: 'sign',
-            slug: slugPrefix,
-            folder,
-            mime_type: blob.type || 'image/jpeg',
-            file_size: blob.size
-          })
-        });
+    async function uploadImageIfNeeded(slugPrefix, imgRefOrUrl, folder = 'products') {
+      const ref = String(imgRefOrUrl || '').trim();
+      if (!ref) return '';
+      if (ref.startsWith('http://') || ref.startsWith('https://') || ref.startsWith('/r2/')) {
+        return ref;
+      }
 
-        if (signRes && signRes.signed_upload_url) {
-          try {
-            const putRes = await fetch(signRes.signed_upload_url, {
-              method: 'PUT',
-              headers: { 'Content-Type': signRes.content_type || blob.type || 'image/jpeg' },
-              body: blob
-            });
-            if (putRes.ok) {
-              return signRes.public_url;
+      const safeSlug = sanitizeUploadSlugPrefix(slugPrefix);
+      let entry = ref.startsWith('local://') ? _localAssets.get(ref) : null;
+      if (entry?.uploadedUrl) return entry.uploadedUrl;
+      if (entry?.fingerprint && _fingerprintUrlCache.has(entry.fingerprint)) {
+        const cached = _fingerprintUrlCache.get(entry.fingerprint);
+        entry.uploadedUrl = cached;
+        return cached;
+      }
+
+      let blob = null;
+      if (entry?.file) {
+        blob = entry.file;
+      } else if (ref.startsWith('data:image')) {
+        blob = dataUrlToBlob(ref);
+      } else {
+        return ref;
+      }
+
+      if (blob.size > 50 * 1024 * 1024) {
+        throw new Error('Görsel boyutu en fazla 50 MB olabilir.');
+      }
+
+      let corsBlocked = _r2CorsDisabledThisSession;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3 && !corsBlocked; attempt++) {
+        if (attempt > 0) {
+          await new Promise(r => setTimeout(r, 450 * attempt));
+        }
+        try {
+          const signRes = await module7Api('/api/module7?action=media', {
+            method: 'POST',
+            body: JSON.stringify({
+              mode: 'sign',
+              slug: safeSlug,
+              folder,
+              mime_type: blob.type || 'image/jpeg',
+              file_size: blob.size
+            })
+          });
+
+          if (signRes && signRes.signed_upload_url && !corsBlocked) {
+            const putCtrl = new AbortController();
+            const putTimer = setTimeout(() => putCtrl.abort(), 45000);
+            try {
+              const putRes = await fetch(signRes.signed_upload_url, {
+                method: 'PUT',
+                headers: { 'Content-Type': signRes.content_type || blob.type || 'image/jpeg' },
+                body: blob,
+                signal: putCtrl.signal
+              });
+              clearTimeout(putTimer);
+              if (putRes.ok && signRes.public_url) {
+                if (entry) entry.uploadedUrl = signRes.public_url;
+                if (entry?.fingerprint) _fingerprintUrlCache.set(entry.fingerprint, signRes.public_url);
+                return signRes.public_url;
+              }
+              if (putRes.status === 403 || putRes.status === 405) {
+                corsBlocked = true;
+                _r2CorsDisabledThisSession = true;
+                lastErr = new Error(`R2 doğrudan PUT engellendi (HTTP ${putRes.status})`);
+                break;
+              }
+              lastErr = new Error(`R2 yükleme yanıtı HTTP ${putRes.status}`);
+            } catch (putErr) {
+              clearTimeout(putTimer);
+              lastErr = putErr;
+              // Farklı domain/proxy CORS engeli -> sunucu yedek aktarımına düş
+              if (attempt === 0 && putErr?.name !== 'AbortError') {
+                corsBlocked = true;
+                _r2CorsDisabledThisSession = true;
+                break;
+              }
             }
-          } catch (_) {
-            // Tarayıcı CORS engeli varsa sunucu taraflı Cloudflare R2 yüklemesine düş
           }
+        } catch (signErr) {
+          lastErr = signErr;
         }
+      }
 
+      // Yedek yol: Sunucu üzerinden R2'ye aktar (Vercel 4.5 MB sınırı için <= 2.4 MB optimize)
+      try {
+        let fallbackDataUrl = '';
+        if (ref.startsWith('data:image') && blob.size <= 2400 * 1024) {
+          fallbackDataUrl = ref;
+        } else {
+          fallbackDataUrl = await prepareFallbackCompressedDataUrl(blob, 2400 * 1024);
+        }
         const uploaded = await module7Api('/api/module7?action=media', {
           method: 'POST',
-          body: JSON.stringify({ slug: slugPrefix, folder, data_url: imgDataOrUrl })
+          body: JSON.stringify({ slug: safeSlug, folder, data_url: fallbackDataUrl })
         });
+        if (!uploaded?.public_url) {
+          throw new Error('Medya sunucusu görsel bağlantısı döndürmedi.');
+        }
+        if (entry) entry.uploadedUrl = uploaded.public_url;
+        if (entry?.fingerprint) _fingerprintUrlCache.set(entry.fingerprint, uploaded.public_url);
         return uploaded.public_url;
+      } catch (fbErr) {
+        throw new Error(fbErr?.message || lastErr?.message || 'Görsel yüklenemedi.');
       }
-      return imgDataOrUrl;
+    }
+
+    async function runConcurrencyPool(items, concurrency, workerFn) {
+      const results = new Array(items.length);
+      let cursor = 0;
+      let firstError = null;
+      const limit = Math.max(1, Math.min(concurrency, items.length || 1));
+      const runners = Array.from({ length: limit }, async () => {
+        while (!firstError && cursor < items.length) {
+          const i = cursor++;
+          try {
+            results[i] = await workerFn(items[i], i);
+          } catch (err) {
+            if (!firstError) firstError = err;
+            break;
+          }
+        }
+      });
+      await Promise.all(runners);
+      if (firstError) throw firstError;
+      return results;
     }
 
     function readFileAsDataUrl(file) {
@@ -1843,29 +2452,47 @@
     }
 
     // ── KAPAK MODELİ DOSYA & CANLI 3D ÖNİZLEME YARDIMCILARI ──────────────────
-    function handleDoorImgFileSelect(event) {
+    async function applyDoorImgFile(file) {
+      if (!file) return;
+      const refs = await registerLocalImageFiles([file]);
+      if (!refs.length) return;
+      if (doorImageFileData && doorImageFileData.startsWith('local://')) {
+        revokeLocalAsset(doorImageFileData);
+      }
+      doorImageFileData = refs[0];
+      const prev = document.getElementById('doorImgPreview');
+      if (prev) { prev.src = resolveDisplayMediaUrl(doorImageFileData); prev.style.display = 'block'; }
+      const txt = document.getElementById('doorImgDropText');
+      if (txt) txt.style.display = 'none';
+      const urlEl = document.getElementById('door_img_url');
+      if (urlEl) urlEl.value = '';
+    }
+
+    async function handleDoorImgFileSelect(event) {
       const file = event.target.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = function(e) {
-        doorImageFileData = e.target.result;
-        const prev = document.getElementById('doorImgPreview');
-        if (prev) { prev.src = doorImageFileData; prev.style.display = 'block'; }
-        const txt = document.getElementById('doorImgDropText');
-        if (txt) txt.style.display = 'none';
-        const urlEl = document.getElementById('door_img_url');
-        if (urlEl) urlEl.value = '';
-      };
-      reader.readAsDataURL(file);
+      await applyDoorImgFile(file);
+      event.target.value = '';
+    }
+
+    async function handleDoorImgDrop(event, el) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (el) el.classList.remove('drag-over');
+      const file = event.dataTransfer?.files?.[0];
+      if (file) await applyDoorImgFile(file);
     }
 
     function handleDoorImgUrlInput(val) {
       val = (val || '').trim();
+      if (doorImageFileData && doorImageFileData.startsWith('local://')) {
+        revokeLocalAsset(doorImageFileData);
+      }
       doorImageFileData = val;
       const prev = document.getElementById('doorImgPreview');
       const txt = document.getElementById('doorImgDropText');
       if (val && prev) {
-        prev.src = val;
+        prev.src = resolveDisplayMediaUrl(val);
         prev.style.display = 'block';
         if (txt) txt.style.display = 'none';
       } else if (prev) {
@@ -1896,8 +2523,7 @@
       }
     }
 
-    function handleDoor3dFileSelect(event) {
-      const file = event.target.files?.[0];
+    function applyDoor3dFile(file) {
       if (!file) return;
       door3dFileObj = file;
       if (door3dObjectUrl) {
@@ -1908,6 +2534,21 @@
       const urlEl = document.getElementById('door_3d_url');
       if (urlEl) urlEl.value = '';
       showDoor3dPreview(door3dObjectUrl, `✅ Seçili 3D Dosya: ${file.name} (${mb} MB) — Kaydedince R2 CDN'e yüklenecek`);
+    }
+
+    function handleDoor3dFileSelect(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      applyDoor3dFile(file);
+      event.target.value = '';
+    }
+
+    function handleDoor3dDrop(event, el) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (el) el.classList.remove('drag-over');
+      const file = event.dataTransfer?.files?.[0];
+      if (file) applyDoor3dFile(file);
     }
 
     function handleDoor3dUrlInput(val) {
@@ -2011,7 +2652,7 @@
               <div style="font-size:10.5px; color:#94a3b8;">${escapeHtml(f.code)} · ${escapeHtml(f.finish || f.series || '')}${f.fsd_foil_code ? ` · FSD: ${escapeHtml(f.fsd_foil_code)}` : ''}</div>
             </div>
           </div>
-          <button type="button" class="btn btn-danger" style="padding:4px 8px; font-size:10.5px;" onclick="deleteFoilSwatch('${escapeHtml(f.code)}')">🗑️</button>
+          <button type="button" class="btn btn-danger" style="padding:4px 8px; font-size:10.5px;" onclick="deleteFoilSwatch('${escapeHtml(escapeJsSingle(f.code))}')">🗑️</button>
         </div>
       `).join('') || '<div style="color:#94a3b8; font-size:12px;">Kayıtlı folyo rengi yok.</div>';
     }
@@ -2089,15 +2730,32 @@
         return;
       }
 
+      if (isSavingCatalogItem) return;
+      isSavingCatalogItem = true;
       btn.disabled = true;
       const slugBase = editSlug || ('kapak-' + slugify(code));
 
       try {
+        setSaveProgress('m7DoorSaveProgress', {
+          visible: true,
+          pct: 12,
+          text: '⏳ 2D Kapak Görseli yükleniyor...',
+          detail: 'Cloudflare R2 CDN bağlantısı kuruluyor',
+          countText: '1 / 3'
+        });
         btn.textContent = '⏳ 2D Kapak Görseli R2 CDN\'e Yükleniyor...';
         const image_2d_url = await uploadImageIfNeeded(slugBase, rawImg, 'doors');
+        doorImageFileData = image_2d_url;
 
         let model_3d_url = raw3dUrl;
         if (door3dFileObj) {
+          setSaveProgress('m7DoorSaveProgress', {
+            visible: true,
+            pct: 42,
+            text: '⏳ 3D Kapak Modeli (.glb) yükleniyor...',
+            detail: door3dFileObj.name,
+            countText: '2 / 3'
+          });
           btn.textContent = '⏳ 3D Kapak Modeli (.glb) R2 CDN\'e Yükleniyor...';
           model_3d_url = await upload3dFileToR2(slugBase, door3dFileObj, 'models-3d/doors');
         }
@@ -2118,6 +2776,13 @@
           model_usdz_url = '';
         }
 
+        setSaveProgress('m7DoorSaveProgress', {
+          visible: true,
+          pct: 80,
+          text: '⏳ Veritabanına kaydediliyor...',
+          detail: `${code} meta ve FSD bilgileri yazılıyor`,
+          countText: '3 / 3'
+        });
         btn.textContent = '⏳ Kapak Modeli Katalog Veritabanına Kaydediliyor...';
         const supportedColorsRaw = (document.getElementById('door_supported_colors')?.value || '').trim();
         const supported_colors = supportedColorsRaw
@@ -2162,12 +2827,30 @@
           body: JSON.stringify(payload)
         });
 
+        setSaveProgress('m7DoorSaveProgress', {
+          visible: true,
+          pct: 100,
+          text: `✅ "${code}" kapak modeli kaydedildi!`,
+          detail: 'Katalog yenileniyor...',
+          countText: 'Tamamlandı',
+          status: 'success'
+        });
         showCustomToast(`✅ "${code}" kapak modeli (2D + 3D) başarıyla kaydedildi!`, 'success');
         resetFormForNew('door_model');
         await loadCatalogFromSupabase();
+        setTimeout(() => setSaveProgress('m7DoorSaveProgress', { visible: false }), 2200);
       } catch (err) {
+        setSaveProgress('m7DoorSaveProgress', {
+          visible: true,
+          pct: 100,
+          text: `❌ Kapak kaydı durdu: ${err.message}`,
+          detail: 'Yüklenen görseller korundu — tekrar deneyebilirsiniz',
+          countText: 'Hata',
+          status: 'error'
+        });
         showCustomToast(`❌ Kapak Kayıt Hatası: ${err.message}`, 'error');
       } finally {
+        isSavingCatalogItem = false;
         btn.disabled = false;
         btn.textContent = document.getElementById('edit_slug')?.value ? '💾 Kapak Değişikliklerini Güncelle' : '💾 Kapak Modelini Kaydet (2D + 3D)';
       }
@@ -2176,6 +2859,7 @@
     function editDoorEntity(slug) {
       const d = cachedDoors.find(x => x.slug === slug);
       if (!d) return;
+      resetFormForNew('door_model');
       setEntityCreationType('door_model');
       document.getElementById('edit_slug').value = d.slug;
       document.getElementById('door_code').value = d.code || '';
@@ -2317,25 +3001,136 @@
         }
       }
 
+      if (isSavingCatalogItem) return;
+      isSavingCatalogItem = true;
       btn.disabled = true;
-      btn.textContent = '⏳ Görseller Yükleniyor ve Kayıt Tamamlanıyor...';
+      btn.textContent = '⏳ Görseller Yükleniyor ve Kayıt Başlıyor...';
+      document.getElementById('m7SaveProgressWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
       try {
-        const slug = editSlug || slugify(title) + '-' + Math.random().toString(36).substring(2, 6);
-        const ana_resim = await uploadImageIfNeeded(slug, rawMainImg);
+        const slug = editSlug || slugify(title).slice(0, 96) + '-' + Math.random().toString(36).substring(2, 6);
+        const indDimsRaw = (document.getElementById('prod_dimensions')?.value || '').trim();
 
+        // Alt ürün slug'larını benzersiz ve <=165 karakter olacak şekilde önceden ata
+        const assignedPieceSlugs = [];
+        if (currentEntityCreationType === 'collection') {
+          const usedPieceSlugs = new Set([slug]);
+          for (let i = 0; i < pieceRowsState.length; i++) {
+            const pr = pieceRowsState[i];
+            const roleSlug = String(pr.piece_role || 'parca').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'parca';
+            const baseSlug = (pr.slug || `${slug.slice(0, 115)}-${roleSlug}-${i + 1}`)
+              .toLowerCase()
+              .replace(/[^a-z0-9-]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+              .slice(0, 155)
+              .replace(/-+$/, '') || `${slug.slice(0, 120)}-parca-${i + 1}`;
+            let uniquePieceSlug = baseSlug;
+            let ctr = 2;
+            while (usedPieceSlugs.has(uniquePieceSlug)) {
+              uniquePieceSlug = `${baseSlug.slice(0, 148)}-${ctr++}`;
+            }
+            usedPieceSlugs.add(uniquePieceSlug);
+            pr.slug = uniquePieceSlug;
+            assignedPieceSlugs.push(uniquePieceSlug);
+          }
+        }
+
+        // Yüklenecek tüm bekleyen görsellerin listesini çıkar (ilerleme çubuğu için exact total)
+        const pendingImageJobs = [];
+        if (isLocalAssetPending(rawMainImg)) {
+          pendingImageJobs.push({
+            label: 'Ana Tanıtım Görseli',
+            slugPrefix: slug,
+            ref: rawMainImg,
+            applyUrl: (url) => {
+              currentImageBase64 = url;
+              rawMainImg = url;
+            }
+          });
+        }
+
+        if (currentEntityCreationType === 'independent' && independentGalleryState.length) {
+          independentGalleryState.forEach((imgRef, gIdx) => {
+            if (isLocalAssetPending(imgRef)) {
+              pendingImageJobs.push({
+                label: `Ek Açı #${gIdx + 1}`,
+                slugPrefix: `${slug}-ang-${gIdx + 1}`,
+                ref: imgRef,
+                applyUrl: (url) => {
+                  independentGalleryState[gIdx] = url;
+                }
+              });
+            }
+          });
+        }
+
+        if (currentEntityCreationType === 'collection') {
+          for (let i = 0; i < pieceRowsState.length; i++) {
+            const pr = pieceRowsState[i];
+            const pSlug = assignedPieceSlugs[i];
+            const rawImgs = Array.isArray(pr.gallery_images) && pr.gallery_images.length
+              ? pr.gallery_images
+              : (pr.ana_resim ? [pr.ana_resim] : []);
+            pr.gallery_images = [...rawImgs];
+            rawImgs.forEach((imgRef, gIdx) => {
+              if (isLocalAssetPending(imgRef)) {
+                pendingImageJobs.push({
+                  label: `Alt Ürün #${i + 1} (${pr.title.trim()}) • Açı ${gIdx + 1}`,
+                  slugPrefix: gIdx === 0 ? pSlug : `${pSlug}-v${gIdx + 1}`,
+                  ref: imgRef,
+                  applyUrl: (url) => {
+                    pr.gallery_images[gIdx] = url;
+                    if (gIdx === 0) pr.ana_resim = url;
+                  }
+                });
+              }
+            });
+          }
+        }
+
+        const totalWorkSteps = pendingImageJobs.length + (furniture3dFileObj ? 1 : 0) + 1; // +1 DB save
+        let completedSteps = 0;
+
+        setSaveProgress('m7SaveProgress', {
+          visible: true,
+          pct: pendingImageJobs.length ? 6 : 65,
+          text: pendingImageJobs.length ? '⏳ Görseller Cloudflare R2 CDN\'e yükleniyor...' : '⏳ Veritabanına kaydediliyor...',
+          detail: pendingImageJobs.length ? `Toplam ${pendingImageJobs.length} yeni görsel paralel aktarılıyor` : 'Görseller zaten güncel URL formatında',
+          countText: `0 / ${totalWorkSteps}`
+        });
+
+        // Token tazele (büyük 50+ görsellik partilerde yarıda kesilmemesi için)
+        await getActiveClerkToken(true);
+
+        if (pendingImageJobs.length > 0) {
+          await runConcurrencyPool(pendingImageJobs, 4, async (job) => {
+            const uploadedUrl = await uploadImageIfNeeded(job.slugPrefix, job.ref, 'products');
+            job.applyUrl(uploadedUrl); // Başarılı olan görseli anında state'e işle (kaldığı yerden devam güvenliği)
+            completedSteps++;
+            const pct = 8 + (completedSteps / totalWorkSteps) * 76;
+            btn.textContent = `⏳ Yükleniyor (${completedSteps}/${pendingImageJobs.length})...`;
+            setSaveProgress('m7SaveProgress', {
+              visible: true,
+              pct,
+              text: '⏳ Görseller CDN\'e yükleniyor...',
+              detail: job.label,
+              countText: `${completedSteps} / ${totalWorkSteps}`
+            });
+          });
+        }
+
+        const ana_resim = currentImageBase64 || rawMainImg;
         let mainGalleryUploaded = [ana_resim];
         if (currentEntityCreationType === 'independent' && independentGalleryState.length) {
-          for (let gIdx = 0; gIdx < independentGalleryState.length; gIdx++) {
-            const upUrl = await uploadImageIfNeeded(`${slug}-ang-${gIdx + 1}`, independentGalleryState[gIdx]);
-            if (upUrl && !mainGalleryUploaded.includes(upUrl)) mainGalleryUploaded.push(upUrl);
-          }
+          independentGalleryState.forEach(u => {
+            if (u && !u.startsWith('local://') && !mainGalleryUploaded.includes(u)) mainGalleryUploaded.push(u);
+          });
         }
 
         // Kullanıcının girdiği veya Gemini ile üretip düzenlediği detaylar ve hashtagler (kayıtta ekstra Gemini çağrısı yapılmaz)
         const aiDetails = (rawAiDetails || rawFeatures)
           .split('\n')
-          .map(s => s.replace(/^[\s•✦*\-–—]+/, '').trim())
+          .map(stripBulletPrefix)
           .filter(Boolean);
         const socialHashtags = rawSocialHashtags
           .split(/[\s,;\n]+/)
@@ -2347,20 +3142,20 @@
         const renkler = rawColors ? rawColors.split(',').map(s => s.trim()).filter(Boolean) : [];
         const materials = materialsInput ? materialsInput.split(',').map(s => s.trim()).filter(Boolean) : [];
 
-        // Koleksiyon parçalarını oku ve her birinin tüm açı görsellerini R2'ye yükle
+        // Koleksiyon parçalarının yüklenmiş URL listesini derle
         let uploadedPieces = [];
         if (currentEntityCreationType === 'collection') {
           for (let i = 0; i < pieceRowsState.length; i++) {
             const pr = pieceRowsState[i];
-            const pieceSlug = pr.slug || `${slug}-${pr.piece_role}-${i + 1}`.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+            const pieceSlug = assignedPieceSlugs[i];
             const rawImgs = Array.isArray(pr.gallery_images) && pr.gallery_images.length
               ? pr.gallery_images
               : (pr.ana_resim ? [pr.ana_resim] : []);
             const uploadedPieceGallery = [];
-            for (let gIdx = 0; gIdx < rawImgs.length; gIdx++) {
-              const suffix = gIdx === 0 ? pieceSlug : `${pieceSlug}-v${gIdx + 1}`;
-              const url = await uploadImageIfNeeded(suffix, rawImgs[gIdx]);
-              if (url && !uploadedPieceGallery.includes(url)) uploadedPieceGallery.push(url);
+            for (const u of rawImgs) {
+              if (u && !u.startsWith('local://') && !uploadedPieceGallery.includes(u)) {
+                uploadedPieceGallery.push(u);
+              }
             }
             const rawPiecePrice = String(pr.price ?? '').trim();
             uploadedPieces.push({
@@ -2379,8 +3174,25 @@
         let model_3d_url = (document.getElementById('prod_3d_url')?.value || '').trim();
         if (furniture3dFileObj) {
           btn.textContent = '⏳ 3D Mobilya Modeli (.glb) R2 CDN\'e Yükleniyor...';
+          setSaveProgress('m7SaveProgress', {
+            visible: true,
+            pct: 84,
+            text: '⏳ 3D Model (.glb) yükleniyor...',
+            detail: furniture3dFileObj.name,
+            countText: `${completedSteps} / ${totalWorkSteps}`
+          });
           model_3d_url = await upload3dFileToR2(slug, furniture3dFileObj, 'models-3d/furniture');
+          completedSteps++;
         }
+
+        btn.textContent = '⏳ Veritabanına Kaydediliyor...';
+        setSaveProgress('m7SaveProgress', {
+          visible: true,
+          pct: 90,
+          text: '⏳ Koleksiyon ve alt ürünler veritabanına kaydediliyor...',
+          detail: `${title} (${currentEntityCreationType === 'collection' ? `${uploadedPieces.length} alt ürün` : 'bağımsız ürün'})`,
+          countText: `${completedSteps} / ${totalWorkSteps}`
+        });
 
         const target_site = document.getElementById('prod_target_site')?.value || 'mobilya_web';
         const social_auto_publish = Boolean(document.getElementById('prod_social_auto')?.checked !== false);
@@ -2414,7 +3226,8 @@
           ai_details: aiDetails,
           social_hashtags: socialHashtags,
           ai_focal_plan,
-          body: promoQuote || '',
+          body: currentEntityCreationType === 'independent' ? (indDimsRaw || promoQuote || '') : (promoQuote || ''),
+          dimensions_json: indDimsRaw ? { raw: indDimsRaw } : undefined,
           product_type: currentEntityCreationType,
           design_story: promoQuote || shortDesc,
           promo_quote: promoQuote,
@@ -2430,18 +3243,38 @@
 
         await module7Api('/api/module7?action=products', {
           method: 'POST',
-          body: JSON.stringify(payload)
+          body: JSON.stringify(payload),
+          timeoutMs: 60000
+        });
+
+        setSaveProgress('m7SaveProgress', {
+          visible: true,
+          pct: 100,
+          text: '✅ Kayıt başarıyla tamamlandı!',
+          detail: `${title} kaydedildi, katalog güncelleniyor...`,
+          countText: `${totalWorkSteps} / ${totalWorkSteps}`,
+          status: 'success'
         });
 
         showCustomToast(currentEntityCreationType === 'collection'
           ? `✅ "${title}" koleksiyonu ve ${uploadedPieces.length} alt ürünü başarıyla kaydedildi!`
           : `✅ "${title}" bağımsız ürünü başarıyla kaydedildi!`, 'success');
 
-        resetFormForNew();
+        resetFormForNew(currentEntityCreationType, true);
         await loadCatalogFromSupabase();
+        setTimeout(() => setSaveProgress('m7SaveProgress', { visible: false }), 2400);
       } catch (err) {
+        setSaveProgress('m7SaveProgress', {
+          visible: true,
+          pct: 100,
+          text: `❌ Kayıt hatası: ${err.message}`,
+          detail: 'Zaten yüklenen görseller URL olarak korundu — tekrar Kaydet basabilirsiniz',
+          countText: 'Durdu',
+          status: 'error'
+        });
         showCustomToast(`❌ Kayıt Hatası: ${err.message}`, 'error');
       } finally {
+        isSavingCatalogItem = false;
         btn.disabled = false;
         setEntityCreationType(currentEntityCreationType);
       }
@@ -2452,6 +3285,7 @@
       const item = allUnified.find(x => x.slug === slug);
       if (!item) return;
 
+      resetFormForNew(isCollection ? 'collection' : 'independent');
       setEntityCreationType(isCollection ? 'collection' : 'independent', item.kategori);
       document.getElementById('edit_slug').value = item.slug;
       document.getElementById('prod_title').value = item.title || '';
@@ -2528,7 +3362,7 @@
           return {
             slug: p.product_slug || p.slug || '',
             sku: p.sku || '',
-            piece_role: PIECE_ROLE_LABELS[rawRole] ? rawRole : '6_kapili_dolap',
+            piece_role: normalizePieceRole(rawRole),
             title: p.title || p.product_slug || '',
             dimensions: p.dimensions || p.olculer || '',
             price: p.price !== null && p.price !== undefined ? p.price : '',
@@ -2584,7 +3418,12 @@
       }
     }
 
-    function resetFormForNew(keepType = null) {
+    function resetFormForNew(keepType = null, preserveProgressBar = false) {
+      clearAllLocalAssets();
+      if (!preserveProgressBar) {
+        setSaveProgress('m7SaveProgress', { visible: false });
+        setSaveProgress('m7DoorSaveProgress', { visible: false });
+      }
       document.getElementById('edit_slug').value = '';
       document.getElementById('prod_title').value = '';
       document.getElementById('prod_sku').value = '';
@@ -2660,6 +3499,10 @@
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
+      // Sayfa boşluğuna yanlışlıkla sürüklenen dosya sekme yönlendirmesin (form verisi korunur)
+      window.addEventListener('dragover', (e) => { e.preventDefault(); });
+      window.addEventListener('drop', (e) => { e.preventDefault(); });
+
       initDefaultCollectionPieceRows();
       setEntityCreationType('collection');
       try {
