@@ -102,3 +102,9 @@ backups/
 
 # VPS backup
 Sunucu/vps_backup/
+
+# Catalog Factory local runtime & generated renders
+catalog-factory/.venv/
+catalog-factory/output_series/
+catalog-factory/**/__pycache__/
+catalog-factory/**/*.pdf

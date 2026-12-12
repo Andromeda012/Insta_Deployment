@@ -1,0 +1,864 @@
+#!/usr/bin/env python3
+"""Global Kapak Katalog Fabrikası — Blender Headless 3D Stüdyo & ControlNet Harita Üreticisi.
+
+Kullanım:
+  blender --background --python scripts/blender_render.py -- --series-json <series_resolved.json> --out-dir <output_dir>
+
+Ürettiği dosyalar:
+  - studio_doors.png   : 4 kapaklı (sol Boy Kapak, sağ üstten alta Camlı, Çekmece, Standart) beyaz fon teknik render
+  - layout_coords.json : Her kapağın piksel / yüzde konumları (build_catalog.py çizgi etiketleri için)
+  - depth_map.png      : Seçili mutfak şablonu perspektif/maskesine hizalı ControlNet Z-Depth haritası
+  - canny_map.png      : Seçili mutfak şablonuna hizalı Freestyle/Canny kenar haritası
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+from collections import deque
+from pathlib import Path
+
+import bmesh
+import bpy
+import numpy as np
+from bpy_extras.object_utils import world_to_camera_view
+from mathutils import Vector
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+ROOT_DIR = SCRIPT_DIR.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from config import CONTROL_MAP_SETTINGS, DOOR_SPECS, STUDIO_RENDER_SETTINGS
+
+
+def parse_args() -> argparse.Namespace:
+    argv = sys.argv
+    if "--" in argv:
+        argv = argv[argv.index("--") + 1 :]
+    else:
+        argv = []
+    parser = argparse.ArgumentParser(description="Blender Headless Katalog 3D Render Aracı")
+    parser.add_argument("--series-json", required=True, help="Çözümlenmiş seri metadata JSON yolu")
+    parser.add_argument("--out-dir", required=True, help="Çıktı klasörü")
+    parser.add_argument("--samples", type=int, default=STUDIO_RENDER_SETTINGS["samples"])
+    parser.add_argument("--width", type=int, default=STUDIO_RENDER_SETTINGS["width"])
+    parser.add_argument("--height", type=int, default=STUDIO_RENDER_SETTINGS["height"])
+    return parser.parse_args(argv)
+
+
+def srgb_channel_to_linear(c: float) -> float:
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def hex_to_linear_rgba(hex_str: str) -> tuple[float, float, float, float]:
+    clean = str(hex_str or "#D8DCE0").strip().lstrip("#")
+    if len(clean) == 3:
+        clean = "".join(ch * 2 for ch in clean)
+    if len(clean) != 6:
+        clean = "D8DCE0"
+    r = srgb_channel_to_linear(int(clean[0:2], 16) / 255.0)
+    g = srgb_channel_to_linear(int(clean[2:4], 16) / 255.0)
+    b = srgb_channel_to_linear(int(clean[4:6], 16) / 255.0)
+    return (r, g, b, 1.0)
+
+
+def reset_scene(scene_name: str = "Scene") -> bpy.types.Scene:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.name = scene_name
+    scene.unit_settings.system = "METRIC"
+    scene.unit_settings.scale_length = 1.0
+    return scene
+
+
+def configure_render_engine(scene: bpy.types.Scene, samples: int = 64, prefer_cycles: bool = True) -> None:
+    if prefer_cycles:
+        try:
+            scene.render.engine = "CYCLES"
+            prefs = bpy.context.preferences.addons.get("cycles")
+            used_gpu = False
+            if prefs and hasattr(prefs, "preferences"):
+                cp = prefs.preferences
+                for backend in ("OPTIX", "CUDA"):
+                    try:
+                        cp.compute_device_type = backend
+                        cp.get_devices()
+                        gpu_devs = [d for d in cp.devices if d.type == backend]
+                        if gpu_devs:
+                            for d in cp.devices:
+                                d.use = d.type == backend
+                            scene.cycles.device = "GPU"
+                            used_gpu = True
+                            print(f"[Blender] Cycles GPU aktif: {backend} ({len(gpu_devs)} cihaz)")
+                            break
+                    except Exception:
+                        continue
+            if not used_gpu:
+                scene.cycles.device = "CPU"
+                print("[Blender] GPU bulunamadı, Cycles CPU modunda çalışıyor.")
+
+            scene.cycles.samples = max(16, int(samples))
+            scene.cycles.use_adaptive_sampling = True
+            scene.cycles.use_denoising = True
+            if hasattr(scene.cycles, "denoiser"):
+                scene.cycles.denoiser = "OPENIMAGEDENOISE"
+            return
+        except Exception as exc:
+            print(f"[Blender] Cycles başlatılamadı ({exc}), EEVEE deneniyor.")
+
+    scene.render.engine = "BLENDER_EEVEE_NEXT" if bpy.app.version >= (4, 2, 0) else "BLENDER_EEVEE"
+
+
+def set_bsdf_input(bsdf: bpy.types.Node, names: tuple[str, ...], value) -> None:
+    for name in names:
+        if name in bsdf.inputs:
+            bsdf.inputs[name].default_value = value
+            return
+
+
+def import_3d_model(filepath: str, base_name: str) -> bpy.types.Object:
+    """STL veya GLB dosyasını Blender sürümünden bağımsız olarak içe alır ve tek bir mesh objesinde birleştirir."""
+    before = set(bpy.data.objects)
+    ext = Path(filepath).suffix.lower()
+    if ext == ".stl":
+        if hasattr(bpy.ops.wm, "stl_import"):
+            bpy.ops.wm.stl_import(filepath=filepath)
+        else:
+            bpy.ops.import_mesh.stl(filepath=filepath)
+    elif ext in {".glb", ".gltf"}:
+        bpy.ops.import_scene.gltf(filepath=filepath)
+    else:
+        raise ValueError(f"Desteklenmeyen 3D format: {ext}")
+
+    imported_meshes = [o for o in set(bpy.data.objects) - before if o.type == "MESH"]
+    if not imported_meshes:
+        raise RuntimeError(f"İçe aktarılan dosyada 3D mesh bulunamadı: {filepath}")
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in imported_meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = imported_meshes[0]
+    if len(imported_meshes) > 1:
+        bpy.ops.object.join()
+
+    obj = bpy.context.view_layer.objects.active
+    obj.name = base_name
+    # Gereksiz Empty/Light/Camera GLB yan objelerini temizle
+    for extra in set(bpy.data.objects) - before - {obj}:
+        bpy.data.objects.remove(extra, do_unlink=True)
+    return obj
+
+
+def world_bounds(obj: bpy.types.Object) -> tuple[Vector, Vector]:
+    bpy.context.view_layer.update()
+    pts = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
+    xs = [p.x for p in pts]
+    ys = [p.y for p in pts]
+    zs = [p.z for p in pts]
+    return Vector((min(xs), min(ys), min(zs))), Vector((max(xs), max(ys), max(zs)))
+
+
+def apply_transforms(obj: bpy.types.Object, location=False, rotation=True, scale=True) -> None:
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.transform_apply(location=location, rotation=rotation, scale=scale)
+
+
+def normalize_door_orientation(obj: bpy.types.Object, expect_wide_drawer: bool = False) -> bpy.types.Object:
+    """Kapak modelini otomatik döndürür: kalınlık Y ekseninde, ön oyma yüzü -Y'de, taban Z=0'da, merkez X=0'da."""
+    apply_transforms(obj, location=False, rotation=True, scale=True)
+    bmin, bmax = world_bounds(obj)
+    dims = bmax - bmin
+    axes = [(dims.x, 0), (dims.y, 1), (dims.z, 2)]
+    thin_axis = min(axes, key=lambda t: t[0])[1]
+
+    if thin_axis == 2:
+        obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
+        apply_transforms(obj, rotation=True)
+    elif thin_axis == 0:
+        obj.rotation_euler = (0.0, 0.0, math.radians(90.0))
+        apply_transforms(obj, rotation=True)
+
+    bmin, bmax = world_bounds(obj)
+    dims = bmax - bmin
+    # Standart dikey kapak yanlışlıkla yan yatmışsa dikleştir (çekmece hariç)
+    if not expect_wide_drawer and dims.x > dims.z * 1.15:
+        obj.rotation_euler = (0.0, math.radians(90.0), 0.0)
+        apply_transforms(obj, rotation=True)
+    elif expect_wide_drawer and dims.z > dims.x * 1.15:
+        obj.rotation_euler = (0.0, math.radians(90.0), 0.0)
+        apply_transforms(obj, rotation=True)
+
+    # Hangi yüzey (-Y mi +Y mi) CNC oyma detayına sahip? İç/ara derinlikteki köşe sayısı daha fazladır.
+    bmin, bmax = world_bounds(obj)
+    dy = max(1e-6, bmax.y - bmin.y)
+    ymid = (bmin.y + bmax.y) * 0.5
+    ys = np.array([(obj.matrix_world @ v.co).y for v in obj.data.vertices], dtype=np.float64)
+    if ys.size > 0:
+        interior_mask = (ys > bmin.y + dy * 0.05) & (ys < bmax.y - dy * 0.05)
+        front_neg = int(np.sum(interior_mask & (ys <= ymid)))
+        front_pos = int(np.sum(interior_mask & (ys > ymid)))
+        if front_pos > front_neg * 1.15:
+            obj.rotation_euler = (0.0, 0.0, math.radians(180.0))
+            apply_transforms(obj, rotation=True)
+
+    # Köşe orijinini hizala: X merkezi = 0, Y arka yüzeyi = 0 (oymalı ön yüzeyi -dy..0), Z tabanı = 0
+    bmin, bmax = world_bounds(obj)
+    cx = (bmin.x + bmax.x) * 0.5
+    obj.location.x -= cx
+    obj.location.y -= bmax.y
+    obj.location.z -= bmin.z
+    apply_transforms(obj, location=True, rotation=False, scale=False)
+    return obj
+
+
+def _remap_1d_preserve_borders(val: float, v_min: float, v_max: float, target_len: float, border_ratio: float = 0.22) -> float:
+    """9-Slice doğrusal yeniden haritalama: Dış çerçeve genişliğini bozmadan orta göbeği ölçekler."""
+    orig_len = max(1e-6, v_max - v_min)
+    margin = min(orig_len * border_ratio, target_len * 0.38)
+    ratio_scale = margin / max(1e-6, orig_len * border_ratio)
+    new_margin = (orig_len * border_ratio) * ratio_scale
+
+    inner_orig_min = v_min + orig_len * border_ratio
+    inner_orig_max = v_max - orig_len * border_ratio
+    inner_orig_span = max(1e-6, inner_orig_max - inner_orig_min)
+    inner_target_span = max(1e-5, target_len - 2.0 * new_margin)
+
+    out_min = -target_len * 0.5
+    if val <= inner_orig_min:
+        t = (val - v_min) / max(1e-6, orig_len * border_ratio)
+        return out_min + t * new_margin
+    if val >= inner_orig_max:
+        t = (val - inner_orig_max) / max(1e-6, orig_len * border_ratio)
+        return (out_min + target_len - new_margin) + t * new_margin
+    t = (val - inner_orig_min) / inner_orig_span
+    return (out_min + new_margin) + t * inner_target_span
+
+
+def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 35.0) -> None:
+    if obj.type != "MESH":
+        return
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    if hasattr(obj.data, "use_auto_smooth"):
+        obj.data.use_auto_smooth = True
+        obj.data.auto_smooth_angle = math.radians(angle_deg)
+    elif "EdgeSplit_Catalog" not in obj.modifiers:
+        mod = obj.modifiers.new(name="EdgeSplit_Catalog", type="EDGE_SPLIT")
+        mod.split_angle = math.radians(angle_deg)
+        mod.use_edge_angle = True
+
+
+def build_glass_material(name: str = "Glazed_Door_Glass") -> bpy.types.Material:
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+    set_bsdf_input(bsdf, ("Base Color",), (0.86, 0.91, 0.93, 1.0))
+    set_bsdf_input(bsdf, ("Roughness",), 0.08)
+    set_bsdf_input(bsdf, ("IOR",), 1.50)
+    set_bsdf_input(bsdf, ("Transmission Weight", "Transmission"), 0.88)
+    set_bsdf_input(bsdf, ("Alpha",), 0.55)
+    return mat
+
+
+def cut_glass_window_and_insert_pane(door_obj: bpy.types.Object, target_w: float, target_h: float, target_d: float) -> bpy.types.Object:
+    """Camlı kapak için iç göbeği CNC serenini koruyarak oyar ve temperli cam paneli ekler."""
+    rail_x = min(target_w * 0.21, 0.082)
+    rail_z = min(target_h * 0.16, 0.082)
+    win_w = max(0.08, target_w - 2.0 * rail_x)
+    win_h = max(0.08, target_h - 2.0 * rail_z)
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.5, target_h * 0.5))
+    cutter = bpy.context.active_object
+    cutter.name = f"Cutter_{door_obj.name}"
+    cutter.scale = (win_w, target_d * 4.0, win_h)
+    apply_transforms(cutter, rotation=False, scale=True)
+
+    bool_mod = door_obj.modifiers.new(name="CutGlazedOpening", type="BOOLEAN")
+    bool_mod.operation = "DIFFERENCE"
+    bool_mod.solver = "EXACT" if hasattr(bool_mod, "solver") else "FAST"
+    bool_mod.object = cutter
+
+    bpy.ops.object.select_all(action="DESELECT")
+    door_obj.select_set(True)
+    bpy.context.view_layer.objects.active = door_obj
+    try:
+        bpy.ops.object.modifier_apply(modifier=bool_mod.name)
+    except Exception:
+        # Fallback fast solver
+        bool_mod.solver = "FAST"
+        bpy.ops.object.modifier_apply(modifier=bool_mod.name)
+    bpy.data.objects.remove(cutter, do_unlink=True)
+
+    # İç cam levhası
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.45, target_h * 0.5))
+    pane = bpy.context.active_object
+    pane.name = f"GlassPane_{door_obj.name}"
+    pane.scale = (win_w + 0.008, 0.004, win_h + 0.008)
+    apply_transforms(pane, scale=True)
+    pane.data.materials.append(build_glass_material())
+    pane.parent = door_obj
+    pane.matrix_parent_inverse = door_obj.matrix_world.inverted()
+    return pane
+
+
+def clone_and_resize_door(
+    src_obj: bpy.types.Object,
+    target_w: float,
+    target_h: float,
+    target_d: float,
+    new_name: str,
+    preserve_frame_9slice: bool = True,
+    make_glazed: bool = False,
+) -> tuple[bpy.types.Object, list[bpy.types.Object]]:
+    """Ana kapak modelinden yeni kapak üretir (CNC çerçeve oranlarını 9-slice ile korur)."""
+    mesh_copy = src_obj.data.copy()
+    new_obj = bpy.data.objects.new(new_name, mesh_copy)
+    bpy.context.collection.objects.link(new_obj)
+
+    bmin, bmax = world_bounds(src_obj)
+    w0 = max(1e-6, bmax.x - bmin.x)
+    d0 = max(1e-6, bmax.y - bmin.y)
+    h0 = max(1e-6, bmax.z - bmin.z)
+
+    bm = bmesh.new()
+    bm.from_mesh(new_obj.data)
+    for v in bm.verts:
+        p = v.co
+        if preserve_frame_9slice:
+            nx = _remap_1d_preserve_borders(p.x, bmin.x, bmax.x, target_w, border_ratio=0.22)
+            nz = _remap_1d_preserve_borders(p.z, bmin.z, bmax.z, target_h, border_ratio=0.22) + target_h * 0.5
+        else:
+            nx = ((p.x - (bmin.x + bmax.x) * 0.5) / w0) * target_w
+            nz = ((p.z - bmin.z) / h0) * target_h
+        # Arka yüzey Y=0, ön CNC yüzeyi Y=-target_d
+        ny = (p.y / d0) * target_d if bmax.y == 0 else ((p.y - bmax.y) / d0) * target_d
+        v.co = Vector((nx, ny, nz))
+    bm.normal_update()
+    bm.to_mesh(new_obj.data)
+    bm.free()
+
+    set_smooth_sharp(new_obj)
+    extras: list[bpy.types.Object] = []
+    if make_glazed:
+        pane = cut_glass_window_and_insert_pane(new_obj, target_w, target_h, target_d)
+        extras.append(pane)
+    return new_obj, extras
+
+
+def build_door_pbr_material(meta: dict) -> bpy.types.Material:
+    """meta.json içindeki renk (color_hex) ve yüzey bitişlerine göre gerçekçi PBR lake/membran materyal üretir."""
+    finishes = meta.get("finishes") or {}
+    is_parlak = bool(finishes.get("parlak", False))
+    is_hareli = bool(finishes.get("hareli", False))
+    is_soft = bool(finishes.get("soft_touch", True)) and not is_parlak
+
+    base_rgba = hex_to_linear_rgba(meta.get("color_hex", "#D8DCE0"))
+    mat = bpy.data.materials.new(name=f"DoorFinish_{meta.get('model_code', 'GKM')}")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nodes = nt.nodes
+    links = nt.links
+    bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+
+    if is_parlak:
+        set_bsdf_input(bsdf, ("Roughness",), 0.06)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.62)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.90)
+        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.03)
+    elif is_soft:
+        set_bsdf_input(bsdf, ("Roughness",), 0.68)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.34)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.0)
+    else:
+        set_bsdf_input(bsdf, ("Roughness",), 0.42)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.45)
+
+    tex_coord = nodes.new("ShaderNodeTexCoord")
+    if is_hareli:
+        mapping = nodes.new("ShaderNodeMapping")
+        mapping.inputs["Scale"].default_value = (12.0, 12.0, 1.4)
+        wave = nodes.new("ShaderNodeTexWave")
+        wave.wave_type = "BANDS"
+        wave.bands_direction = "X"
+        wave.inputs["Scale"].default_value = 7.5
+        wave.inputs["Distortion"].default_value = 3.2
+        wave.inputs["Detail"].default_value = 4.0
+
+        ramp = nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].color = (
+            max(0.0, base_rgba[0] * 0.91),
+            max(0.0, base_rgba[1] * 0.91),
+            max(0.0, base_rgba[2] * 0.91),
+            1.0,
+        )
+        ramp.color_ramp.elements[1].color = (
+            min(1.0, base_rgba[0] * 1.05),
+            min(1.0, base_rgba[1] * 1.05),
+            min(1.0, base_rgba[2] * 1.05),
+            1.0,
+        )
+
+        bump = nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.045
+        bump.inputs["Distance"].default_value = 0.002
+
+        links.new(tex_coord.outputs["Object"], mapping.inputs["Vector"])
+        links.new(mapping.outputs["Vector"], wave.inputs["Vector"])
+        links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
+        links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+        links.new(wave.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    else:
+        set_bsdf_input(bsdf, ("Base Color",), base_rgba)
+        if is_soft:
+            noise = nodes.new("ShaderNodeTexNoise")
+            noise.inputs["Scale"].default_value = 260.0
+            noise.inputs["Detail"].default_value = 6.0
+            bump = nodes.new("ShaderNodeBump")
+            bump.inputs["Strength"].default_value = 0.014
+            bump.inputs["Distance"].default_value = 0.001
+            links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
+            links.new(noise.outputs["Fac"], bump.inputs["Height"])
+            links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+    return mat
+
+
+def prepare_four_door_masters(meta: dict) -> dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]]:
+    """Klasördeki 4 parçayı yükler veya tek master kapaktan CNC çerçeve korumalı 4'lü set üretir."""
+    models_info = meta["models"]
+    mode = models_info.get("mode", "single_master_auto_slice")
+    door_mat = build_door_pbr_material(meta)
+    result: dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]] = {}
+
+    if mode == "four_pieces":
+        for key, spec in DOOR_SPECS.items():
+            filepath = models_info["pieces"][key]
+            raw = import_3d_model(filepath, f"Raw_{key}")
+            normalize_door_orientation(raw, expect_wide_drawer=(key == "cekmece"))
+            obj, extras = clone_and_resize_door(
+                raw,
+                spec["width_mm"] / 1000.0,
+                spec["height_mm"] / 1000.0,
+                spec["depth_mm"] / 1000.0,
+                f"Door_{key}",
+                preserve_frame_9slice=False,
+                make_glazed=False,
+            )
+            bpy.data.objects.remove(raw, do_unlink=True)
+            obj.data.materials.append(door_mat)
+            result[key] = (obj, extras)
+    else:
+        master_path = models_info["master_model"]
+        master_raw = import_3d_model(master_path, "MasterDoorRaw")
+        normalize_door_orientation(master_raw, expect_wide_drawer=False)
+        for key, spec in DOOR_SPECS.items():
+            obj, extras = clone_and_resize_door(
+                master_raw,
+                spec["width_mm"] / 1000.0,
+                spec["height_mm"] / 1000.0,
+                spec["depth_mm"] / 1000.0,
+                f"Door_{key}",
+                preserve_frame_9slice=True,
+                make_glazed=(key == "camli_kapak"),
+            )
+            obj.data.materials.append(door_mat)
+            result[key] = (obj, extras)
+        bpy.data.objects.remove(master_raw, do_unlink=True)
+
+    return result
+
+
+def compute_projected_bbox_ratios(scene: bpy.types.Scene, cam_obj: bpy.types.Object, objects: list[bpy.types.Object]) -> dict:
+    """3D objelerin render görüntüsü üzerindeki üstten-aşağıya normalize edilmiş [0..1] kutusunu hesaplar."""
+    bpy.context.view_layer.update()
+    xs: list[float] = []
+    ys: list[float] = []
+    for obj in objects:
+        for corner in obj.bound_box:
+            co_world = obj.matrix_world @ Vector(corner)
+            ndc = world_to_camera_view(scene, cam_obj, co_world)
+            xs.append(float(ndc.x))
+            # world_to_camera_view Y=0 taban, Y=1 tepe -> HTML SVG için top=0 altta=1'e çevir
+            ys.append(float(1.0 - ndc.y))
+    return {
+        "x_min": round(min(xs), 5),
+        "x_max": round(max(xs), 5),
+        "y_min": round(min(ys), 5),
+        "y_max": round(max(ys), 5),
+        "y_mid": round((min(ys) + max(ys)) * 0.5, 5),
+    }
+
+
+def render_studio_doors(
+    scene: bpy.types.Scene,
+    doors: dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]],
+    out_dir: Path,
+    res_w: int,
+    res_h: int,
+    samples: int,
+) -> dict:
+    """Output A: Bembeyaz stüdyo fonda 4'lü teknik kapak sunumu (studio_doors.png + layout_coords.json)."""
+    configure_render_engine(scene, samples=samples, prefer_cycles=True)
+
+    # Arka plan ve renk yönetimi: Saf beyaz (#FFFFFF) arka plan garantisi
+    world = bpy.data.worlds.new("StudioWhiteWorld")
+    world.use_nodes = True
+    bg = world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
+        bg.inputs[1].default_value = 0.85
+    scene.world = world
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.render.film_transparent = True
+
+    # Kapak yerleşimi: Sol tarafta Boy Kapak (2.10m), sağ tarafta üstten alta Camlı, Çekmece, Standart Kapak
+    boy_w = DOOR_SPECS["boy_kapak"]["width_mm"] / 1000.0
+    boy_h = DOOR_SPECS["boy_kapak"]["height_mm"] / 1000.0
+    std_h = DOOR_SPECS["standart_kapak"]["height_mm"] / 1000.0
+    camli_h = DOOR_SPECS["camli_kapak"]["height_mm"] / 1000.0
+    cek_h = DOOR_SPECS["cekmece"]["height_mm"] / 1000.0
+
+    # Sağ sütunda üst = 2.10m, alt = 0.00m olacak şekilde simetrik dikey boşluk
+    gap_v = (boy_h - (camli_h + cek_h + std_h)) * 0.5
+    positions = {
+        "boy_kapak": (-0.36, 0.0, 0.0),
+        "camli_kapak": (0.34, 0.0, std_h + gap_v + cek_h + gap_v),
+        "cekmece": (0.34, 0.0, std_h + gap_v),
+        "standart_kapak": (0.34, 0.0, 0.0),
+    }
+    for key, (obj, _extras) in doors.items():
+        obj.location = positions[key]
+
+    # Yumuşak stüdyo 3-nokta softbox ışık kurulumu (CNC kanallarını belirginleştirir)
+    def add_area_light(name: str, loc: tuple, rot_deg: tuple, energy: float, size: float, color=(1, 1, 1)):
+        ldata = bpy.data.lights.new(name=name, type="AREA")
+        ldata.energy = energy
+        ldata.size = size
+        ldata.color = color
+        lobj = bpy.data.objects.new(name, ldata)
+        lobj.location = loc
+        lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+        bpy.context.collection.objects.link(lobj)
+
+    add_area_light("Softbox_Key_Left", (-2.2, -2.6, 2.2), (66, 0, -38), 280.0, 2.2, (1.0, 0.99, 0.97))
+    add_area_light("Softbox_Fill_Right", (2.4, -2.5, 1.0), (84, 0, 42), 115.0, 2.6, (0.96, 0.98, 1.0))
+    add_area_light("Softbox_Top_Rim", (0.0, -1.3, 3.6), (34, 0, 0), 150.0, 2.4, (1.0, 1.0, 1.0))
+
+    # Ortografik stüdyo kamera: Perspektif bozulması olmadan teknik netlik
+    cam_data = bpy.data.cameras.new("StudioOrthoCam")
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = 2.55
+    cam_obj = bpy.data.objects.new("StudioOrthoCam", cam_data)
+    cam_obj.location = (0.02, -3.5, boy_h * 0.5)
+    cam_obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
+    bpy.context.collection.objects.link(cam_obj)
+    scene.camera = cam_obj
+
+    # Compositor: Alpha Over pure #FFFFFF
+    scene.use_nodes = True
+    nt = scene.node_tree
+    nt.nodes.clear()
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    alpha_over = nt.nodes.new("CompositorNodeAlphaOver")
+    alpha_over.inputs[1].default_value = (1.0, 1.0, 1.0, 1.0)
+    comp = nt.nodes.new("CompositorNodeComposite")
+    nt.links.new(rl.outputs["Image"], alpha_over.inputs[2])
+    nt.links.new(alpha_over.outputs["Image"], comp.inputs["Image"])
+
+    out_png = out_dir / "studio_doors.png"
+    scene.render.resolution_x = res_w
+    scene.render.resolution_y = res_h
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.filepath = str(out_png)
+    bpy.ops.render.render(write_still=True)
+
+    coords = {"image_width": res_w, "image_height": res_h, "pieces": {}}
+    for key, (obj, _extras) in doors.items():
+        coords["pieces"][key] = compute_projected_bbox_ratios(scene, cam_obj, [obj])
+
+    coords_path = out_dir / "layout_coords.json"
+    coords_path.write_text(json.dumps(coords, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[Blender] Output A kaydedildi: {out_png}")
+    return coords
+
+
+def extract_door_slots_from_mask_png(mask_path: str) -> tuple[int, int, list[dict]]:
+    """Açık mutfak maskesi (mask.png) içindeki beyaz dolap dikdörtgenlerini otomatik algılar."""
+    img = bpy.data.images.load(mask_path, check_existing=True)
+    w, h = img.size[0], img.size[1]
+    pixels = np.array(img.pixels[:], dtype=np.float32).reshape((h, w, 4))
+    # Blender pixel satırları alttan üste sıralıdır; üstten aşağıya çevir
+    gray = np.flipud(pixels[:, :, 0])
+
+    # Hız için ölçeklenebilir ızgara üzerinde bağlı bileşen analizi
+    ds = max(1, min(w, h) // 256)
+    small = gray[::ds, ::ds] > 0.55
+    sh, sw = small.shape
+    visited = np.zeros_like(small, dtype=bool)
+    slots: list[dict] = []
+
+    for r in range(sh):
+        for c in range(sw):
+            if not small[r, c] or visited[r, c]:
+                continue
+            q = deque([(r, c)])
+            visited[r, c] = True
+            r_min = r_max = r
+            c_min = c_max = c
+            area = 0
+            while q:
+                cr, cc = q.popleft()
+                area += 1
+                if cr < r_min:
+                    r_min = cr
+                if cr > r_max:
+                    r_max = cr
+                if cc < c_min:
+                    c_min = cc
+                if cc > c_max:
+                    c_max = cc
+                for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    nr, nc = cr + dr, cc + dc
+                    if 0 <= nr < sh and 0 <= nc < sw and small[nr, nc] and not visited[nr, nc]:
+                        visited[nr, nc] = True
+                        q.append((nr, nc))
+
+            if area < 12:
+                continue
+            x0, x1 = c_min / sw, (c_max + 1) / sw
+            y0, y1 = r_min / sh, (r_max + 1) / sh
+            bw = x1 - x0
+            bh = y1 - y0
+            aspect = bw / max(1e-6, bh)
+            if bh > 0.45 and bh > bw * 1.8:
+                piece = "boy_kapak"
+            elif aspect >= 1.5:
+                piece = "cekmece"
+            elif y0 < 0.36:
+                piece = "camli_kapak"
+            else:
+                piece = "standart_kapak"
+            slots.append({"x": x0, "y": y0, "w": bw, "h": bh, "piece": piece})
+
+    slots.sort(key=lambda s: (round(s["y"], 2), round(s["x"], 2)))
+    return w, h, slots
+
+
+def build_template_door_meshes(
+    doors: dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]],
+    room_assets: dict,
+) -> tuple[int, int, list[bpy.types.Object]]:
+    """Mutfak şablonunun _layout.json veya _mask.png koordinatlarına göre kapakları 3B sahneye dizer."""
+    layout_path = room_assets.get("layout_path", "")
+    mask_path = room_assets.get("mask_path", "")
+    map_w, map_h = CONTROL_MAP_SETTINGS["width"], CONTROL_MAP_SETTINGS["height"]
+    slots: list[dict] = []
+
+    if layout_path and Path(layout_path).exists():
+        data = json.loads(Path(layout_path).read_text(encoding="utf-8-sig"))
+        map_w = int(data.get("image_width", map_w))
+        map_h = int(data.get("image_height", map_h))
+        slots = list(data.get("slots", []))
+    elif mask_path and Path(mask_path).exists():
+        map_w, map_h, slots = extract_door_slots_from_mask_png(mask_path)
+
+    if not slots:
+        slots = [
+            {"x": 0.08, "y": 0.12, "w": 0.14, "h": 0.72, "piece": "boy_kapak"},
+            {"x": 0.25, "y": 0.12, "w": 0.18, "h": 0.28, "piece": "camli_kapak"},
+            {"x": 0.45, "y": 0.12, "w": 0.18, "h": 0.28, "piece": "camli_kapak"},
+            {"x": 0.65, "y": 0.12, "w": 0.18, "h": 0.28, "piece": "camli_kapak"},
+            {"x": 0.25, "y": 0.56, "w": 0.28, "h": 0.08, "piece": "cekmece"},
+            {"x": 0.55, "y": 0.56, "w": 0.28, "h": 0.08, "piece": "cekmece"},
+            {"x": 0.25, "y": 0.66, "w": 0.18, "h": 0.24, "piece": "standart_kapak"},
+            {"x": 0.45, "y": 0.66, "w": 0.18, "h": 0.24, "piece": "standart_kapak"},
+            {"x": 0.65, "y": 0.66, "w": 0.18, "h": 0.24, "piece": "standart_kapak"},
+        ]
+
+    # Kamera düzlemi: Ortografik X ∈ [-aspect/2, +aspect/2], Z ∈ [-0.5, +0.5] (1.0 birim yüksekliğinde sanal duvar)
+    aspect = map_w / max(1, map_h)
+    placed: list[bpy.types.Object] = []
+
+    for idx, sl in enumerate(slots):
+        piece_key = sl.get("piece", "standart_kapak")
+        if piece_key not in doors:
+            piece_key = "standart_kapak"
+        src_obj, _ = doors[piece_key]
+
+        target_w = float(sl["w"]) * aspect
+        target_h = float(sl["h"])
+        target_d = min(0.018, target_h * 0.06)
+
+        cx = (float(sl["x"]) + float(sl["w"]) * 0.5 - 0.5) * aspect
+        cz_bottom = 0.5 - (float(sl["y"]) + float(sl["h"]))
+
+        clone_obj, _extras = clone_and_resize_door(
+            src_obj,
+            target_w,
+            target_h,
+            target_d,
+            f"RoomSlot_{idx}_{piece_key}",
+            preserve_frame_9slice=True,
+            make_glazed=False,
+        )
+        clone_obj.location = (cx, 0.0, cz_bottom)
+        placed.append(clone_obj)
+
+    return map_w, map_h, placed
+
+
+def render_controlnet_maps(
+    doors: dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]],
+    meta: dict,
+    out_dir: Path,
+) -> None:
+    """Output B: Mutfak yerleşimi için ControlNet Z-Depth (depth_map.png) ve Freestyle Canny (canny_map.png) üretir."""
+    room_assets = meta.get("room_assets") or {}
+
+    # Mevcut stüdyo ışıklarını ve kameraları temizle, kapak şablonlarını koru
+    for obj in list(bpy.data.objects):
+        if obj.type in {"LIGHT", "CAMERA"}:
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+    # Stüdyo pozisyonundaki orijinal 4 kapak objesini gizle (yalnızca mutfak slot klonları görünecek)
+    for obj, extras in doors.values():
+        obj.hide_render = True
+        for ex in extras:
+            ex.hide_render = True
+
+    scene = bpy.context.scene
+    map_w, map_h, placed = build_template_door_meshes(doors, room_assets)
+    aspect = map_w / max(1, map_h)
+
+    cam_data = bpy.data.cameras.new("ControlNetOrthoCam")
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = max(aspect, 1.0) if aspect < 1.0 else aspect
+    # Blender ORTHO sensor_fit='HORIZONTAL' varsayılanında ortho_scale tam genişliği (aspect) temsil eder
+    cam_data.sensor_fit = "HORIZONTAL"
+    cam_data.ortho_scale = aspect
+    cam_obj = bpy.data.objects.new("ControlNetOrthoCam", cam_data)
+    cam_obj.location = (0.0, -2.0, 0.0)
+    cam_obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
+    bpy.context.collection.objects.link(cam_obj)
+    scene.camera = cam_obj
+
+    scene.render.resolution_x = map_w
+    scene.render.resolution_y = map_h
+    scene.render.resolution_percentage = 100
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.render.film_transparent = False
+
+    world = bpy.data.worlds.new("BlackMapWorld")
+    world.use_nodes = True
+    bg = world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (0.0, 0.0, 0.0, 1.0)
+        bg.inputs[1].default_value = 0.0
+    scene.world = world
+
+    # ── 1. Z-DEPTH HARİTASI (depth_map.png) ──────────────────────────────────
+    configure_render_engine(scene, samples=8, prefer_cycles=True)
+    bpy.context.view_layer.use_pass_z = True
+    bpy.context.view_layer.use_freestyle = False
+
+    bmin_all = [world_bounds(p)[0].y for p in placed]
+    bmax_all = [world_bounds(p)[1].y for p in placed]
+    near_y = min(bmin_all) if bmin_all else -0.02
+    far_y = max(bmax_all) if bmax_all else 0.0
+    cam_y = cam_obj.location.y
+    near_dist = max(0.05, (near_y - cam_y) - 0.002)
+    far_dist = max(near_dist + 0.005, (far_y - cam_y) + 0.004)
+
+    scene.use_nodes = True
+    nt = scene.node_tree
+    nt.nodes.clear()
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    map_range = nt.nodes.new("CompositorNodeMapRange")
+    map_range.use_clamp = True
+    map_range.inputs["From Min"].default_value = near_dist
+    map_range.inputs["From Max"].default_value = far_dist
+    map_range.inputs["To Min"].default_value = 1.0
+    map_range.inputs["To Max"].default_value = 0.25
+
+    mult = nt.nodes.new("CompositorNodeMath")
+    mult.operation = "MULTIPLY"
+    comp = nt.nodes.new("CompositorNodeComposite")
+
+    nt.links.new(rl.outputs["Depth"], map_range.inputs["Value"])
+    nt.links.new(map_range.outputs["Value"], mult.inputs[0])
+    nt.links.new(rl.outputs["Alpha"], mult.inputs[1])
+    nt.links.new(mult.outputs["Value"], comp.inputs["Image"])
+
+    depth_path = out_dir / "depth_map.png"
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.filepath = str(depth_path)
+    bpy.ops.render.render(write_still=True)
+    print(f"[Blender] Output B1 (Depth) kaydedildi: {depth_path}")
+
+    # ── 2. FREESTYLE / CANNY KENAR HARİTASI (canny_map.png) ──────────────────
+    black_mat = bpy.data.materials.new("PureBlackHoldout")
+    black_mat.use_nodes = True
+    black_nt = black_mat.node_tree
+    black_nt.nodes.clear()
+    em = black_nt.nodes.new("ShaderNodeEmission")
+    em.inputs[0].default_value = (0.0, 0.0, 0.0, 1.0)
+    em.inputs[1].default_value = 0.0
+    out_node = black_nt.nodes.new("ShaderNodeOutputMaterial")
+    black_nt.links.new(em.outputs[0], out_node.inputs[0])
+
+    for p in placed:
+        p.data.materials.clear()
+        p.data.materials.append(black_mat)
+
+    nt.nodes.clear()
+    rl2 = nt.nodes.new("CompositorNodeRLayers")
+    comp2 = nt.nodes.new("CompositorNodeComposite")
+    nt.links.new(rl2.outputs["Image"], comp2.inputs["Image"])
+
+    view_layer = bpy.context.view_layer
+    view_layer.use_freestyle = True
+    fs = view_layer.freestyle_settings
+    fs.crease_angle = math.radians(138.0)
+    ls = fs.linesets.new("CatalogCannyLines")
+    ls.select_silhouette = True
+    ls.select_border = True
+    ls.select_crease = True
+    ls.select_contour = True
+    ls.select_external_contour = True
+    ls.linestyle.color = (1.0, 1.0, 1.0)
+    ls.linestyle.thickness = 1.6
+    ls.linestyle.alpha = 1.0
+
+    canny_path = out_dir / "canny_map.png"
+    scene.render.filepath = str(canny_path)
+    bpy.ops.render.render(write_still=True)
+    print(f"[Blender] Output B2 (Canny) kaydedildi: {canny_path}")
+
+
+def main() -> None:
+    args = parse_args()
+    out_dir = Path(args.out_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    meta = json.loads(Path(args.series_json).read_text(encoding="utf-8-sig"))
+
+    scene = reset_scene("StudioScene")
+    doors = prepare_four_door_masters(meta)
+    render_studio_doors(scene, doors, out_dir, args.width, args.height, args.samples)
+    render_controlnet_maps(doors, meta, out_dir)
+
+
+if __name__ == "__main__":
+    main()

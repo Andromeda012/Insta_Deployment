@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Global Kapak Katalog Fabrikası — Ana Uçtan Uca Orkestratör CLI.
+
+Kullanım:
+  python run_catalog_pipeline.py
+  python run_catalog_pipeline.py --series GKM-101_Ozel-Seri-1 --force
+  python run_catalog_pipeline.py --skip-comfy   # Sadece Blender + HTML-to-PDF testi
+  python run_catalog_pipeline.py --only-pdf     # Mevcut renderlardan PDF birleştirir
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from pypdf import PdfWriter
+
+ROOT_DIR = Path(__file__).resolve().parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from config import (
+    BLENDER_SEARCH_PATHS,
+    INPUT_DIR,
+    MERGED_PDF_NAME,
+    OUTPUT_DIR,
+    SCRIPTS_DIR,
+    STUDIO_RENDER_SETTINGS,
+    discover_room_templates,
+)
+from scripts.build_catalog import build_series_catalog_pdf
+from scripts.comfy_generate import run_comfy_scene_generation
+from utils.series_loader import resolve_series_metadata, scan_input_series
+
+
+def find_blender_executable(override_path: str | None = None) -> str:
+    if override_path:
+        p = Path(override_path)
+        if p.exists():
+            return str(p)
+        raise FileNotFoundError(f"Belirtilen Blender çalıştırıcısı bulunamadı: {override_path}")
+
+    on_path = shutil.which("blender")
+    if on_path:
+        return on_path
+
+    for cand in BLENDER_SEARCH_PATHS:
+        if cand and Path(cand).exists():
+            return cand
+
+    # Program Files altında dinamik wildcard arama (ör. Blender 4.x / 5.x)
+    for pattern in (
+        r"C:\Program Files\Blender Foundation\Blender*\blender.exe",
+        r"D:\Program Files\Blender Foundation\Blender*\blender.exe",
+    ):
+        matches = sorted(glob.glob(pattern), reverse=True)
+        if matches:
+            return matches[0]
+
+    raise FileNotFoundError(
+        "Blender bulunamadı! Lütfen Blender 4.x/5.x kurun veya '--blender-path' / BLENDER_EXE ayarlayın."
+    )
+
+
+def run_blender_stage(blender_exe: str, series_json_path: Path, out_dir: Path, samples: int) -> None:
+    script = SCRIPTS_DIR / "blender_render.py"
+    cmd = [
+        blender_exe,
+        "--background",
+        "--python-exit-code",
+        "1",
+        "--python",
+        str(script),
+        "--",
+        "--series-json",
+        str(series_json_path),
+        "--out-dir",
+        str(out_dir),
+        "--samples",
+        str(samples),
+    ]
+    print(f"[Blender] Çalıştırılıyor: {' '.join(cmd)}")
+    subprocess.run(cmd, check=True)
+
+
+def merge_pdfs(pdf_paths: list[Path], merged_path: Path) -> None:
+    if not pdf_paths:
+        print("[MergePDF] Birleştirilecek seri PDF'i bulunamadı.")
+        return
+    writer = PdfWriter()
+    for p in pdf_paths:
+        if p.exists():
+            writer.append(str(p))
+    merged_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(merged_path, "wb") as f:
+        writer.write(f)
+    print(f"\n[BAŞARILI] Birleşik Katalog PDF hazır: {merged_path} ({len(pdf_paths)} seri)")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Global Kapak — Otomatik Kapak Katalog Fabrikası")
+    parser.add_argument("--input-dir", default=str(INPUT_DIR))
+    parser.add_argument("--output-dir", default=str(OUTPUT_DIR))
+    parser.add_argument("--series", default=None, help="Sadece belirli bir seri klasör adını işle")
+    parser.add_argument("--blender-path", default=None, help="blender.exe yolu")
+    parser.add_argument("--comfy-url", default=None, help="ComfyUI API adresi (varsayılan http://127.0.0.1:8188)")
+    parser.add_argument("--samples", type=int, default=STUDIO_RENDER_SETTINGS["samples"])
+    parser.add_argument("--force", action="store_true", help="Mevcut çıktıları silmeden baştan üret")
+    parser.add_argument("--skip-comfy", action="store_true", help="ComfyUI aşamasını atla")
+    parser.add_argument("--only-pdf", action="store_true", help="Sadece HTML-to-PDF aşamasını ve birleştirmeyi çalıştır")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    in_dir = Path(args.input_dir).resolve()
+    out_root = Path(args.output_dir).resolve()
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    rooms = discover_room_templates()
+    series_dirs = scan_input_series(in_dir)
+    if args.series:
+        series_dirs = [d for d in series_dirs if d.name.lower() == args.series.lower()]
+
+    if not series_dirs:
+        print(f"[UYARI] {in_dir} altında .stl/.glb içeren seri klasörü bulunamadı.")
+        return 1
+
+    blender_exe = None
+    if not args.only_pdf:
+        blender_exe = find_blender_executable(args.blender_path)
+        print(f"[Sistem] Blender: {blender_exe}")
+        print(f"[Sistem] Mutfak Şablonları: {[r['name'] for r in rooms]}")
+
+    series_pdfs: list[Path] = []
+    manifest: list[dict] = []
+
+    for idx, sdir in enumerate(series_dirs):
+        meta = resolve_series_metadata(sdir, series_index=idx, room_templates=rooms)
+        series_out = out_root / meta["series_slug"]
+        series_out.mkdir(parents=True, exist_ok=True)
+
+        series_json = series_out / "series_resolved.json"
+        series_json.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+
+        print(
+            f"\n=== [{idx + 1}/{len(series_dirs)}] {meta['model_code']} | '{meta['series_name']}' "
+            f"| Mod: {meta['models']['mode']} | Oda: {meta['room_template']} "
+            f"| Sayfa: {meta['page_left_number']}-{meta['page_right_number']} ==="
+        )
+
+        # 1. Blender Stüdyo & Haritalar
+        studio_png = series_out / "studio_doors.png"
+        depth_png = series_out / "depth_map.png"
+        canny_png = series_out / "canny_map.png"
+        if not args.only_pdf:
+            if args.force or not (studio_png.exists() and depth_png.exists() and canny_png.exists()):
+                run_blender_stage(blender_exe, series_json, series_out, args.samples)
+            else:
+                print("[Atlandı] Blender stüdyo ve ControlNet haritaları zaten mevcut.")
+
+        # 2. ComfyUI Sanal Mutfak Sahne Giydirme
+        kitchen_png = series_out / "kitchen_scene.png"
+        if not args.only_pdf and not args.skip_comfy:
+            if args.force or not kitchen_png.exists():
+                run_comfy_scene_generation(series_json, series_out, args.comfy_url)
+            else:
+                print("[Atlandı] ComfyUI mutfak sahnesi zaten mevcut.")
+
+        # 3. Playwright HTML-to-PDF Dizgi
+        pdf_path = series_out / f"{meta['series_slug']}.pdf"
+        if args.force or not pdf_path.exists() or args.only_pdf:
+            pdf_path = build_series_catalog_pdf(series_json, series_out)
+        else:
+            print(f"[Atlandı] Seri PDF'i zaten mevcut: {pdf_path.name}")
+
+        series_pdfs.append(pdf_path)
+        manifest.append({
+            "model_code": meta["model_code"],
+            "series_name": meta["series_name"],
+            "room_template": meta["room_template"],
+            "pages": [meta["page_left_number"], meta["page_right_number"]],
+            "pdf": str(pdf_path),
+        })
+
+    merged_pdf = out_root / MERGED_PDF_NAME
+    merge_pdfs(series_pdfs, merged_pdf)
+    (out_root / "catalog_manifest.json").write_text(
+        json.dumps({"merged_pdf": str(merged_pdf), "series": manifest}, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
