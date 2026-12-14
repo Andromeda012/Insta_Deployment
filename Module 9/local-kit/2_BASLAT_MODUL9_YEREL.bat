@@ -23,7 +23,8 @@ set "BRIDGE_SCRIPT=%~dp0bridge.py"
 if not exist "%BRIDGE_SCRIPT%" set "BRIDGE_SCRIPT=C:\ComfyUI\modul9_yerel\bridge.py"
 for %%F in ("%BRIDGE_SCRIPT%") do set "BRIDGE_DIR=%%~dpF"
 
-curl.exe -fsSL -m 5 "https://erp.globalkapakmobilya.com/Module%%209/local-kit/bridge.py" -o "%TEMP%\m9_bridge_new.py" >nul 2>&1
+set "CB=t=%RANDOM%%RANDOM%"
+curl.exe -fsSL -m 8 -H "Cache-Control: no-cache" "https://erp.globalkapakmobilya.com/Module%%209/local-kit/bridge.py?%CB%" -o "%TEMP%\m9_bridge_new.py" >nul 2>&1
 if exist "%TEMP%\m9_bridge_new.py" (
   findstr /C:"Module9LocalHandler" "%TEMP%\m9_bridge_new.py" >nul 2>&1
   if not errorlevel 1 (
@@ -33,7 +34,7 @@ if exist "%TEMP%\m9_bridge_new.py" (
   del /Q "%TEMP%\m9_bridge_new.py" >nul 2>&1
 )
 
-curl.exe -fsSL -m 5 "https://erp.globalkapakmobilya.com/Module%%209/index.html" -o "%TEMP%\m9_index_new.html" >nul 2>&1
+curl.exe -fsSL -m 8 -H "Cache-Control: no-cache" "https://erp.globalkapakmobilya.com/Module%%209/index.html?%CB%" -o "%TEMP%\m9_index_new.html" >nul 2>&1
 if exist "%TEMP%\m9_index_new.html" (
   findstr /C:"defaultSourceAngle" "%TEMP%\m9_index_new.html" >nul 2>&1
   if not errorlevel 1 (

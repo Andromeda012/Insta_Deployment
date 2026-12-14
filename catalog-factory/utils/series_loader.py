@@ -14,7 +14,7 @@ from config import (
     discover_room_templates,
 )
 
-MODEL_EXTENSIONS = {".stl", ".glb"}
+MODEL_EXTENSIONS = {".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 
 VARIATION_ALIASES = {
@@ -177,6 +177,7 @@ def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: 
             d_mm = float(it.get("depth_mm") or fd)
             model_file = resolve_local_file(str(it.get("file") or ""))
             png_file = resolve_local_file(str(it.get("png_file") or it.get("image") or ""))
+            had_own_file = bool(model_file or png_file)
             if not model_file and not png_file:
                 model_file = models_info.get("master_model") or ""
             dim_text = str(it.get("dimensions") or "").strip() or f"{int(round(w_mm))} × {int(round(h_mm))} mm"
@@ -197,6 +198,7 @@ def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: 
                 "notes": str(it.get("notes") or "").strip(),
                 "is_glazed": bool(it.get("is_glazed") if "is_glazed" in it else spec["is_glazed"]),
                 "room_slot_role": spec["room_slot_role"],
+                "derived_from_master": (not had_own_file) and bool(model_file),
             })
         if normalized:
             return normalized
@@ -234,7 +236,12 @@ def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: 
     return normalized
 
 
-def pick_best_layout_preset(template_type: str, item_count: int, requested_id: str | None) -> str:
+def pick_best_layout_preset(
+    template_type: str,
+    item_count: int,
+    requested_id: str | None,
+    items: list[dict] | None = None,
+) -> str:
     presets = discover_layout_presets()
     avail_ids = {p["id"] for p in presets}
     if requested_id and requested_id in avail_ids:
@@ -246,9 +253,12 @@ def pick_best_layout_preset(template_type: str, item_count: int, requested_id: s
         return "c_davlumbaz_odak"
     if t == "D":
         return "d_teknik_aksesuar_grid"
-    # Şablon A için varyasyon sayısına göre en uygun varsayılan
+    # Şablon A için varyasyon sayısına ve parça tiplerine göre en uygun varsayılan
+    vtypes = {str(it.get("variation_type") or "") for it in (items or [])}
     if item_count <= 2 and "a_2li_klasik" in avail_ids:
         return "a_2li_klasik"
+    if item_count == 4 and "a_4lu_varyasyon_yan_yana" in avail_ids and "boy_kapak" not in vtypes and "cekmece" not in vtypes:
+        return "a_4lu_varyasyon_yan_yana"
     if item_count >= 5 and "a_5li_genis" in avail_ids:
         return "a_5li_genis"
     return "a_4lu_standart"
@@ -350,6 +360,7 @@ def resolve_series_metadata(
         resolved["template_type"],
         len(resolved["items"]),
         resolved.get("layout_preset"),
+        items=resolved["items"],
     )
 
     # Sayfa numaraları: Şablon A = 2 sayfa, Şablon B/C/D = 1 sayfa

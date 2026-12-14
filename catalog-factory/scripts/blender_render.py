@@ -148,7 +148,7 @@ def set_bsdf_input(bsdf: bpy.types.Node, names: tuple[str, ...], value) -> None:
 
 
 def import_3d_model(filepath: str, base_name: str) -> bpy.types.Object:
-    """STL veya GLB dosyasını Blender sürümünden bağımsız olarak içe alır ve tek bir mesh objesinde birleştirir."""
+    """STL, GLB/GLTF, OBJ, FBX veya PLY dosyasını Blender sürümünden bağımsız olarak içe alır ve tek mesh'te birleştirir."""
     before = set(bpy.data.objects)
     ext = Path(filepath).suffix.lower()
     if ext == ".stl":
@@ -158,8 +158,22 @@ def import_3d_model(filepath: str, base_name: str) -> bpy.types.Object:
             bpy.ops.import_mesh.stl(filepath=filepath)
     elif ext in {".glb", ".gltf"}:
         bpy.ops.import_scene.gltf(filepath=filepath)
+    elif ext == ".obj":
+        if hasattr(bpy.ops.wm, "obj_import"):
+            bpy.ops.wm.obj_import(filepath=filepath)
+        else:
+            bpy.ops.import_scene.obj(filepath=filepath)
+    elif ext == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=filepath)
+    elif ext == ".ply":
+        if hasattr(bpy.ops.wm, "ply_import"):
+            bpy.ops.wm.ply_import(filepath=filepath)
+        else:
+            bpy.ops.import_mesh.ply(filepath=filepath)
     else:
-        raise ValueError(f"Desteklenmeyen 3D format: {ext}")
+        raise ValueError(
+            f"Desteklenmeyen 3D format: {ext}. Lütfen .stl, .glb, .obj veya .fbx kullanın."
+        )
 
     imported_meshes = [o for o in set(bpy.data.objects) - before if o.type == "MESH"]
     if not imported_meshes:
@@ -221,21 +235,33 @@ def apply_piece_manual_transform(obj: bpy.types.Object, tf: dict | None) -> None
 
 
 def mesh_has_hollow_center(obj: bpy.types.Object) -> bool:
-    """Yüklenen camli_kapak.stl dosyasının ortası zaten açık (boşluklu) mu kontrol eder."""
+    """Yüklenen camlı kapağın iç penceresi zaten açık mı (kayıt çıtalı 4/6/8 cam dahil) kontrol eder."""
     bmin, bmax = local_bounds(obj)
     cx = (bmin.x + bmax.x) * 0.5
     cz = (bmin.z + bmax.z) * 0.5
     w = max(1e-6, bmax.x - bmin.x)
     h = max(1e-6, bmax.z - bmin.z)
-    rx = w * 0.16
-    rz = h * 0.16
-    # Merkez bölgedeki yüzey merkezlerini say: gerçek camlı çerçevede orta pencere boştur
-    center_faces = 0
-    for poly in obj.data.polygons:
-        c = poly.center
-        if abs(c.x - cx) < rx and abs(c.z - cz) < rz:
-            center_faces += 1
-    return center_faces == 0
+    rx = w * 0.085
+    rz = h * 0.085
+    # 5 iç bölgenin (merkez + 4 cam gözü) en az 2'sinde yüzey yoksa gerçek cam boşluğu zaten vardır
+    probes = (
+        (cx, cz),
+        (cx - w * 0.17, cz + h * 0.17),
+        (cx + w * 0.17, cz + h * 0.17),
+        (cx - w * 0.17, cz - h * 0.17),
+        (cx + w * 0.17, cz - h * 0.17),
+    )
+    empty_zones = 0
+    for px, pz in probes:
+        hit = False
+        for poly in obj.data.polygons:
+            c = poly.center
+            if abs(c.x - px) < rx and abs(c.z - pz) < rz:
+                hit = True
+                break
+        if not hit:
+            empty_zones += 1
+    return empty_zones >= 2
 
 
 def apply_transforms(obj: bpy.types.Object, location=False, rotation=True, scale=True) -> None:
@@ -352,8 +378,58 @@ def build_glass_material(name: str = "Glazed_Door_Glass") -> bpy.types.Material:
     return mat
 
 
-def cut_glass_window_and_insert_pane(door_obj: bpy.types.Object, target_w: float, target_h: float, target_d: float) -> bpy.types.Object:
-    """Camlı kapak için iç göbeği CNC serenini koruyarak oyar ve temperli cam paneli ekler."""
+def _build_mullion_grid(
+    door_obj: bpy.types.Object,
+    win_w: float,
+    win_h: float,
+    target_h: float,
+    target_d: float,
+    variation_type: str,
+    door_mat: bpy.types.Material | None,
+) -> list[bpy.types.Object]:
+    """Tek ana kapaktan türetilen 4/6/8 kare cam modelleri için iç kayıt çıtaları oluşturur."""
+    rows_map = {"4karecam": 2, "6karecam": 3, "8karecam": 4}
+    rows = rows_map.get(str(variation_type or "").lower(), 0)
+    if rows <= 1:
+        return []
+    cols = 2
+    bar_w = min(0.015, max(0.009, win_w * 0.045))
+    bar_d = max(0.008, target_d * 0.72)
+    z0 = target_h * 0.5 - win_h * 0.5
+    mullions: list[bpy.types.Object] = []
+
+    def add_bar(name_suffix: str, loc: tuple[float, float, float], scale: tuple[float, float, float]):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+        bar = bpy.context.active_object
+        bar.name = f"Mullion_{door_obj.name}_{name_suffix}"
+        bar.scale = scale
+        apply_transforms(bar, scale=True)
+        if door_mat is not None:
+            bar.data.materials.append(door_mat)
+        bar.parent = door_obj
+        bar.matrix_parent_inverse = door_obj.matrix_world.inverted()
+        mullions.append(bar)
+
+    for c_idx in range(1, cols):
+        bx = -win_w * 0.5 + win_w * (c_idx / cols)
+        add_bar(f"V{c_idx}", (bx, -target_d * 0.5, target_h * 0.5), (bar_w, bar_d, win_h + 0.002))
+    # Yatay kayıtları ön yüz ve arka yüzde Z-fighting olmaması için derinlikten %12 incelt
+    h_bar_d = max(0.006, bar_d * 0.88)
+    for r_idx in range(1, rows):
+        bz = z0 + win_h * (r_idx / rows)
+        add_bar(f"H{r_idx}", (0.0, -target_d * 0.5, bz), (win_w + 0.002, h_bar_d, bar_w))
+    return mullions
+
+
+def cut_glass_window_and_insert_pane(
+    door_obj: bpy.types.Object,
+    target_w: float,
+    target_h: float,
+    target_d: float,
+    variation_type: str = "camli",
+    door_mat: bpy.types.Material | None = None,
+) -> list[bpy.types.Object]:
+    """Camlı kapak için iç göbeği CNC serenini koruyarak oyar, cam paneli ve gerekiyorsa 4/6/8 kare kayıtlarını ekler."""
     rail_x = min(target_w * 0.21, 0.082)
     rail_z = min(target_h * 0.16, 0.082)
     win_w = max(0.08, target_w - 2.0 * rail_x)
@@ -396,7 +472,10 @@ def cut_glass_window_and_insert_pane(door_obj: bpy.types.Object, target_w: float
     pane.data.materials.append(build_glass_material())
     pane.parent = door_obj
     pane.matrix_parent_inverse = door_obj.matrix_world.inverted()
-    return pane
+
+    created = [pane]
+    created.extend(_build_mullion_grid(door_obj, win_w, win_h, target_h, target_d, variation_type, door_mat))
+    return created
 
 
 def clone_and_resize_door(
@@ -407,6 +486,8 @@ def clone_and_resize_door(
     new_name: str,
     preserve_frame_9slice: bool = True,
     make_glazed: bool = False,
+    variation_type: str = "kapak",
+    door_mat: bpy.types.Material | None = None,
 ) -> tuple[bpy.types.Object, list[bpy.types.Object]]:
     """Ana kapak modelinden yeni kapak üretir (yerel mesh sınırlarını kullanır; konum kayması yapmaz)."""
     mesh_copy = src_obj.data.copy()
@@ -454,8 +535,16 @@ def clone_and_resize_door(
             pane.matrix_parent_inverse = new_obj.matrix_world.inverted()
             extras.append(pane)
         else:
-            pane = cut_glass_window_and_insert_pane(new_obj, target_w, target_h, target_d)
-            extras.append(pane)
+            extras.extend(
+                cut_glass_window_and_insert_pane(
+                    new_obj,
+                    target_w,
+                    target_h,
+                    target_d,
+                    variation_type=variation_type,
+                    door_mat=door_mat,
+                )
+            )
     set_smooth_sharp(new_obj)
     return new_obj, extras
 
@@ -646,6 +735,8 @@ def prepare_and_render_variation_items(
             f"Var_{idx}_{item_id}_{vtype}",
             preserve_frame_9slice=is_derived,
             make_glazed=make_glazed,
+            variation_type=vtype,
+            door_mat=door_mat,
         )
         bpy.data.objects.remove(raw, do_unlink=True)
         obj.data.materials.clear()

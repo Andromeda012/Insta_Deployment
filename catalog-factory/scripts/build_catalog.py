@@ -376,12 +376,28 @@ def render_designed_page_html(
             item = items[s_idx]
             uri = item.get("uri") or ""
             co_html = render_callout_html(el, item)
-            valign_css = "object-position:center bottom;" if el.get("valign") == "bottom" else ""
-            img_tag = (
+            st_w = item.get("_stage_w_pct")
+            st_h = item.get("_stage_h_pct")
+            s_valign = item.get("_slot_valign")
+            if (not st_w or not st_h) and s_idx in _ACTIVE_SLOT_PROPORTIONS:
+                st_w, st_h, s_valign = _ACTIVE_SLOT_PROPORTIONS[s_idx]
+            valign_mode = el.get("valign") or s_valign or "center"
+            valign_css = "object-position:center bottom;" if valign_mode == "bottom" else ""
+            raw_inner = (
                 f'<img class="piece-img" src="{uri}" style="{valign_css}" alt="{html.escape(item.get("tr_label") or "")}" />'
                 if uri
                 else f'<div class="piece-placeholder">{html.escape(item.get("tr_label") or "")}</div>'
             )
+            if st_w and st_h:
+                flex_justify = "flex-end" if valign_mode == "bottom" else ("flex-start" if valign_mode == "top" else "center")
+                img_tag = (
+                    f'<div class="piece-slot-flex" style="justify-content:{flex_justify};">'
+                    f'<div class="piece-stage" style="width:{float(st_w):.2f}%;height:{float(st_h):.2f}%;">'
+                    f'{raw_inner}{co_html}</div></div>'
+                )
+                co_html = ""
+            else:
+                img_tag = raw_inner
             chunks.append(
                 f'<div class="el-abs el-slot" style="{base_pos}">'
                 f'  <div class="piece-img-box">{img_tag}</div>'
@@ -699,6 +715,26 @@ def render_catalog_html(meta: dict, out_dir: Path) -> str:
       padding: 1.6mm 4mm;
       border-radius: 1.8mm;
     }}
+    .piece-slot-flex {{
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow: visible;
+    }}
+    .piece-stage {{
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: visible;
+    }}
+    .piece-stage .piece-placeholder {{
+      width: 100%;
+      height: 100%;
+      box-sizing: border-box;
+    }}
   </style>
 </head>
 <body>
@@ -708,9 +744,129 @@ def render_catalog_html(meta: dict, out_dir: Path) -> str:
 """
 
 
+def _resolve_active_layout_dict(meta: dict) -> dict:
+    """Aktif şablon düzenini (özel düzen veya şablon ID) yükler."""
+    from config import discover_layout_presets
+
+    custom = meta.get("custom_layout")
+    if isinstance(custom, dict) and isinstance(custom.get("elements"), list):
+        return json.loads(json.dumps(custom))
+    presets = discover_layout_presets()
+    req_id = str(meta.get("layout_preset") or "").strip()
+    tpl = str(meta.get("template_type") or "A").upper()
+    picked = next((p for p in presets if p.get("id") == req_id), None)
+    if not picked and presets:
+        picked = presets[0]
+    if picked and picked.get("path") and Path(picked["path"]).exists():
+        try:
+            loaded = json.loads(Path(picked["path"]).read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict) and isinstance(loaded.get("elements"), list):
+                return loaded
+        except Exception:
+            pass
+    # Tüm preset JSON'ları okuyarak şablon tipi (A/B/C/D) eşleşen ilk şablonu bul
+    for p in presets:
+        pp = p.get("path")
+        if pp and Path(pp).exists():
+            try:
+                loaded = json.loads(Path(pp).read_text(encoding="utf-8-sig"))
+                if str(loaded.get("template_type") or "").upper() == tpl:
+                    return loaded
+            except Exception:
+                continue
+    return {"template_type": tpl, "elements": []}
+
+
+_ACTIVE_SLOT_PROPORTIONS: dict[int, tuple[float, float, str]] = {}
+
+
+def enrich_items_with_slot_proportions(meta: dict) -> dict:
+    """Sayfadaki tüm piece_slot varyasyonlarının mm ölçülerine göre ortak ölçek çarpanı hesaplar.
+    Böylece çekmece dışındaki Standart, 4/6/8 Camlı ve Camlı kapaklar da gerçek mm oranlarıyla çizilir."""
+    _ACTIVE_SLOT_PROPORTIONS.clear()
+    items = list(meta.get("items") or [])
+    if not items:
+        return meta
+    layout = _resolve_active_layout_dict(meta)
+    if layout.get("proportional_mm", True) is False:
+        return meta
+
+    elements = list(layout.get("elements") or [])
+    tpl = str(layout.get("template_type") or meta.get("template_type") or "A").upper()
+    used_indices = {
+        int(e.get("slot_index", -1))
+        for e in elements
+        if isinstance(e, dict) and e.get("kind") == "piece_slot"
+    }
+    cols = 4 if tpl == "B" else 3
+    existing_count = sum(1 for e in elements if isinstance(e, dict) and e.get("kind") == "piece_slot")
+    for idx in range(len(items)):
+        if idx in used_indices:
+            continue
+        row = existing_count // cols
+        col = existing_count % cols
+        existing_count += 1
+        x = (0.06 + col * 0.23) if tpl in {"B", "D"} else min(0.72, 0.29 + col * 0.22)
+        y = min(0.70, (0.16 if tpl in {"B", "D"} else 0.14) + row * 0.25)
+        elements.append({
+            "kind": "piece_slot",
+            "slot_index": idx,
+            "x": x,
+            "y": y,
+            "w": 0.20 if tpl == "B" else 0.24,
+            "h": 0.20 if tpl in {"B", "D"} else 0.24,
+            "valign": "bottom",
+            "visible": True,
+        })
+
+    slot_pairs: list[tuple[int, float, float, str, float, float]] = []
+    for el in elements:
+        if not isinstance(el, dict) or el.get("kind") != "piece_slot" or el.get("visible") is False:
+            continue
+        s_idx = int(el.get("slot_index", 0))
+        if s_idx < 0 or s_idx >= len(items):
+            continue
+        it = items[s_idx]
+        vtype = str(it.get("variation_type") or "kapak")
+        spec = VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])
+        w_mm = max(10.0, float(it.get("width_mm") or spec["width_mm"]))
+        h_mm = max(10.0, float(it.get("height_mm") or spec["height_mm"]))
+        sw = max(0.02, float(el.get("w") or 0.2))
+        sh = max(0.02, float(el.get("h") or 0.2))
+        slot_pairs.append((s_idx, sw, sh, str(el.get("valign") or ""), w_mm, h_mm))
+
+    if not slot_pairs:
+        return meta
+
+    all_scales = [min(sw / wm, sh / hm) for _, sw, sh, _, wm, hm in slot_pairs]
+    # Kısa ek yuvaya konan dev Boy Kapak diğer standart kapakları mikroskobik hale getirmesin
+    normal_scales = [
+        min(sw / wm, sh / hm)
+        for _, sw, sh, _, wm, hm in slot_pairs
+        if not (hm >= 1750.0 and sh < 0.35)
+    ]
+    uniform_s = min(normal_scales) if normal_scales else min(all_scales)
+
+    for s_idx, sw, sh, sval, wm, hm in slot_pairs:
+        item_s = min(uniform_s, sw / wm, sh / hm)
+        stage_w_pct = max(8.0, min(100.0, ((item_s * wm) / sw) * 100.0))
+        stage_h_pct = max(8.0, min(100.0, ((item_s * hm) / sh) * 100.0))
+        items[s_idx]["_stage_w_pct"] = round(stage_w_pct, 3)
+        items[s_idx]["_stage_h_pct"] = round(stage_h_pct, 3)
+        items[s_idx]["_slot_valign"] = sval or "center"
+        _ACTIVE_SLOT_PROPORTIONS[s_idx] = (round(stage_w_pct, 3), round(stage_h_pct, 3), sval or "center")
+
+    meta["items"] = items
+    return meta
+
+
 def build_series_catalog_pdf(series_json_path: Path, out_dir: Path) -> Path:
     meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
-    html_str = render_catalog_html(meta, out_dir)
+    meta = enrich_items_with_slot_proportions(meta)
+    try:
+        html_str = render_catalog_html(meta, out_dir)
+    finally:
+        _ACTIVE_SLOT_PROPORTIONS.clear()
 
     html_path = out_dir / "catalog_spread.html"
     pdf_path = out_dir / f"{meta['series_slug']}.pdf"
@@ -723,7 +879,10 @@ def build_series_catalog_pdf(series_json_path: Path, out_dir: Path) -> Path:
     h_mm = f"{int(CATALOG_PAGE_MM['height'])}mm"
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        try:
+            browser = p.chromium.launch(headless=True)
+        except Exception:
+            browser = p.chromium.launch(channel="msedge", headless=True)
         try:
             page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=2)
             page.goto(html_path.resolve().as_uri(), wait_until="load")

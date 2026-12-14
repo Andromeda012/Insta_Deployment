@@ -1,4 +1,5 @@
 @echo off
+setlocal enabledelayedexpansion
 chcp 65001 >nul
 cd /d "%~dp0"
 title Global Mobilya - Modul 9 & Kapak Katalog Fabrikasi (Yerel RTX 5070 Ti)
@@ -25,8 +26,9 @@ for /f "delims=" %%B in ('dir /b /s "C:\ComfyUI\blender\blender.exe" 2^>nul') do
 echo [1/3] AI Sahne Giydirme (Gemini API - Google AI) hazirlaniyor...
 echo       Not: Varsayilan giydirme Gemini API ile calisir (ComfyUI port 8188 opsiyoneldir).
 
-echo [2/3] Son surum Modul 9 Yerel Koprusu (bridge.py) ERP'den esitleniyor...
-curl.exe -fsSL -m 8 "https://erp.globalkapakmobilya.com/Module%%209/local-kit/bridge.py" -o "%TEMP%\m9_bridge_sync.py" >nul 2>&1
+echo [2/3] Son surum Modul 9 Yerel Koprusu (bridge.py) ve katalog betikleri ERP'den esitleniyor...
+set "CB=t=%RANDOM%%RANDOM%"
+curl.exe -fsSL -m 10 -H "Cache-Control: no-cache" "https://erp.globalkapakmobilya.com/Module%%209/local-kit/bridge.py?%CB%" -o "%TEMP%\m9_bridge_sync.py" >nul 2>&1
 if exist "%TEMP%\m9_bridge_sync.py" (
   findstr /C:"Module9LocalHandler" "%TEMP%\m9_bridge_sync.py" >nul 2>&1
   if not errorlevel 1 (
@@ -34,6 +36,36 @@ if exist "%TEMP%\m9_bridge_sync.py" (
     echo       Guncel bridge.py indirildi.
   )
   del /Q "%TEMP%\m9_bridge_sync.py" >nul 2>&1
+)
+
+if not exist "%FACTORY_DIR%..\.git" (
+  for %%F in (
+    "config.py"
+    "run_catalog_pipeline.py"
+    "utils\series_loader.py"
+    "scripts\blender_render.py"
+    "scripts\build_catalog.py"
+    "scripts\gemini_generate.py"
+    "templates\layouts\a_2li_klasik.json"
+    "templates\layouts\a_4lu_standart.json"
+    "templates\layouts\a_4lu_varyasyon_yan_yana.json"
+    "templates\layouts\a_5li_genis.json"
+    "templates\layouts\b_4lu_model_grid.json"
+    "templates\layouts\c_davlumbaz_odak.json"
+    "templates\layouts\d_teknik_aksesuar_grid.json"
+  ) do (
+    set "REL_F=%%~F"
+    set "URL_F=!REL_F:\=/!"
+    curl.exe -fsSL -m 8 -H "Cache-Control: no-cache" "https://erp.globalkapakmobilya.com/catalog-factory/!URL_F!?%CB%" -o "%TEMP%\cf_sync.tmp" >nul 2>&1
+    if exist "%TEMP%\cf_sync.tmp" (
+      for %%A in ("%TEMP%\cf_sync.tmp") do if %%~zA GTR 200 (
+        for %%D in ("%FACTORY_DIR%%%~F") do if not exist "%%~dpD" mkdir "%%~dpD" >nul 2>&1
+        copy /Y "%TEMP%\cf_sync.tmp" "%FACTORY_DIR%%%~F" >nul
+      )
+      del /Q "%TEMP%\cf_sync.tmp" >nul 2>&1
+    )
+  )
+  echo       Katalog motor betikleri ve dizgi sablonlari senkronize edildi.
 )
 
 if not exist "%BRIDGE_SCRIPT%" (

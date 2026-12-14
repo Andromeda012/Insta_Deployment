@@ -4464,6 +4464,7 @@ window.downloadCatalogKitZip = async function () {
       { path: 'templates/rooms/klasik_mermer_mutfak_layout.json', url: '/catalog-factory/templates/rooms/klasik_mermer_mutfak_layout.json', binary: false },
       { path: 'templates/layouts/a_2li_klasik.json', url: '/catalog-factory/templates/layouts/a_2li_klasik.json', binary: false },
       { path: 'templates/layouts/a_4lu_standart.json', url: '/catalog-factory/templates/layouts/a_4lu_standart.json', binary: false },
+      { path: 'templates/layouts/a_4lu_varyasyon_yan_yana.json', url: '/catalog-factory/templates/layouts/a_4lu_varyasyon_yan_yana.json', binary: false },
       { path: 'templates/layouts/a_5li_genis.json', url: '/catalog-factory/templates/layouts/a_5li_genis.json', binary: false },
       { path: 'templates/layouts/b_4lu_model_grid.json', url: '/catalog-factory/templates/layouts/b_4lu_model_grid.json', binary: false },
       { path: 'templates/layouts/c_davlumbaz_odak.json', url: '/catalog-factory/templates/layouts/c_davlumbaz_odak.json', binary: false },
@@ -4501,13 +4502,104 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-function readFileAsDataUrlPromise(file) {
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.14-v5';
+const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
+const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
+const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
+
+function arrayBufferToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  const chunk = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function readFileAsDataUrlPromise(file, fallbackBuf) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
-    fr.onload = () => resolve(String(fr.result || ''));
-    fr.onerror = () => reject(new Error(`${file.name} okunamadı`));
+    fr.onload = () => {
+      const out = String(fr.result || '');
+      if (out.includes(',') && (out.split(',')[1] || '').length > 0) {
+        resolve(out);
+      } else if (fallbackBuf && fallbackBuf.byteLength > 0) {
+        resolve(`data:application/octet-stream;base64,${arrayBufferToBase64(fallbackBuf)}`);
+      } else {
+        reject(new Error(`${file.name} boş okundu`));
+      }
+    };
+    fr.onerror = () => {
+      if (fallbackBuf && fallbackBuf.byteLength > 0) {
+        resolve(`data:application/octet-stream;base64,${arrayBufferToBase64(fallbackBuf)}`);
+      } else {
+        reject(new Error(`${file.name} okunamadı`));
+      }
+    };
     fr.readAsDataURL(file);
   });
+}
+
+function detectStlDimensionsMm(buf, isDrawerType) {
+  if (!buf || buf.byteLength < 84) return null;
+  const view = new DataView(buf);
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  let count = 0;
+
+  // Önce binary STL mi kontrol et (80 başlık + 4 byte üçgen sayısı + 50*N byte)
+  const triCount = view.getUint32(80, true);
+  const expectedLen = 84 + triCount * 50;
+  const headerStr = new TextDecoder('ascii', { fatal: false }).decode(buf.slice(0, Math.min(256, buf.byteLength)));
+  const isLikelyBinary = triCount > 0 && triCount < 5000000 && Math.abs(expectedLen - buf.byteLength) <= 4 && !/^solid\s+[\s\S]*facet\s+normal/i.test(headerStr);
+
+  if (isLikelyBinary) {
+    const step = triCount > 60000 ? Math.ceil(triCount / 60000) : 1;
+    for (let i = 0; i < triCount; i += step) {
+      const base = 84 + i * 50;
+      for (let v = 1; v <= 3; v++) {
+        const off = base + v * 12;
+        const x = view.getFloat32(off, true);
+        const y = view.getFloat32(off + 4, true);
+        const z = view.getFloat32(off + 8, true);
+        if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+          count++;
+        }
+      }
+    }
+  } else if (/vertex\s+/i.test(headerStr) || buf.byteLength < 25 * 1024 * 1024) {
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+    const re = /vertex\s+([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const x = parseFloat(m[1]), y = parseFloat(m[2]), z = parseFloat(m[3]);
+      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+        count++;
+        if (count > 250000) break;
+      }
+    }
+  }
+
+  if (count < 3 || !Number.isFinite(minX)) return null;
+  let spans = [maxX - minX, maxY - minY, maxZ - minZ].sort((a, b) => a - b);
+  if (spans[2] <= 0) return null;
+  // Metre cinsinden STL (< 4 m) gelirse mm'ye çevir; cm (10..260?) hariç standart CAD mm (80..2800) doğrudan alınır
+  let factor = 1;
+  if (spans[2] > 0.08 && spans[2] < 3.5) factor = 1000;
+  else if (spans[2] >= 3.5 && spans[2] < 80) return null; // Belirsiz birim (cm vs çok küçük parça) -> kullanıcı değerini bozma
+  spans = spans.map(s => Math.round(s * factor));
+  const [dMm, midMm, longMm] = spans;
+  if (longMm < 80 || longMm > 2800 || midMm < 60) return null;
+  return isDrawerType
+    ? { w: longMm, h: midMm, d: Math.max(8, Math.min(280, dMm)) }
+    : { w: midMm, h: longMm, d: Math.max(8, Math.min(280, dMm)) };
 }
 
 const CF_VARIATION_TYPES = [
@@ -4614,25 +4706,25 @@ window.renderCatalogVariationsList = function () {
     const hasFile = Boolean(v.dataUrl || v.filename);
     const isCodeMode = cfTemplateType === 'B' || cfTemplateType === 'D';
     return `
-      <div class="cf-var-row ${hasFile ? 'has-file' : ''}">
+      <div class="cf-var-row ${hasFile ? 'has-file' : ''}" ondragover="event.preventDefault();this.style.borderColor='var(--gold)';this.style.background='rgba(245,158,11,0.08)';" ondragleave="this.style.borderColor='';this.style.background='';" ondrop="handleCatalogVarDrop(event, ${idx}, this)">
         <div class="cf-var-top">
           <strong style="font-size:11.5px;color:var(--gold);min-width:24px;">#${idx + 1}</strong>
           <select class="select" style="flex:1;min-width:135px;padding:5px 8px;font-size:11.5px;" onchange="changeCatalogVarType(${idx}, this.value)">
             ${CF_VARIATION_TYPES.map(t => `<option value="${t.key}" ${v.variation_type === t.key ? 'selected' : ''}>${m7EscapeAttr(t.label)}</option>`).join('')}
           </select>
-          ${isCodeMode ? `<input type="text" class="input" style="width:92px;padding:5px 7px;font-size:11.5px;" placeholder="${m7EscapeAttr(mainCode)}" value="${m7EscapeAttr(v.code)}" oninput="cfVariations[${idx}].code=this.value">` : ''}
-          <input type="number" class="input" style="width:62px;padding:5px 6px;font-size:11.5px;" title="Genişlik (mm)" value="${Number(v.width_mm) || spec.w}" oninput="cfVariations[${idx}].width_mm=Number(this.value)||450">
+          ${isCodeMode ? `<input type="text" class="input" style="width:92px;padding:5px 7px;font-size:11.5px;" placeholder="${m7EscapeAttr(mainCode)}" value="${m7EscapeAttr(v.code)}" oninput="updateCatalogVarField(${idx},'code',this.value)">` : ''}
+          <input type="number" class="input" style="width:62px;padding:5px 6px;font-size:11.5px;" title="Genişlik (mm)" value="${Number(v.width_mm) || spec.w}" oninput="updateCatalogVarField(${idx},'width_mm',this.value)">
           <span style="color:var(--muted);font-size:11px;">×</span>
-          <input type="number" class="input" style="width:62px;padding:5px 6px;font-size:11.5px;" title="Yükseklik (mm)" value="${Number(v.height_mm) || spec.h}" oninput="cfVariations[${idx}].height_mm=Number(this.value)||720">
+          <input type="number" class="input" style="width:62px;padding:5px 6px;font-size:11.5px;" title="Yükseklik (mm)" value="${Number(v.height_mm) || spec.h}" oninput="updateCatalogVarField(${idx},'height_mm',this.value)">
           <span style="color:var(--muted);font-size:10.5px;">mm</span>
         </div>
 
         <div class="cf-var-sub">
-          <button type="button" class="cf-mini-btn" style="${hasFile ? 'border-color:#10b981;color:#6ee7b7;' : 'border-color:var(--gold);color:var(--gold);'}" onclick="document.getElementById('cfVarFile_${idx}').click()">
-            ${hasFile ? `📐 ${m7EscapeAttr(v.filename)}` : '📐 .STL / .GLB / .PNG Seç'}
+          <button type="button" class="cf-mini-btn" style="${hasFile ? 'border-color:#10b981;color:#6ee7b7;' : 'border-color:var(--gold);color:var(--gold);'}" title="Dosya seçin veya bu satıra sürükleyip bırakın" onclick="document.getElementById('cfVarFile_${idx}').click()">
+            ${hasFile ? `📐 ${m7EscapeAttr(v.filename)}` : '📐 .STL / .GLB / .OBJ / .PNG Seç'}
           </button>
-          <input type="file" id="cfVarFile_${idx}" accept=".stl,.glb,.png,.jpg,.jpeg,.webp,.STL,.GLB,.PNG" style="display:none;" onchange="handleCatalogVarFile(${idx}, this.files[0])">
-          ${cfTemplateType === 'D' ? `<input type="text" class="input" style="width:120px;padding:3px 6px;font-size:11px;" placeholder="Eksen / Not" value="${m7EscapeAttr(v.notes)}" oninput="cfVariations[${idx}].notes=this.value">` : ''}
+          <input type="file" id="cfVarFile_${idx}" accept=".stl,.glb,.gltf,.obj,.fbx,.ply,.png,.jpg,.jpeg,.webp,.STL,.GLB,.GLTF,.OBJ,.FBX,.PLY,.PNG" style="display:none;" onchange="handleCatalogVarFile(${idx}, this.files[0])">
+          ${cfTemplateType === 'D' ? `<input type="text" class="input" style="width:120px;padding:3px 6px;font-size:11px;" placeholder="Eksen / Not" value="${m7EscapeAttr(v.notes)}" oninput="updateCatalogVarField(${idx},'notes',this.value)">` : ''}
           <button type="button" class="cf-mini-btn ${v.rotate_deg ? 'active' : ''}" onclick="cycleCatalogVarRot(${idx})">↻ ${v.rotate_deg}°</button>
           <button type="button" class="cf-mini-btn ${v.flip_front ? 'active' : ''}" onclick="toggleCatalogVarFlip(${idx})">${v.flip_front ? '⇄ Ters' : '⇄ Ön'}</button>
           <div style="margin-left:auto;display:flex;gap:4px;">
@@ -4692,38 +4784,89 @@ window.seedFourGridVariations = function () {
   window.renderCatalogVariationsList();
 };
 
+window.updateCatalogVarField = function (idx, field, val) {
+  const row = cfVariations[idx];
+  if (!row) return;
+  if (field === 'width_mm') {
+    const n = Number(val);
+    if (Number.isFinite(n) && n > 0) row.width_mm = n;
+    row._customDims = true;
+    window.refreshLayoutEditorIfOpen();
+  } else if (field === 'height_mm') {
+    const n = Number(val);
+    if (Number.isFinite(n) && n > 0) row.height_mm = n;
+    row._customDims = true;
+    window.refreshLayoutEditorIfOpen();
+  } else if (field === 'code' || field === 'notes') {
+    row[field] = String(val ?? '');
+  }
+};
+
 window.changeCatalogVarType = function (idx, newType) {
   const row = cfVariations[idx];
   if (!row) return;
   const oldSpec = CF_VAR_MAP[row.variation_type] || CF_VAR_MAP.kapak;
   const newSpec = CF_VAR_MAP[newType] || CF_VAR_MAP.kapak;
   row.variation_type = newType;
-  if (Number(row.width_mm) === oldSpec.w) row.width_mm = newSpec.w;
-  if (Number(row.height_mm) === oldSpec.h) row.height_mm = newSpec.h;
+  if (!row._customDims || Number(row.width_mm) === oldSpec.w) row.width_mm = newSpec.w;
+  if (!row._customDims || Number(row.height_mm) === oldSpec.h) row.height_mm = newSpec.h;
   row.depth_mm = newSpec.d;
   window.renderCatalogVariationsList();
+  refreshLayoutEditorIfOpen();
+};
+
+window.handleCatalogVarDrop = function (ev, idx, el) {
+  ev.preventDefault();
+  if (el) { el.style.borderColor = ''; el.style.background = ''; }
+  const files = ev.dataTransfer && ev.dataTransfer.files;
+  if (files && files[0]) window.handleCatalogVarFile(idx, files[0]);
 };
 
 window.handleCatalogVarFile = async function (idx, file) {
   const inp = document.getElementById(`cfVarFile_${idx}`);
   const row = cfVariations[idx];
   if (!row || !file) return;
-  if (!/\.(stl|glb|png|jpg|jpeg|webp)$/i.test(file.name || '')) {
-    alert('Geçerli bir .stl, .glb veya şeffaf .png dosyası seçin.');
+  const cleanName = String(file.name || '').trim();
+  if (CF_UNSUPPORTED_CAD_RE.test(cleanName)) {
+    alert(`"${cleanName}" doğrudan CAD çizim formatında.\n\nLütfen CAD programınızdan (SolidWorks / AutoCAD / Fusion / Rhino) modeli .STL veya .GLB olarak dışa aktarıp yükleyin.`);
+    if (inp) inp.value = '';
+    return;
+  }
+  if (!CF_MODEL_EXT_RE.test(cleanName)) {
+    alert(`"${cleanName}" desteklenmiyor.\n\nLütfen geçerli bir .stl, .glb, .gltf, .obj, .fbx, .ply veya şeffaf .png dosyası seçin.`);
+    if (inp) inp.value = '';
+    return;
+  }
+  if (!file.size || file.size <= 0) {
+    alert(`"${cleanName}" dosyası boş (0 byte). Geçerli bir 3B model seçin.`);
     if (inp) inp.value = '';
     return;
   }
   try {
     const buf = await file.arrayBuffer();
-    const memFile = new File([buf], file.name, { type: file.type || 'application/octet-stream' });
-    const dataUrl = await readFileAsDataUrlPromise(memFile);
-    row.filename = file.name;
-    row.size = file.size;
+    if (!buf || buf.byteLength <= 0) {
+      throw new Error('Dosya içeriği boş okundu');
+    }
+    const memFile = new File([buf], cleanName, { type: file.type || 'application/octet-stream' });
+    const dataUrl = await readFileAsDataUrlPromise(memFile, buf);
+    row.filename = cleanName;
+    row.size = buf.byteLength;
     row.dataUrl = dataUrl;
-    if (/\.(png|jpg|jpeg|webp)$/i.test(file.name)) row.renderedUrl = dataUrl;
+    if (CF_IMAGE_EXT_RE.test(cleanName)) {
+      row.renderedUrl = dataUrl;
+    } else if (/\.stl$/i.test(cleanName) && !row._customDims) {
+      const isDrawer = row.variation_type === 'cekmece' || row.variation_type === 'dar_cekmece';
+      const stlDims = detectStlDimensionsMm(buf, isDrawer);
+      if (stlDims) {
+        row.width_mm = stlDims.w;
+        row.height_mm = stlDims.h;
+        row.depth_mm = stlDims.d;
+      }
+    }
     window.renderCatalogVariationsList();
+    refreshLayoutEditorIfOpen();
   } catch (err) {
-    alert(`${file.name} okunamadı: ${err.message}`);
+    alert(`${cleanName} okunamadı: ${err.message}`);
   } finally {
     if (inp) inp.value = '';
   }
@@ -4851,41 +4994,51 @@ function populateCatalogPresetDropdown() {
   const sel = document.getElementById('cfLayoutPreset');
   if (!sel) return;
   const n = cfVariations.length;
+  const vSet = new Set(cfVariations.map(v => v.variation_type));
+  const hasTallOrDrawer = vSet.has('boy_kapak') || vSet.has('cekmece') || vSet.has('dar_cekmece');
   const matching = cfLayoutPresetsCache.filter(p => String(p.template_type || 'A').toUpperCase() === cfTemplateType);
   const others = cfLayoutPresetsCache.filter(p => String(p.template_type || 'A').toUpperCase() !== cfTemplateType);
+
+  const rankPreset = p => {
+    let score = Math.abs(Number(p.recommended_count || 0) - n) * 10;
+    if (cfTemplateType === 'A' && n === 4) {
+      if (!hasTallOrDrawer && p.id === 'a_4lu_varyasyon_yan_yana') score -= 5;
+      if (hasTallOrDrawer && p.id === 'a_4lu_standart') score -= 5;
+    }
+    return score;
+  };
+
   const sorted = [
-    ...matching.sort((a, b) => {
-      const da = Math.abs(Number(a.recommended_count || 0) - n);
-      const db = Math.abs(Number(b.recommended_count || 0) - n);
-      return da - db;
-    }),
+    ...matching.sort((a, b) => rankPreset(a) - rankPreset(b)),
     ...others
   ];
 
   if (!sorted.length) return;
   const prev = sel.value;
-  sel.innerHTML = sorted.map(p => {
-    const isExact = String(p.template_type || 'A').toUpperCase() === cfTemplateType && Number(p.recommended_count || 0) === n;
+  sel.innerHTML = sorted.map((p, sIdx) => {
+    const isTop = String(p.template_type || 'A').toUpperCase() === cfTemplateType && sIdx === 0;
+    const isExact = isTop || (String(p.template_type || 'A').toUpperCase() === cfTemplateType && Number(p.recommended_count || 0) === n);
     const prefix = isExact ? '✨ ' : (String(p.template_type || 'A').toUpperCase() === cfTemplateType ? '📐 ' : '📎 ');
-    const badge = isExact ? ' (Tam Uyumlu)' : '';
+    const badge = isTop ? ' (Önerilen)' : (isExact ? ' (Tam Uyumlu)' : '');
     return `<option value="${m7EscapeAttr(p.id)}">${prefix}${m7EscapeAttr(p.name || p.id)}${badge}</option>`;
   }).join('');
 
-  if (prev && matching.some(p => p.id === prev)) {
+  if (prev && matching.some(p => p.id === prev) && !(!hasTallOrDrawer && n === 4 && prev === 'a_4lu_standart')) {
     sel.value = prev;
   } else if (matching.length) {
-    // En iyi eşleşen ilk alt şablonu seç
     sel.value = matching[0].id;
   }
 }
 
 window.onCatalogPresetChange = function () {
   cfWorkingCustomLayout = null;
+  refreshLayoutEditorIfOpen();
 };
 
 async function loadDefaultRemoteLayoutPresets() {
   const ids = [
     'a_2li_klasik',
+    'a_4lu_varyasyon_yan_yana',
     'a_4lu_standart',
     'a_5li_genis',
     'b_4lu_model_grid',
@@ -4967,6 +5120,7 @@ function ensureSlotsInLayoutCopy(layoutObj) {
       y: Number(y.toFixed(4)),
       w: isGrid && cfTemplateType === 'B' ? 0.20 : 0.24,
       h: isGrid ? 0.20 : 0.24,
+      valign: 'bottom',
       callout_side: 'bottom',
       callout_mode: isGrid ? 'code_dim' : 'bracket_en',
       callout_angle: 0,
@@ -5025,12 +5179,51 @@ function computeEditorScale() {
   return Math.min(0.86, Math.min(availW, availH) / 794);
 }
 
+window.refreshLayoutEditorIfOpen = function refreshLayoutEditorIfOpen() {
+  const modal = document.getElementById('cfLayoutEditorModal');
+  if (modal && modal.classList.contains('open')) {
+    renderLayoutEditorStage();
+  }
+};
+
+function computeEditorSlotProportions(layout) {
+  const result = {};
+  if (!layout || layout.proportional_mm === false) return result;
+  const pairs = [];
+  (layout.elements || []).forEach(el => {
+    if (!el || el.kind !== 'piece_slot' || el.visible === false) return;
+    const sIdx = Number(el.slot_index || 0);
+    const v = cfVariations[sIdx];
+    if (!v) return;
+    const spec = CF_VAR_MAP[v.variation_type] || CF_VAR_MAP.kapak;
+    const wm = Math.max(10, Number(v.width_mm) || spec.w);
+    const hm = Math.max(10, Number(v.height_mm) || spec.h);
+    const sw = Math.max(0.02, Number(el.w) || 0.2);
+    const sh = Math.max(0.02, Number(el.h) || 0.2);
+    pairs.push({ sIdx, sw, sh, wm, hm, valign: el.valign || '' });
+  });
+  if (!pairs.length) return result;
+
+  const allScales = pairs.map(p => Math.min(p.sw / p.wm, p.sh / p.hm));
+  const normalScales = pairs.filter(p => !(p.hm >= 1750 && p.sh < 0.35)).map(p => Math.min(p.sw / p.wm, p.sh / p.hm));
+  const uniformS = normalScales.length ? Math.min(...normalScales) : Math.min(...allScales);
+
+  pairs.forEach(p => {
+    const itemS = Math.min(uniformS, p.sw / p.wm, p.sh / p.hm);
+    const wPct = Math.max(8, Math.min(100, ((itemS * p.wm) / p.sw) * 100));
+    const hPct = Math.max(8, Math.min(100, ((itemS * p.hm) / p.sh) * 100));
+    result[p.sIdx] = { wPct, hPct, valign: p.valign || 'center' };
+  });
+  return result;
+}
+
 function renderLayoutEditorStage() {
   const layout = getOrBuildWorkingLayout();
   const page = document.getElementById('cfLePageCanvas');
   const scaler = document.getElementById('cfLeScaler');
   const chipsEl = document.getElementById('cfLeElementsChips');
   if (!page || !scaler) return;
+  const slotPropsMap = computeEditorSlotProportions(layout);
 
   const scale = computeEditorScale();
   scaler.style.width = `${Math.round(794 * scale)}px`;
@@ -5137,12 +5330,23 @@ function renderLayoutEditorStage() {
       const coHtml = side !== 'none'
         ? `<div style="position:absolute;${side === 'bottom' ? 'top:102%;left:0;right:0;text-align:center;' : (side === 'left' ? 'right:104%;top:45%;white-space:nowrap;' : (side === 'right' ? 'left:104%;top:45%;white-space:nowrap;' : 'bottom:102%;left:0;right:0;text-align:center;'))}font-family:${cfFontCss(el.font_family)};font-size:${Math.max(8, el.font_size_pt || 9)}pt;color:${el.color || '#0F172A'};font-weight:700;pointer-events:none;">${m7EscapeAttr(coText)}</div>`
         : '';
-      div.innerHTML = rUrl
+      const pm = slotPropsMap[idx];
+      const stageW = pm ? `${pm.wPct.toFixed(2)}%` : '100%';
+      const stageH = pm ? `${pm.hPct.toFixed(2)}%` : '100%';
+      const valignMode = el.valign || (pm && pm.valign) || 'center';
+      const flexJustify = valignMode === 'bottom' ? 'flex-end' : (valignMode === 'top' ? 'flex-start' : 'center');
+      const innerContent = rUrl
         ? `<img src="${rUrl}" style="width:100%;height:100%;object-fit:contain;pointer-events:none;display:block;" alt="">${coHtml}`
-        : `<div style="width:100%;height:100%;border:1.5px dashed ${v ? spec.color : '#94A3B8'};background:${v ? spec.fill : 'rgba(148,163,184,0.12)'};display:flex;flex-direction:column;align-items:center;justify-content:center;color:#0F172A;font-size:11px;font-weight:700;text-align:center;padding:4px;">
+        : `<div style="width:100%;height:100%;box-sizing:border-box;border:1.5px dashed ${v ? spec.color : '#94A3B8'};background:${v ? spec.fill : 'rgba(148,163,184,0.12)'};display:flex;flex-direction:column;align-items:center;justify-content:center;color:#0F172A;font-size:10.5px;font-weight:700;text-align:center;padding:4px;overflow:hidden;">
              <span>#${idx + 1} ${m7EscapeAttr(spec.label)}</span>
-             <span style="font-size:9.5px;font-weight:500;color:#475569;">${v ? `${v.width_mm}×${v.height_mm} mm` : 'Boş slot'}</span>
+             <span style="font-size:9px;font-weight:500;color:#475569;">${v ? `${v.width_mm}×${v.height_mm} mm` : 'Boş slot'}</span>
            </div>${coHtml}`;
+      div.innerHTML = `
+        <div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:${flexJustify};pointer-events:none;">
+          <div style="position:relative;width:${stageW};height:${stageH};display:flex;align-items:center;justify-content:center;pointer-events:none;">
+            ${innerContent}
+          </div>
+        </div>`;
     }
 
     const resizer = document.createElement('div');
@@ -5871,7 +6075,7 @@ window.downloadCatalogSeriesInputZip = async function () {
   const form = readCatalogFormMeta();
   const hasAnyFile = cfVariations.some(v => Boolean(v.dataUrl));
   if (!form.modelCode) return alert('Lütfen Model Kodu girin (örn: GK-400).');
-  if (!hasAnyFile) return alert('Önce en az 1 adet .stl / .glb / .png dosyası yükleyin.');
+  if (!hasAnyFile) return alert('Önce en az 1 adet .stl / .glb / .obj / .png dosyası yükleyin.');
 
   const safeCode = form.modelCode.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   const safeSeries = form.seriesName ? m7Slugify(form.seriesName).replace(/-/g, '_') : '';
@@ -5886,7 +6090,7 @@ window.downloadCatalogSeriesInputZip = async function () {
     const v = cfVariations[i];
     let fname = '';
     if (v.dataUrl && v.filename) {
-      const m = v.filename.match(/\.(stl|glb|png|jpg|jpeg|webp)$/i);
+      const m = v.filename.match(CF_MODEL_EXT_RE);
       const ext = (m ? m[0] : '.stl').toLowerCase();
       fname = `${v.id}_${v.variation_type}${ext}`;
       sub.file(fname, v.dataUrl.split(',')[1] || '', { base64: true });
@@ -5973,7 +6177,11 @@ window.refreshCatalogFactoryStatus = async function () {
       const gBadge = st.gemini_ready
         ? `✨ Gemini AI hazır (${m7EscapeAttr(st.gemini_model || 'gemini-3.1-flash-image-preview')})`
         : '⚠️ Gemini Key eksik (sağ üstten 🔑 API Key kaydedin)';
-      envInfo.innerHTML = `<span>${fBadge}</span><span>•</span><span>${bBadge}</span><span>•</span><span>${gBadge}</span>`;
+      const isBridgeCurrent = st.bridge_version === EXPECTED_CATALOG_BRIDGE_VERSION;
+      const vWarn = !isBridgeCurrent
+        ? `<div style="margin-top:6px;padding:7px 10px;border-radius:8px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fde68a;font-size:11.5px;">⚠️ Yerel köprü (<code>bridge.py</code>) eski sürümde (${m7EscapeAttr(st.bridge_version || 'eski')}). Güncel 3B model yükleme ve orantılı sayfa düzeni için yerel köprü penceresini kapatıp <strong>2_BASLAT_KATALOG_KOPRUSU.bat</strong> dosyasını yeniden çalıştırın.</div>`
+        : '';
+      envInfo.innerHTML = `<span>${fBadge}</span><span>•</span><span>${bBadge}</span><span>•</span><span>${gBadge}</span>${vWarn}`;
     }
     if (Array.isArray(st.room_templates) && st.room_templates.length) {
       cfRoomTemplatesCache = st.room_templates;

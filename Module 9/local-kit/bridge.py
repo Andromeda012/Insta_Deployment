@@ -886,8 +886,12 @@ def fallback_scene_boxes(piece_count_hint: int):
 
 
 def load_module9_html() -> bytes:
+    repo_local = HERE.parent / "index.html"
+    if (HERE.parent.parent / ".git").exists() and repo_local.exists():
+        return repo_local.read_bytes()
     try:
-        fresh = http_bytes(REMOTE_HTML_URL, timeout=3)
+        bust_url = f"{REMOTE_HTML_URL}?t={int(time.time())}"
+        fresh = http_bytes(bust_url, timeout=4)
         if b"<html" in fresh.lower() and b"module" in fresh.lower():
             try:
                 (HERE / "index.html").write_bytes(fresh)
@@ -896,7 +900,7 @@ def load_module9_html() -> bytes:
             return fresh
     except Exception:
         pass
-    for p in [HERE / "index.html", HERE.parent / "index.html"]:
+    for p in [HERE / "index.html", repo_local]:
         if p.exists():
             return p.read_bytes()
     raise RuntimeError("index.html bulunamadı ve canlı sunucuya erişilemedi.")
@@ -1115,12 +1119,18 @@ def list_catalog_room_templates(factory_dir: Path | None) -> list[dict]:
     return rooms
 
 
+CATALOG_BRIDGE_VERSION = "2026.12.14-v5"
+CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
+CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+
 def build_catalog_status(req_gemini_key: str = ""):
     factory_dir = find_catalog_factory_dir()
     blender_exe = find_blender_exe_local()
     flux_info = inspect_flux_comfy_status()
     effective_gkey = (req_gemini_key or "").strip() or load_saved_gemini_key() or os.environ.get("GEMINI_API_KEY", "").strip()
     gemini_info = {
+        "bridge_version": CATALOG_BRIDGE_VERSION,
         "gemini_ready": len(effective_gkey) > 10,
         "gemini_model": "gemini-3.1-flash-image-preview",
         "ai_engine_default": "gemini",
@@ -1148,7 +1158,7 @@ def build_catalog_status(req_gemini_key: str = ""):
         for entry in sorted(in_root.iterdir(), key=lambda p: p.name.lower()):
             if not entry.is_dir() or entry.name.startswith("."):
                 continue
-            models = [f.name for f in entry.iterdir() if f.is_file() and (f.suffix.lower() in (".stl", ".glb") or f.name == "meta.json")]
+            models = [f.name for f in entry.iterdir() if f.is_file() and (f.suffix.lower() in CATALOG_MODEL_EXTS or f.name == "meta.json")]
             if not models:
                 continue
             urls = build_catalog_series_urls(factory_dir, entry.name)
@@ -1889,12 +1899,29 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     series_dir.mkdir(parents=True, exist_ok=True)
 
                     items_in = body.get("items") if isinstance(body.get("items"), list) else []
-                    saved_items = []
+                    # Geriye dönük uyumluluk: eski istemcilerden body['files'] gelirse items formatına dönüştür
+                    if not items_in and isinstance(body.get("files"), list):
+                        for idx, fobj in enumerate(body["files"]):
+                            if isinstance(fobj, dict):
+                                items_in.append({
+                                    "id": f"v{idx + 1}",
+                                    "variation_type": fobj.get("variation_type") or "kapak",
+                                    "filename": fobj.get("filename") or fobj.get("name") or "",
+                                    "base64": fobj.get("base64") or fobj.get("dataUrl") or "",
+                                })
 
-                    # Eski item_* dosyalarını sadece yeni dosya listesi gönderildiyse ve sıfırdan yenile açıksa temizle
+                    saved_items = []
+                    rejected_files = []
+                    allowed_ext_re = r"\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$"
+
                     if items_in and not only_pdf:
+                        preserve_names = {
+                            Path(str(it.get("existing_file") or "")).name
+                            for it in items_in
+                            if isinstance(it, dict) and str(it.get("existing_file") or "").strip()
+                        }
                         for old_f in series_dir.glob("v*_*.*"):
-                            if old_f.suffix.lower() in (".stl", ".glb", ".png", ".jpg", ".jpeg", ".webp"):
+                            if old_f.suffix.lower() in (CATALOG_MODEL_EXTS + CATALOG_IMAGE_EXTS) and old_f.name not in preserve_names:
                                 old_f.unlink(missing_ok=True)
 
                         for idx, it in enumerate(items_in):
@@ -1905,24 +1932,35 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                             saved_model_fname = ""
                             saved_png_fname = ""
 
-                            raw_fname = Path(str(it.get("filename") or "")).name
-                            b64_data = str(it.get("base64") or "")
+                            raw_fname = Path(str(it.get("filename") or "").strip()).name
+                            b64_data = str(it.get("base64") or "").strip()
                             if b64_data and raw_fname:
-                                m_ext = re.search(r"\.(stl|glb|png|jpg|jpeg|webp)$", raw_fname, flags=re.IGNORECASE)
+                                m_ext = re.search(allowed_ext_re, raw_fname, flags=re.IGNORECASE)
                                 if m_ext:
                                     ext = m_ext.group(0).lower()
                                     _, raw_bytes = strip_data_url(b64_data)
                                     if raw_bytes:
                                         out_fname = f"{it_id}_{vtype}{ext}"
                                         (series_dir / out_fname).write_bytes(raw_bytes)
-                                        if ext in (".stl", ".glb"):
+                                        if ext in CATALOG_MODEL_EXTS:
                                             saved_model_fname = out_fname
                                         else:
                                             saved_png_fname = out_fname
+                                    else:
+                                        rejected_files.append(f"{raw_fname} (boş/okunamayan veri)")
+                                else:
+                                    rejected_files.append(f"{raw_fname} (desteklenmeyen uzantı)")
+                            elif raw_fname and not b64_data and not it.get("existing_file"):
+                                rejected_files.append(f"{raw_fname} (dosya içeriği aktarılamadı)")
 
-                            # Eğer sadece PDF yenileniyorsa ve dosya daha önce diskteyse onu koru
+                            # Eğer dosya daha önce diskteyse ve mevcut korunduysa onu kullan
                             if not saved_model_fname and not saved_png_fname and it.get("existing_file"):
-                                saved_model_fname = Path(str(it["existing_file"])).name
+                                ex_name = Path(str(it["existing_file"])).name
+                                if (series_dir / ex_name).exists():
+                                    if Path(ex_name).suffix.lower() in CATALOG_MODEL_EXTS:
+                                        saved_model_fname = ex_name
+                                    else:
+                                        saved_png_fname = ex_name
 
                             saved_items.append({
                                 "id": it_id,
@@ -1939,6 +1977,15 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                                 "file": saved_model_fname,
                                 "png_file": saved_png_fname,
                             })
+
+                        has_valid_saved = any(bool(s.get("file") or s.get("png_file")) for s in saved_items)
+                        if not has_valid_saved:
+                            detail = ("; ".join(rejected_files)) if rejected_files else "Dosya verisi boş geldi"
+                            self.send_json(400, {
+                                "ok": False,
+                                "error": f"Geçerli bir 3B model (.stl/.glb/.obj) veya görsel (.png) yüklenemedi: {detail}",
+                            })
+                            return
 
                     # Şablon C özel yüklenmiş yakın-odak davlumbaz fotoğrafı
                     hood_filename = ""
