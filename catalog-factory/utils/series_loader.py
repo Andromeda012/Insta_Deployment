@@ -264,6 +264,10 @@ def resolve_series_metadata(
     model_code, series_name = parse_folder_name(series_dir.name)
     models_info = discover_3d_models(series_dir)
 
+    primary_rooms = [r for r in rooms if r.get("is_primary") or r["name"].startswith("mutfak_")]
+    pool_rooms = primary_rooms or rooms
+    default_room = pool_rooms[series_index % len(pool_rooms)]["name"] if pool_rooms else "mutfak_01_ada_vitrin"
+
     resolved = {
         "series_dir": str(series_dir),
         "series_slug": slugify_series(series_dir.name),
@@ -274,7 +278,7 @@ def resolve_series_metadata(
         "color_name": DEFAULT_SERIES_CONFIG["color_name"],
         "color_hex": DEFAULT_SERIES_CONFIG["color_hex"],
         "finishes": dict(DEFAULT_SERIES_CONFIG["finishes"]),
-        "room_template": rooms[series_index % len(rooms)]["name"] if rooms else "modern_ada_mutfak",
+        "room_template": default_room,
         "page_start_number": DEFAULT_SERIES_CONFIG["page_start_base"] + (series_index * 2),
         "template_type": DEFAULT_SERIES_CONFIG["template_type"],
         "layout_preset": "",
@@ -327,6 +331,9 @@ def resolve_series_metadata(
     resolved["template_type"] = str(resolved["template_type"] or "A").upper()
     if resolved["template_type"] not in {"A", "B", "C", "D"}:
         resolved["template_type"] = "A"
+    if resolved["template_type"] == "C" and not (resolved.get("has_manual_meta_json") and raw_meta.get("room_template")):
+        if any(r["name"] == "davlumbaz_odak_mutfak" for r in rooms):
+            resolved["room_template"] = "davlumbaz_odak_mutfak"
 
     # Davlumbaz özel görseli (varsa mutfak yerine doğrudan veya ek olarak kullanılır)
     hood_raw = resolved.get("hood_image") or ""

@@ -1,0 +1,28 @@
+{
+    "slots":  [
+                  {
+                      "y":  0.618,
+                      "w":  0.151,
+                      "h":  0.214,
+                      "piece":  "standart_kapak",
+                      "x":  0.501
+                  },
+                  {
+                      "y":  0.618,
+                      "w":  0.151,
+                      "h":  0.214,
+                      "piece":  "standart_kapak",
+                      "x":  0.654
+                  },
+                  {
+                      "y":  0.618,
+                      "w":  0.155,
+                      "h":  0.214,
+                      "piece":  "standart_kapak",
+                      "x":  0.807
+                  }
+              ],
+    "strict_mask_lock":  false,
+    "image_width":  1024,
+    "image_height":  1024
+}

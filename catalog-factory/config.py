@@ -186,6 +186,29 @@ STUDIO_RENDER_SETTINGS = {
     "engine": os.environ.get("BLENDER_ENGINE", "CYCLES"),
 }
 
+# Varsayılan sahne giydirme motoru ('gemini' | 'comfy') & Gemini Image API ayarları
+AI_ENGINE_DEFAULT = os.environ.get("CATALOG_AI_ENGINE", "gemini").strip().lower() or "gemini"
+
+GEMINI_CONFIG = {
+    "base_url": os.environ.get("GEMINI_API_BASE", "https://generativelanguage.googleapis.com/v1beta").rstrip("/"),
+    "image_models": ["gemini-3.1-flash-image-preview", "gemini-2.5-flash-image"],
+    "qa_model": "gemini-2.5-flash",
+    "timeout_sec": int(os.environ.get("GEMINI_TIMEOUT_SEC", "150")),
+    "enable_vision_qa": os.environ.get("CATALOG_GEMINI_QA", "1").strip() != "0",
+}
+
+ROOM_DISPLAY_META = {
+    "mutfak_01_ada_vitrin": {"label": "Modern Ada & Vitrin", "is_primary": True, "order": 1},
+    "mutfak_02_loft_mese": {"label": "Endüstriyel Loft & Meşe", "is_primary": True, "order": 2},
+    "mutfak_03_ankastre_ada": {"label": "Ankastre Kule & Ada", "is_primary": True, "order": 3},
+    "mutfak_04_monolitik_nis": {"label": "Monolitik Traverten Niş", "is_primary": True, "order": 4},
+    "mutfak_05_simetrik_galeri": {"label": "Simetrik Galeri & Ön Ada", "is_primary": True, "order": 5},
+    "davlumbaz_odak_mutfak": {"label": "Davlumbaz Odak (Yakın)", "is_primary": False, "order": 6},
+    "modern_ada_mutfak": {"label": "Modern Ada Mutfak (Eski)", "is_primary": False, "order": 7},
+    "klasik_mermer_mutfak": {"label": "Klasik Mermer Mutfak (Eski)", "is_primary": False, "order": 8},
+    "nordic_minimal_mutfak": {"label": "Nordic Minimal Mutfak (Eski)", "is_primary": False, "order": 9},
+}
+
 CONTROL_MAP_SETTINGS = {
     "width": 1024,
     "height": 1280,
@@ -286,12 +309,17 @@ def discover_room_templates() -> list[dict]:
             continue
         layout_path = TEMPLATES_ROOMS_DIR / f"{stem}_layout.json"
         seen_names.add(stem)
+        rmeta = ROOM_DISPLAY_META.get(stem, {})
         rooms.append({
             "name": stem,
+            "label": rmeta.get("label") or stem.replace("_", " ").title(),
+            "order": int(rmeta.get("order", 50)),
+            "is_primary": bool(rmeta.get("is_primary", stem.startswith("mutfak_"))),
             "image_path": str(p),
             "mask_path": str(mask_path),
             "layout_path": str(layout_path) if layout_path.exists() else "",
         })
+    rooms.sort(key=lambda r: (r["order"], r["name"].lower()))
     return rooms
 
 

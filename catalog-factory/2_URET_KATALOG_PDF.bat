@@ -27,19 +27,7 @@ if exist "%VENV_PY%" (
 
 for /f "delims=" %%B in ('dir /b /s "C:\ComfyUI\blender\blender.exe" 2^>nul') do set "BLENDER_EXE=%%B"
 
-echo [1/3] ComfyUI (http://127.0.0.1:8188) kontrol ediliyor...
-curl.exe -s -m 2 http://127.0.0.1:8188/system_stats >nul 2>&1
-if errorlevel 1 (
-  if exist "%COMFY_PY%" (
-    echo [1/3] ComfyUI arka planda baslatiliyor...
-    start "ComfyUI RTX 5070 Ti" /D "%COMFY_DIR%" cmd /k python_embeded\python.exe -s ComfyUI\main.py --windows-standalone-build --listen 127.0.0.1 --port 8188 --lowvram
-    timeout /t 12 /nobreak >nul
-  ) else (
-    echo [UYARI] ComfyUI 8188 portunda kapali ve C:\ComfyUI bulunamadi.
-  )
-) else (
-  echo [1/3] ComfyUI hazir.
-)
+echo [1/3] AI Sahne Giydirme (Varsayilan: Gemini API - ComfyUI istege bagli)...
 
 echo [2/3] Katalog uretim boru hatti baslatiliyor (%PY_BIN%)...
 "%PY_BIN%" "%FACTORY_DIR%run_catalog_pipeline.py" %*

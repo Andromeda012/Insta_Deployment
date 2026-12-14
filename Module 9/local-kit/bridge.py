@@ -1066,6 +1066,19 @@ def list_catalog_layout_presets(factory_dir: Path | None) -> list[dict]:
     return presets
 
 
+ROOM_META_OVERRIDES = {
+    "mutfak_01_ada_vitrin": ("Modern Ada & Vitrin", 1, True),
+    "mutfak_02_loft_mese": ("Endüstriyel Loft & Meşe", 2, True),
+    "mutfak_03_ankastre_ada": ("Ankastre Kule & Ada", 3, True),
+    "mutfak_04_monolitik_nis": ("Monolitik Traverten Niş", 4, True),
+    "mutfak_05_simetrik_galeri": ("Simetrik Galeri & Ön Ada", 5, True),
+    "davlumbaz_odak_mutfak": ("Davlumbaz Odak (Yakın)", 6, False),
+    "modern_ada_mutfak": ("Modern Ada Mutfak (Eski)", 7, False),
+    "klasik_mermer_mutfak": ("Klasik Mermer Mutfak (Eski)", 8, False),
+    "nordic_minimal_mutfak": ("Nordic Minimal Mutfak (Eski)", 9, False),
+}
+
+
 def list_catalog_room_templates(factory_dir: Path | None) -> list[dict]:
     if not factory_dir:
         return []
@@ -1080,25 +1093,38 @@ def list_catalog_room_templates(factory_dir: Path | None) -> list[dict]:
             continue
         stem = img_path.stem
         layout_path = rooms_dir / f"{stem}_layout.json"
-        layout_data = {"image_width": 864, "image_height": 1152, "slots": []}
+        layout_data = {"image_width": 1024, "image_height": 1024, "slots": []}
         if layout_path.exists():
             try:
                 layout_data = json.loads(layout_path.read_text(encoding="utf-8-sig"))
             except Exception:
                 pass
+        meta_ov = ROOM_META_OVERRIDES.get(stem)
+        label = meta_ov[0] if meta_ov else stem.replace("_", " ").replace("-", " ").title()
+        order = meta_ov[1] if meta_ov else 50
+        is_primary = meta_ov[2] if meta_ov else True
         rooms.append({
             "name": stem,
-            "label": stem.replace("_", " ").replace("-", " ").title(),
+            "label": label,
+            "order": order,
+            "is_primary": is_primary,
             "image_url": f"/catalog-factory/templates/rooms/{urllib.parse.quote(img_path.name)}?t={int(img_path.stat().st_mtime)}",
             "layout": layout_data,
         })
+    rooms.sort(key=lambda r: (r.get("order", 50), r["name"].lower()))
     return rooms
 
 
-def build_catalog_status():
+def build_catalog_status(req_gemini_key: str = ""):
     factory_dir = find_catalog_factory_dir()
     blender_exe = find_blender_exe_local()
     flux_info = inspect_flux_comfy_status()
+    effective_gkey = (req_gemini_key or "").strip() or load_saved_gemini_key() or os.environ.get("GEMINI_API_KEY", "").strip()
+    gemini_info = {
+        "gemini_ready": len(effective_gkey) > 10,
+        "gemini_model": "gemini-3.1-flash-image-preview",
+        "ai_engine_default": "gemini",
+    }
     if not factory_dir:
         return {
             "ok": True,
@@ -1107,6 +1133,7 @@ def build_catalog_status():
             "blender_exe": blender_exe,
             "python_exe": find_catalog_python(None),
             **flux_info,
+            **gemini_info,
             "existing_series": [],
             "room_templates": [],
             "layout_presets": [],
@@ -1142,6 +1169,7 @@ def build_catalog_status():
         "blender_exe": blender_exe,
         "python_exe": py_exe,
         **flux_info,
+        **gemini_info,
         "existing_series": existing,
         "room_templates": list_catalog_room_templates(factory_dir),
         "layout_presets": list_catalog_layout_presets(factory_dir),
@@ -1149,13 +1177,22 @@ def build_catalog_status():
     }
 
 
-def start_catalog_job(factory_dir: Path, target_series: str = "", force: bool = False, skip_comfy: bool = False, only_pdf: bool = False, skip_merge: bool = True):
+def start_catalog_job(
+    factory_dir: Path,
+    target_series: str = "",
+    force: bool = False,
+    skip_comfy: bool = False,
+    only_pdf: bool = False,
+    skip_merge: bool = True,
+    ai_engine: str = "gemini",
+    gemini_api_key: str = "",
+):
     job_id = f"cf_{uuid.uuid4().hex[:10]}"
     py_exe = find_catalog_python(factory_dir)
     blender_exe = find_blender_exe_local()
     script_path = factory_dir / "run_catalog_pipeline.py"
 
-    cmd = [py_exe, str(script_path)]
+    cmd = [py_exe, str(script_path), "--ai-engine", ai_engine or "gemini"]
     if target_series:
         cmd.extend(["--series", target_series])
     if blender_exe:
@@ -1163,7 +1200,7 @@ def start_catalog_job(factory_dir: Path, target_series: str = "", force: bool = 
     if force and not only_pdf:
         cmd.append("--force")
     if skip_comfy:
-        cmd.append("--skip-comfy")
+        cmd.append("--skip-ai")
     if only_pdf:
         cmd.append("--only-pdf")
     if skip_merge:
@@ -1174,7 +1211,7 @@ def start_catalog_job(factory_dir: Path, target_series: str = "", force: bool = 
             "job_id": job_id,
             "status": "running",
             "series": target_series or "ALL",
-            "logs": [f"Başlatılıyor: {' '.join(cmd)}"],
+            "logs": [f"Başlatılıyor ({ai_engine.upper()}): {' '.join(cmd)}"],
             "returncode": None,
             "error": "",
             "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -1183,12 +1220,16 @@ def start_catalog_job(factory_dir: Path, target_series: str = "", force: bool = 
             "merged_pdf_url": "",
         }
 
+    effective_key = (gemini_api_key or "").strip() or load_saved_gemini_key() or os.environ.get("GEMINI_API_KEY", "").strip()
+
     def _worker():
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
         if blender_exe:
             env["BLENDER_EXE"] = blender_exe
+        if effective_key:
+            env["GEMINI_API_KEY"] = effective_key
         try:
             proc = subprocess.Popen(
                 cmd,
@@ -1337,7 +1378,8 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             action = (qs.get("action") or ["status"])[0].lower()
             if action == "catalog-status":
-                self.send_json(200, build_catalog_status())
+                req_gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip()
+                self.send_json(200, build_catalog_status(req_gemini_key=req_gkey))
                 return
             if action == "catalog-job":
                 job_id = (qs.get("id") or [""])[0].strip()
@@ -1750,7 +1792,15 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     return
 
                 layout_obj = {"image_width": img_w, "image_height": img_h, "slots": clean_slots}
-                (rooms_dir / f"{safe_name}_layout.json").write_text(
+                existing_layout_f = rooms_dir / f"{safe_name}_layout.json"
+                if existing_layout_f.exists():
+                    try:
+                        prev_l = json.loads(existing_layout_f.read_text(encoding="utf-8-sig"))
+                        if "strict_mask_lock" in prev_l:
+                            layout_obj["strict_mask_lock"] = bool(prev_l["strict_mask_lock"])
+                    except Exception:
+                        pass
+                existing_layout_f.write_text(
                     json.dumps(layout_obj, indent=2, ensure_ascii=False),
                     encoding="utf-8",
                 )
@@ -1820,8 +1870,9 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
 
                 run_all = bool(body.get("runAll"))
                 force = bool(body.get("force", True))
-                skip_comfy = bool(body.get("skipComfy"))
+                skip_comfy = bool(body.get("skipAi") or body.get("skipComfy"))
                 only_pdf = bool(body.get("onlyPdf"))
+                ai_engine = str(body.get("aiEngine") or "gemini").strip().lower() or "gemini"
                 target_series = ""
 
                 if not run_all:
@@ -1952,6 +2003,8 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     skip_comfy=skip_comfy,
                     only_pdf=only_pdf,
                     skip_merge=True,
+                    ai_engine=ai_engine,
+                    gemini_api_key=gkey,
                 )
                 self.send_json(200, {"ok": True, "job_id": job_id, "series": target_series or "ALL"})
                 return

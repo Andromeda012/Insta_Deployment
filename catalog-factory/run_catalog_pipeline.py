@@ -26,6 +26,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from config import (
+    AI_ENGINE_DEFAULT,
     BLENDER_SEARCH_PATHS,
     INPUT_DIR,
     MERGED_PDF_NAME,
@@ -35,7 +36,7 @@ from config import (
     discover_room_templates,
 )
 from scripts.build_catalog import build_series_catalog_pdf
-from scripts.comfy_generate import run_comfy_scene_generation
+from scripts.gemini_generate import run_gemini_scene_generation
 from utils.series_loader import resolve_series_metadata, scan_input_series
 
 
@@ -70,7 +71,13 @@ def find_blender_executable(override_path: str | None = None) -> str:
     )
 
 
-def run_blender_stage(blender_exe: str, series_json_path: Path, out_dir: Path, samples: int) -> None:
+def run_blender_stage(
+    blender_exe: str,
+    series_json_path: Path,
+    out_dir: Path,
+    samples: int,
+    only_doors_rgba: bool = False,
+) -> None:
     script = SCRIPTS_DIR / "blender_render.py"
     cmd = [
         blender_exe,
@@ -87,6 +94,8 @@ def run_blender_stage(blender_exe: str, series_json_path: Path, out_dir: Path, s
         "--samples",
         str(samples),
     ]
+    if only_doors_rgba:
+        cmd.append("--only-doors-rgba")
     print(f"[Blender] Çalıştırılıyor: {' '.join(cmd)}")
     subprocess.run(cmd, check=True)
 
@@ -143,10 +152,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", default=str(OUTPUT_DIR))
     parser.add_argument("--series", default=None, help="Sadece belirli bir seri klasör adını işle")
     parser.add_argument("--blender-path", default=None, help="blender.exe yolu")
+    parser.add_argument("--ai-engine", default=AI_ENGINE_DEFAULT, choices=["gemini", "comfy", "none"], help="Sahne giydirme motoru (varsayılan: gemini)")
+    parser.add_argument("--gemini-key", default=None, help="Gemini API Key (opsiyonel)")
     parser.add_argument("--comfy-url", default=None, help="ComfyUI API adresi (varsayılan http://127.0.0.1:8188)")
     parser.add_argument("--samples", type=int, default=STUDIO_RENDER_SETTINGS["samples"])
     parser.add_argument("--force", action="store_true", help="Mevcut çıktıları silmeden baştan üret")
-    parser.add_argument("--skip-comfy", action="store_true", help="ComfyUI aşamasını atla")
+    parser.add_argument("--skip-ai", action="store_true", help="AI sahne giydirmeyi atla (yalnızca Blender + PDF)")
+    parser.add_argument("--skip-comfy", action="store_true", help="Geriye dönük: AI sahne giydirmeyi atla")
     parser.add_argument("--only-pdf", action="store_true", help="Sadece HTML-to-PDF aşamasını ve sayfa önizlemelerini çalıştır")
     parser.add_argument("--skip-merge", action="store_true", help="Birleşik PDF oluşturma (yalnızca tekli model PDF'leri çıkar)")
     return parser.parse_args()
@@ -157,6 +169,8 @@ def main() -> int:
     in_dir = Path(args.input_dir).resolve()
     out_root = Path(args.output_dir).resolve()
     out_root.mkdir(parents=True, exist_ok=True)
+    ai_engine = str(args.ai_engine or AI_ENGINE_DEFAULT).lower()
+    skip_ai = bool(args.skip_ai or args.skip_comfy or ai_engine == "none")
 
     rooms = discover_room_templates()
     series_dirs = scan_input_series(in_dir)
@@ -170,7 +184,7 @@ def main() -> int:
     blender_exe = None
     if not args.only_pdf:
         blender_exe = find_blender_executable(args.blender_path)
-        print(f"[Sistem] Blender: {blender_exe}")
+        print(f"[Sistem] Blender: {blender_exe} | AI Motoru: {'Atlandı (3B Ön-Giydirme)' if skip_ai else ai_engine.upper()}")
         print(f"[Sistem] Mutfak Şablonları: {[r['name'] for r in rooms]}")
 
     series_pdfs: list[Path] = []
@@ -194,33 +208,45 @@ def main() -> int:
             f"{('-' + str(meta['page_right_number'])) if tpl_type == 'A' else ''} ==="
         )
 
-        # 1. Blender Stüdyo Parça Render'ları & (gerekiyorsa) 3B Mutfak Katmanı + Haritalar
+        # 1. Blender Stüdyo Parça Render'ları & (gerekiyorsa) 3B Mutfak Katmanı (+ Comfy modundaysa Depth/Canny)
         manifest_pieces = series_out / "pieces_manifest.json"
         doors_rgba_png = series_out / "kitchen_doors_rgba.png"
         precomp_png = series_out / "kitchen_precomp.png"
         depth_png = series_out / "depth_map.png"
         canny_png = series_out / "canny_map.png"
+        only_doors_rgba = ai_engine != "comfy"
 
         if not args.only_pdf:
+            has_maps = True if only_doors_rgba else (depth_png.exists() and canny_png.exists())
             has_blender_done = manifest_pieces.exists() and (
-                not needs_kitchen or (doors_rgba_png.exists() and depth_png.exists() and canny_png.exists())
+                not needs_kitchen or (doors_rgba_png.exists() and has_maps)
             )
             if args.force or not has_blender_done:
-                run_blender_stage(blender_exe, series_json, series_out, args.samples)
+                run_blender_stage(
+                    blender_exe,
+                    series_json,
+                    series_out,
+                    args.samples,
+                    only_doors_rgba=only_doors_rgba,
+                )
                 if needs_kitchen:
                     build_kitchen_precomposite(meta, series_out)
             else:
                 if needs_kitchen and not precomp_png.exists():
                     build_kitchen_precomposite(meta, series_out)
-                print("[Atlandı] Blender parça render'ları ve haritalar zaten mevcut.")
+                print("[Atlandı] Blender parça render'ları ve mutfak katmanı zaten mevcut.")
 
-        # 2. ComfyUI Sanal Mutfak Sahne Giydirme (yalnızca Şablon A veya özel fotoğraf yüklenmemiş Şablon C)
+        # 2. Gemini API (Varsayılan) veya ComfyUI ile Sanal Mutfak Sahne Giydirme
         kitchen_png = series_out / "kitchen_scene.png"
-        if needs_kitchen and not args.only_pdf and not args.skip_comfy:
+        if needs_kitchen and not args.only_pdf and not skip_ai:
             if args.force or not kitchen_png.exists():
-                run_comfy_scene_generation(series_json, series_out, args.comfy_url)
+                if ai_engine == "gemini":
+                    run_gemini_scene_generation(series_json, series_out, api_key_override=args.gemini_key, force=bool(args.force))
+                else:
+                    from scripts.comfy_generate import run_comfy_scene_generation
+                    run_comfy_scene_generation(series_json, series_out, args.comfy_url)
             else:
-                print("[Atlandı] ComfyUI mutfak sahnesi zaten mevcut.")
+                print(f"[Atlandı] {ai_engine.upper()} mutfak sahnesi zaten mevcut.")
 
         # 3. Playwright HTML-to-PDF Kare Dizgi (210×210 mm)
         pdf_path = series_out / f"{meta['series_slug']}.pdf"

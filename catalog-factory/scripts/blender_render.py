@@ -48,6 +48,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--samples", type=int, default=STUDIO_RENDER_SETTINGS["samples"])
     parser.add_argument("--width", type=int, default=STUDIO_RENDER_SETTINGS["width"])
     parser.add_argument("--height", type=int, default=STUDIO_RENDER_SETTINGS["height"])
+    parser.add_argument("--only-doors-rgba", action="store_true", help="Yalnızca kitchen_doors_rgba.png üret (Depth/Canny atla)")
     return parser.parse_args(argv)
 
 
@@ -1045,6 +1046,7 @@ def render_controlnet_maps(
     meta: dict,
     out_dir: Path,
     samples: int = 32,
+    only_doors_rgba: bool = False,
 ) -> None:
     """Output B: Mutfak şablonuna milimetrik hizalı 3B kapak katmanı (kitchen_doors_rgba.png),
     ControlNet Z-Depth (depth_map.png) ve Freestyle Canny (canny_map.png) üretir."""
@@ -1119,6 +1121,10 @@ def render_controlnet_maps(
     scene.render.filepath = str(doors_rgba_path)
     render_still_safe(scene)
     print(f"[Blender] Output B0 (3D Mutfak Kapak Katmanı) kaydedildi: {doors_rgba_path}")
+
+    if only_doors_rgba:
+        print("[Blender] Gemini API modu aktif — Depth/Canny harita renderları hızlandırma için atlandı.")
+        return
 
     # B0 ışıklarını kaldır, Depth ve Canny için saf siyah dünya kur
     for obj in list(bpy.data.objects):
@@ -1236,7 +1242,7 @@ def main() -> None:
     has_ready_hood = bool(meta.get("hood_image_path") and Path(meta["hood_image_path"]).exists())
     needs_kitchen = (tpl_type == "A") or (tpl_type == "C" and not has_ready_hood)
     if needs_kitchen and by_type:
-        render_controlnet_maps(by_type, meta, out_dir, samples=args.samples)
+        render_controlnet_maps(by_type, meta, out_dir, samples=args.samples, only_doors_rgba=bool(args.only_doors_rgba))
     else:
         print(f"[Blender] Şablon {tpl_type}: Yalnızca parça stüdyo render'ları üretildi (mutfak aşaması gerekli değil).")
 

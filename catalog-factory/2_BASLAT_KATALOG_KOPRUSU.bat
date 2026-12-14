@@ -22,18 +22,8 @@ if exist "%VENV_PY%" (
 
 for /f "delims=" %%B in ('dir /b /s "C:\ComfyUI\blender\blender.exe" 2^>nul') do set "BLENDER_EXE=%%B"
 
-echo [1/3] ComfyUI (RTX 5070 Ti - 127.0.0.1:8188) kontrol ediliyor...
-curl.exe -s -m 2 http://127.0.0.1:8188/system_stats >nul 2>&1
-if errorlevel 1 (
-  if exist "%COMFY_PY%" (
-    echo [1/3] ComfyUI baslatiliyor...
-    start "ComfyUI RTX 5070 Ti" /D "%COMFY_DIR%" cmd /k python_embeded\python.exe -s ComfyUI\main.py --windows-standalone-build --listen 127.0.0.1 --port 8188 --lowvram
-  ) else (
-    echo [UYARI] ComfyUI bulunamadi: %COMFY_DIR%
-  )
-) else (
-  echo [1/3] ComfyUI zaten 8188 portunda acik.
-)
+echo [1/3] AI Sahne Giydirme (Gemini API - Google AI) hazirlaniyor...
+echo       Not: Varsayilan giydirme Gemini API ile calisir (ComfyUI port 8188 opsiyoneldir).
 
 echo [2/3] Son surum Modul 9 Yerel Koprusu (bridge.py) ERP'den esitleniyor...
 curl.exe -fsSL -m 8 "https://erp.globalkapakmobilya.com/Module%%209/local-kit/bridge.py" -o "%TEMP%\m9_bridge_sync.py" >nul 2>&1
