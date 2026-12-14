@@ -129,6 +129,27 @@ def build_kitchen_precomposite(meta: dict, series_out: Path) -> None:
     if doors.size != base.size:
         doors = doors.resize(base.size, Image.Resampling.LANCZOS)
 
+    # Ön plandaki mermer ada tablası vb. engellerin üstüne kapak taşmasını piksel düzeyinde maskele (fg_occluders)
+    layout_path = Path((meta.get("room_assets") or {}).get("layout_path", ""))
+    if layout_path.exists():
+        try:
+            ldata = json.loads(layout_path.read_text(encoding="utf-8-sig"))
+            occluders = ldata.get("fg_occluders") or []
+            if occluders:
+                from PIL import ImageDraw
+                bw, bh = base.size
+                alpha_edit = doors.getchannel("A")
+                adraw = ImageDraw.Draw(alpha_edit)
+                for occ in occluders:
+                    ox1 = int(round(float(occ["x"]) * bw))
+                    oy1 = int(round(float(occ["y"]) * bh))
+                    ox2 = int(round((float(occ["x"]) + float(occ["w"])) * bw))
+                    oy2 = int(round((float(occ["y"]) + float(occ["h"])) * bh))
+                    adraw.rectangle([ox1, oy1, ox2, oy2], fill=0)
+                doors.putalpha(alpha_edit)
+        except Exception:
+            pass
+
     alpha = doors.getchannel("A")
     # 1. Hassas 3B kapak maskesi (camlı kapakların içi SİYAH kalır -> raflar %100 korunur!)
     door_mask_path = series_out / "door_mask.png"
@@ -266,7 +287,7 @@ def main() -> int:
                     build_kitchen_precomposite(meta, series_out)
                 print("[Atlandı] Blender parça render'ları ve mutfak katmanı zaten mevcut.")
 
-        # 2. Gemini API (Varsayılan) veya ComfyUI ile Sanal Mutfak Sahne Giydirme
+        # 2. ComfyUI (Varsayılan RTX 5070 Ti Flux.1 Dev + ControlNet) veya opsiyonel Gemini API sahne giydirme
         kitchen_png = series_out / "kitchen_scene.png"
         if needs_kitchen and not args.only_pdf and not skip_ai:
             if args.force or not kitchen_png.exists():
@@ -280,8 +301,15 @@ def main() -> int:
                         else:
                             raise
                 else:
-                    from scripts.comfy_generate import run_comfy_scene_generation
-                    run_comfy_scene_generation(series_json, series_out, args.comfy_url)
+                    from scripts.comfy_generate import ComfyUnavailableError, run_comfy_scene_generation
+                    try:
+                        run_comfy_scene_generation(series_json, series_out, args.comfy_url)
+                    except (ComfyUnavailableError, Exception) as cexc:
+                        if precomp_png.exists():
+                            print(f"[UYARI-COMFY] {cexc}")
+                            print("[Yedek] ComfyUI/Flux erişilemediği için Blender 3B ön-giydirme sahnesi (kitchen_precomp.png) ile Kare PDF oluşturuldu.")
+                        else:
+                            raise
             else:
                 print(f"[Atlandı] {ai_engine.upper()} mutfak sahnesi zaten mevcut.")
 

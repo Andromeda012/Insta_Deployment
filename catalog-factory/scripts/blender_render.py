@@ -264,6 +264,54 @@ def mesh_has_hollow_center(obj: bpy.types.Object) -> bool:
     return empty_zones >= 2
 
 
+def mesh_has_cad_recess_detail(obj: bpy.types.Object) -> bool:
+    """Özel yüklenen camlı/kare camlı STL'nin içinde CAD tarafından hazırlanmış oyuk/kayıt kabartması var mı kontrol eder."""
+    bmin, bmax = local_bounds(obj)
+    w = max(1e-6, bmax.x - bmin.x)
+    h = max(1e-6, bmax.z - bmin.z)
+    cx = (bmin.x + bmax.x) * 0.5
+    cz = (bmin.z + bmax.z) * 0.5
+    inner_ys = [
+        round(float(poly.center.y), 4)
+        for poly in obj.data.polygons
+        if abs(poly.center.x - cx) < w * 0.28 and abs(poly.center.z - cz) < h * 0.32 and poly.normal.y < -0.5
+    ]
+    # Ön bakan yüzeyler içinde en az 2 belirgin Y derinliği (> 1.5 mm fark) varsa CAD oyma/kayıt zaten mevcuttur
+    if len(inner_ys) >= 2 and (max(inner_ys) - min(inner_ys)) > 0.0015:
+        return True
+    return False
+
+
+def insert_recessed_cad_glass_overlay(door_obj: bpy.types.Object, target_w: float, target_h: float, target_d: float) -> bpy.types.Object:
+    """Gerçek CAD camlı/kare camlı STL geometrisini kesmeden, iç oyuk tabanının hemen önüne saten cam tabakası yerleştirir."""
+    bmin, bmax = local_bounds(door_obj)
+    cx = (bmin.x + bmax.x) * 0.5
+    cz = (bmin.z + bmax.z) * 0.5
+    inner_front_ys = [
+        float(poly.center.y)
+        for poly in door_obj.data.polygons
+        if abs(poly.center.x - cx) < target_w * 0.24 and abs(poly.center.z - cz) < target_h * 0.28 and poly.normal.y < -0.5
+    ]
+    # En gerideki ön bakan taban Y düzlemini bul (kayıt çıtaları bunun önünde kalır)
+    floor_y = max(inner_front_ys) if inner_front_ys else (-target_d * 0.42)
+    pane_y = min(-0.001, floor_y - 0.0007)
+
+    rail_x = min(target_w * 0.19, 0.078)
+    rail_z = min(target_h * 0.15, 0.078)
+    win_w = max(0.06, target_w - 2.0 * rail_x - 0.004)
+    win_h = max(0.06, target_h - 2.0 * rail_z - 0.004)
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, pane_y, target_h * 0.5))
+    pane = bpy.context.active_object
+    pane.name = f"GlassPane_{door_obj.name}"
+    pane.scale = (win_w, 0.0012, win_h)
+    apply_transforms(pane, scale=True)
+    pane.data.materials.append(build_glass_material())
+    pane.parent = door_obj
+    pane.matrix_parent_inverse = door_obj.matrix_world.inverted()
+    return pane
+
+
 def apply_transforms(obj: bpy.types.Object, location=False, rotation=True, scale=True) -> None:
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
@@ -347,11 +395,16 @@ def _remap_1d_preserve_borders(val: float, v_min: float, v_max: float, target_le
     return (out_min + new_margin) + t * inner_target_span
 
 
-def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 35.0) -> None:
+def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 22.0) -> None:
+    """CAD STL üçgenlerinde çapraz yüzey gölgelenmesini önlemek için düz panelleri düz (flat), yalnız ince kavis pahlarını yumuşak tutar."""
     if obj.type != "MESH":
         return
+    bmin, bmax = local_bounds(obj)
+    face_area_ref = max(1e-4, (bmax.x - bmin.x) * (bmax.z - bmin.z))
+    # Büyük düzlemsel yüzeyleri (kulp/çerçeve dış yüzeyi, iç göbek) kesinlikle flat bırak -> diyagonal üçgen lekesi oluşmaz
+    small_thresh = face_area_ref * 0.0012
     for p in obj.data.polygons:
-        p.use_smooth = True
+        p.use_smooth = bool(p.area < small_thresh)
     if hasattr(obj.data, "use_auto_smooth"):
         obj.data.use_auto_smooth = True
         obj.data.auto_smooth_angle = math.radians(angle_deg)
@@ -366,13 +419,13 @@ def build_glass_material(name: str = "Glazed_Door_Glass") -> bpy.types.Material:
     nt = ensure_node_tree(mat)
     nodes = nt.nodes
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
-    # Opak ipeksi füme/saten mimari cam (Cycles film_transparent üzerinde alfa gürültüsü üretmez)
-    set_bsdf_input(bsdf, ("Base Color",), (0.76, 0.83, 0.88, 1.0))
-    set_bsdf_input(bsdf, ("Metallic",), 0.12)
-    set_bsdf_input(bsdf, ("Roughness",), 0.10)
-    set_bsdf_input(bsdf, ("IOR",), 1.50)
-    set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.90)
-    set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.03)
+    # Net seçilebilir saten füme/buzlu mimari mavi-gri cam (Soft Gri lake #D8DCE0'dan açıkça ayrılır)
+    set_bsdf_input(bsdf, ("Base Color",), (0.56, 0.70, 0.79, 1.0))
+    set_bsdf_input(bsdf, ("Metallic",), 0.24)
+    set_bsdf_input(bsdf, ("Roughness",), 0.08)
+    set_bsdf_input(bsdf, ("IOR",), 1.52)
+    set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 1.0)
+    set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.025)
     set_bsdf_input(bsdf, ("Transmission Weight", "Transmission"), 0.0)
     set_bsdf_input(bsdf, ("Alpha",), 1.0)
     return mat
@@ -428,52 +481,81 @@ def cut_glass_window_and_insert_pane(
     target_d: float,
     variation_type: str = "camli",
     door_mat: bpy.types.Material | None = None,
+    insert_pane: bool = True,
 ) -> list[bpy.types.Object]:
-    """Camlı kapak için iç göbeği CNC serenini koruyarak oyar, cam paneli ve gerekiyorsa 4/6/8 kare kayıtlarını ekler."""
+    """Camlı kapak için iç göbeği 4 düzlem bmesh kesimiyle CNC serenini hiç bozmadan oyar."""
     rail_x = min(target_w * 0.21, 0.082)
     rail_z = min(target_h * 0.16, 0.082)
     win_w = max(0.08, target_w - 2.0 * rail_x)
     win_h = max(0.08, target_h - 2.0 * rail_z)
 
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.5, target_h * 0.5))
-    cutter = bpy.context.active_object
-    cutter.name = f"Cutter_{door_obj.name}"
-    cutter.scale = (win_w, target_d * 4.0, win_h)
-    apply_transforms(cutter, rotation=False, scale=True)
+    hx = win_w * 0.5
+    z0 = (target_h - win_h) * 0.5
+    z1 = (target_h + win_h) * 0.5
 
-    bool_mod = door_obj.modifiers.new(name="CutGlazedOpening", type="BOOLEAN")
-    bool_mod.operation = "DIFFERENCE"
-    if hasattr(bool_mod, "solver"):
-        bool_mod.solver = "EXACT"
-    bool_mod.object = cutter
+    bm = bmesh.new()
+    bm.from_mesh(door_obj.data)
+    planes = [
+        (Vector((-hx, 0.0, 0.0)), Vector((1.0, 0.0, 0.0))),
+        (Vector((hx, 0.0, 0.0)), Vector((1.0, 0.0, 0.0))),
+        (Vector((0.0, 0.0, z0)), Vector((0.0, 0.0, 1.0))),
+        (Vector((0.0, 0.0, z1)), Vector((0.0, 0.0, 1.0))),
+    ]
+    for p_co, p_no in planes:
+        geom = list(bm.verts) + list(bm.edges) + list(bm.faces)
+        bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=p_co, plane_no=p_no, clear_inner=False, clear_outer=False)
 
-    bpy.ops.object.select_all(action="DESELECT")
-    door_obj.select_set(True)
-    bpy.context.view_layer.objects.active = door_obj
-    try:
-        bpy.ops.object.modifier_apply(modifier=bool_mod.name)
-    except Exception:
-        # Blender 5.0+ ('FLOAT') ve 4.x ('FAST') fallback çözücüleri
-        for fallback_solver in ("FLOAT", "FAST"):
-            try:
-                bool_mod.solver = fallback_solver
-                bpy.ops.object.modifier_apply(modifier=bool_mod.name)
-                break
-            except Exception:
-                continue
-    bpy.data.objects.remove(cutter, do_unlink=True)
+    tol = 1e-4
+    del_faces = []
+    for f in bm.faces:
+        c = f.calc_center_median()
+        if (-hx + tol) < c.x < (hx - tol) and (z0 + tol) < c.z < (z1 - tol):
+            del_faces.append(f)
+    if del_faces:
+        bmesh.ops.delete(bm, geom=del_faces, context="FACES")
+    loose_verts = [v for v in bm.verts if not v.link_faces]
+    if loose_verts:
+        bmesh.ops.delete(bm, geom=loose_verts, context="VERTS")
 
-    # İç cam levhası
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.45, target_h * 0.5))
-    pane = bpy.context.active_object
-    pane.name = f"GlassPane_{door_obj.name}"
-    pane.scale = (win_w + 0.008, 0.004, win_h + 0.008)
-    apply_transforms(pane, scale=True)
-    pane.data.materials.append(build_glass_material())
-    pane.parent = door_obj
-    pane.matrix_parent_inverse = door_obj.matrix_world.inverted()
+    bm.normal_update()
+    bm.to_mesh(door_obj.data)
+    bm.free()
 
-    created = [pane]
+    created: list[bpy.types.Object] = []
+
+    # Açılan pencerenin 4 iç yan kenarını temiz bir lambalı iç seren çerçevesiyle kapat
+    recess_y = -target_d * 0.5
+    bezel_t = 0.0022
+    bezel_d = max(0.008, target_d * 0.96)
+    frame_bars = [
+        ("InnerL", (-hx - bezel_t * 0.5, recess_y, target_h * 0.5), (bezel_t, bezel_d, win_h)),
+        ("InnerR", (hx + bezel_t * 0.5, recess_y, target_h * 0.5), (bezel_t, bezel_d, win_h)),
+        ("InnerB", (0.0, recess_y, z0 - bezel_t * 0.5), (win_w, bezel_d, bezel_t)),
+        ("InnerT", (0.0, recess_y, z1 + bezel_t * 0.5), (win_w, bezel_d, bezel_t)),
+    ]
+    for b_suffix, loc, sc in frame_bars:
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+        fb = bpy.context.active_object
+        fb.name = f"FrameBezel_{door_obj.name}_{b_suffix}"
+        fb.scale = sc
+        apply_transforms(fb, scale=True)
+        if door_mat is not None:
+            fb.data.materials.append(door_mat)
+        fb.parent = door_obj
+        fb.matrix_parent_inverse = door_obj.matrix_world.inverted()
+        created.append(fb)
+
+    if insert_pane:
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.42, target_h * 0.5))
+        pane = bpy.context.active_object
+        pane.name = f"GlassPane_{door_obj.name}"
+        pane.scale = (max(0.04, win_w - 0.002), 0.0028, max(0.04, win_h - 0.002))
+        apply_transforms(pane, scale=True)
+        pane.data.materials.append(build_glass_material())
+        pane.parent = door_obj
+        pane.matrix_parent_inverse = door_obj.matrix_world.inverted()
+        created.append(pane)
+
     created.extend(_build_mullion_grid(door_obj, win_w, win_h, target_h, target_d, variation_type, door_mat))
     return created
 
@@ -488,6 +570,7 @@ def clone_and_resize_door(
     make_glazed: bool = False,
     variation_type: str = "kapak",
     door_mat: bpy.types.Material | None = None,
+    insert_pane: bool = True,
 ) -> tuple[bpy.types.Object, list[bpy.types.Object]]:
     """Ana kapak modelinden yeni kapak üretir (yerel mesh sınırlarını kullanır; konum kayması yapmaz)."""
     mesh_copy = src_obj.data.copy()
@@ -520,20 +603,23 @@ def clone_and_resize_door(
     extras: list[bpy.types.Object] = []
     if make_glazed:
         if mesh_has_hollow_center(new_obj):
-            # Gerçek camli_kapak.stl zaten ortası açık geldiyse kesme, yalnızca iç cam levhası ekle
-            rail_x = min(target_w * 0.21, 0.082)
-            rail_z = min(target_h * 0.16, 0.082)
-            win_w = max(0.08, target_w - 2.0 * rail_x)
-            win_h = max(0.08, target_h - 2.0 * rail_z)
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.45, target_h * 0.5))
-            pane = bpy.context.active_object
-            pane.name = f"GlassPane_{new_obj.name}"
-            pane.scale = (win_w + 0.008, 0.004, win_h + 0.008)
-            apply_transforms(pane, scale=True)
-            pane.data.materials.append(build_glass_material())
-            pane.parent = new_obj
-            pane.matrix_parent_inverse = new_obj.matrix_world.inverted()
-            extras.append(pane)
+            if insert_pane:
+                rail_x = min(target_w * 0.21, 0.082)
+                rail_z = min(target_h * 0.16, 0.082)
+                win_w = max(0.08, target_w - 2.0 * rail_x)
+                win_h = max(0.08, target_h - 2.0 * rail_z)
+                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.42, target_h * 0.5))
+                pane = bpy.context.active_object
+                pane.name = f"GlassPane_{new_obj.name}"
+                pane.scale = (max(0.04, win_w - 0.002), 0.0028, max(0.04, win_h - 0.002))
+                apply_transforms(pane, scale=True)
+                pane.data.materials.append(build_glass_material())
+                pane.parent = new_obj
+                pane.matrix_parent_inverse = new_obj.matrix_world.inverted()
+                extras.append(pane)
+        elif (not preserve_frame_9slice) and insert_pane and mesh_has_cad_recess_detail(new_obj):
+            # Kullanıcının yüklediği gerçek 4/6 kare veya camlı CAD modelinin oyma/kayıtlarını kesme -> yalnızca cam tabanı ekle
+            extras.append(insert_recessed_cad_glass_overlay(new_obj, target_w, target_h, target_d))
         else:
             extras.extend(
                 cut_glass_window_and_insert_pane(
@@ -543,6 +629,7 @@ def clone_and_resize_door(
                     target_d,
                     variation_type=variation_type,
                     door_mat=door_mat,
+                    insert_pane=insert_pane,
                 )
             )
     set_smooth_sharp(new_obj)
@@ -636,7 +723,7 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
     lp = wnt.nodes.new("ShaderNodeLightPath")
     bg_light = wnt.nodes.new("ShaderNodeBackground")
     bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_light.inputs[1].default_value = 0.18
+    bg_light.inputs[1].default_value = 0.34
     bg_cam = wnt.nodes.new("ShaderNodeBackground")
     bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
     bg_cam.inputs[1].default_value = 1.0
@@ -663,9 +750,9 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
         lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
         bpy.context.collection.objects.link(lobj)
 
-    add_area_light("Softbox_Key_Left", (-2.8, -2.2, 2.0), (70, 0, -52), 62.0, 1.4, (1.0, 0.99, 0.97))
-    add_area_light("Softbox_Fill_Right", (2.8, -2.6, 1.0), (84, 0, 44), 26.0, 2.4, (0.96, 0.98, 1.0))
-    add_area_light("Softbox_Top_Rim", (0.0, -1.2, 3.6), (26, 0, 0), 28.0, 2.0, (1.0, 1.0, 1.0))
+    add_area_light("Softbox_Key_Left", (-2.6, -2.5, 1.9), (74, 0, -45), 60.0, 1.8, (1.0, 0.99, 0.98))
+    add_area_light("Softbox_Fill_Right", (2.6, -2.6, 1.1), (82, 0, 42), 38.0, 2.6, (0.98, 0.99, 1.0))
+    add_area_light("Softbox_Top_Rim", (0.0, -1.6, 3.4), (30, 0, 0), 26.0, 2.2, (1.0, 1.0, 1.0))
 
 
 def _clear_lights_and_cameras() -> None:
@@ -1103,20 +1190,45 @@ def build_template_door_meshes(
     aspect = map_w / max(1, map_h)
     placed: list[bpy.types.Object] = []
 
+    # Ön plan ada / alt dolapların arka duvar kapaklarıyla aynı Y düzleminde Z-fighting (siyah kare) yapmasını önle
+    fg_flags = [False] * len(slots)
+    for i, a in enumerate(slots):
+        ax0, ay0, ax1, ay1 = float(a["x"]), float(a["y"]), float(a["x"]) + float(a["w"]), float(a["y"]) + float(a["h"])
+        for j, b in enumerate(slots):
+            if i == j:
+                continue
+            bx0, by0, bx1, by1 = float(b["x"]), float(b["y"]), float(b["x"]) + float(b["w"]), float(b["y"]) + float(b["h"])
+            if min(ax1, bx1) - max(ax0, bx0) > 0.002 and min(ay1, by1) - max(ay0, by0) > 0.002:
+                if ay1 > by1 + 0.002 or (abs(ay1 - by1) <= 0.002 and i > j):
+                    fg_flags[i] = True
+
     for idx, sl in enumerate(slots):
-        picked = pick_room_slot_source(sl, idx, slots, by_type)
+        piece_key = str(sl.get("piece", "standart_kapak")).strip().lower()
+        is_vitrine = piece_key in {"camli_kapak", "camli", "4karecam", "6karecam", "8karecam"} or bool(sl.get("vitrine_frame_only"))
+        if is_vitrine:
+            # Vitrin yuvalarında arkadaki rafları korumak için solid kapak çerçevesini temiz oyup camı açık bırak
+            picked = (
+                by_type.get("kapak", [None])[0]
+                or by_type.get("standart_kapak", [None])[0]
+                or pick_room_slot_source(sl, idx, slots, by_type)
+            )
+        else:
+            picked = pick_room_slot_source(sl, idx, slots, by_type)
         if not picked:
             continue
         src_obj, _ = picked
-        piece_key = str(sl.get("piece", "standart_kapak"))
 
-        target_w = float(sl["w"]) * aspect
-        target_h = float(sl["h"])
+        # Bitişik kapaklar arasında ~2mm doğal derz boşluğu bırak
+        gap = 0.0022
+        target_w = max(0.02, float(sl["w"]) * aspect - gap)
+        target_h = max(0.02, float(sl["h"]) - gap)
         target_d = 0.065 if piece_key == "davlumbaz" else 0.018
 
         cx = (float(sl["x"]) + float(sl["w"]) * 0.5 - 0.5) * aspect
-        cz_bottom = 0.5 - (float(sl["y"]) + float(sl["h"]))
+        cz_bottom = 0.5 - (float(sl["y"]) + float(sl["h"])) + gap * 0.5
+        slot_y = -0.028 if fg_flags[idx] else 0.0
 
+        base_mat = src_obj.data.materials[0] if src_obj.data.materials else None
         clone_obj, _extras = clone_and_resize_door(
             src_obj,
             target_w,
@@ -1124,10 +1236,19 @@ def build_template_door_meshes(
             target_d,
             f"RoomSlot_{idx}_{piece_key}",
             preserve_frame_9slice=(piece_key != "davlumbaz"),
-            make_glazed=False,
+            make_glazed=is_vitrine,
+            variation_type="6karecam" if piece_key == "6karecam" else ("4karecam" if piece_key == "4karecam" else "camli"),
+            door_mat=base_mat,
+            insert_pane=False,
         )
-        clone_obj.location = (cx, 0.0, cz_bottom)
+        if base_mat is not None:
+            clone_obj.data.materials.clear()
+            clone_obj.data.materials.append(base_mat)
+        clone_obj.location = (cx, slot_y, cz_bottom)
+        if sl.get("rot_z_deg"):
+            clone_obj.rotation_euler = (0.0, 0.0, math.radians(float(sl["rot_z_deg"])))
         placed.append(clone_obj)
+        placed.extend(_extras)
 
     return map_w, map_h, placed
 
@@ -1301,7 +1422,7 @@ def render_controlnet_maps(
     view_layer = bpy.context.view_layer
     view_layer.use_freestyle = True
     fs = view_layer.freestyle_settings
-    fs.crease_angle = math.radians(138.0)
+    fs.crease_angle = math.radians(158.0)
     while len(fs.linesets) > 0:
         fs.linesets.remove(fs.linesets[0])
     ls = fs.linesets.new("CatalogCannyLines")

@@ -798,26 +798,100 @@ def enrich_items_with_slot_proportions(meta: dict) -> dict:
         for e in elements
         if isinstance(e, dict) and e.get("kind") == "piece_slot"
     }
-    cols = 4 if tpl == "B" else 3
-    existing_count = sum(1 for e in elements if isinstance(e, dict) and e.get("kind") == "piece_slot")
-    for idx in range(len(items)):
-        if idx in used_indices:
-            continue
-        row = existing_count // cols
-        col = existing_count % cols
-        existing_count += 1
-        x = (0.06 + col * 0.23) if tpl in {"B", "D"} else min(0.72, 0.29 + col * 0.22)
-        y = min(0.70, (0.16 if tpl in {"B", "D"} else 0.14) + row * 0.25)
-        elements.append({
-            "kind": "piece_slot",
-            "slot_index": idx,
-            "x": x,
-            "y": y,
-            "w": 0.20 if tpl == "B" else 0.24,
-            "h": 0.20 if tpl in {"B", "D"} else 0.24,
-            "valign": "bottom",
-            "visible": True,
-        })
+    missing = [idx for idx in range(len(items)) if idx not in used_indices]
+    if missing:
+        if tpl == "A" and not isinstance(meta.get("custom_layout"), dict):
+            # Mevcut yuvaların üstüne çakışmayı önlemek için tüm varyasyonları 2 temiz satıra dağıt
+            non_slots = [e for e in elements if not (isinstance(e, dict) and e.get("kind") == "piece_slot")]
+            first_slot = next((e for e in elements if isinstance(e, dict) and e.get("kind") == "piece_slot"), {})
+            base_slot_style = {
+                k: first_slot[k]
+                for k in ("callout_side", "callout_mode", "callout_angle", "font_family", "font_size_pt", "color")
+                if k in first_slot
+            }
+            top_idxs = []
+            bot_idxs = []
+            for idx, it in enumerate(items):
+                vt = str(it.get("variation_type") or "")
+                w_m = float(it.get("width_mm") or 450)
+                h_m = float(it.get("height_mm") or 720)
+                if vt in {"cekmece", "dar_cekmece", "aksesuar"} or w_m > h_m * 1.15:
+                    bot_idxs.append(idx)
+                else:
+                    top_idxs.append(idx)
+            if not bot_idxs and len(top_idxs) > 4:
+                split_at = (len(top_idxs) + 1) // 2
+                bot_idxs = top_idxs[split_at:]
+                top_idxs = top_idxs[:split_at]
+            elif not top_idxs and len(bot_idxs) > 3:
+                split_at = (len(bot_idxs) + 1) // 2
+                top_idxs = bot_idxs[:split_at]
+                bot_idxs = bot_idxs[split_at:]
+
+            new_slots = []
+            def _layout_row(row_idxs: list[int], y_top: float, row_h: float, valign: str):
+                cnt = max(1, len(row_idxs))
+                margin_x = 0.055 if cnt >= 3 else 0.14
+                gap_x = 0.025 if cnt <= 5 else 0.016
+                avail_w = 1.0 - 2.0 * margin_x - gap_x * (cnt - 1)
+                sw = max(0.11, avail_w / cnt)
+                for col_i, s_i in enumerate(row_idxs):
+                    sx = margin_x + col_i * (sw + gap_x)
+                    new_slots.append({
+                        "id": f"slot_{s_i}",
+                        "kind": "piece_slot",
+                        "slot_index": s_i,
+                        "x": round(sx, 4),
+                        "y": round(y_top, 4),
+                        "w": round(sw, 4),
+                        "h": round(row_h, 4),
+                        "valign": valign,
+                        "callout_side": base_slot_style.get("callout_side", "bottom"),
+                        "callout_mode": base_slot_style.get("callout_mode", "bracket_en"),
+                        "callout_angle": base_slot_style.get("callout_angle", 0),
+                        "font_family": base_slot_style.get("font_family", "Segoe UI"),
+                        "font_size_pt": base_slot_style.get("font_size_pt", 8.0),
+                        "color": base_slot_style.get("color", "#0F172A"),
+                        "visible": True,
+                    })
+
+            if top_idxs and bot_idxs:
+                _layout_row(top_idxs, 0.14, 0.43, "bottom")
+                _layout_row(bot_idxs, 0.655, 0.165, "center")
+            elif top_idxs:
+                _layout_row(top_idxs, 0.15, 0.60, "bottom")
+            else:
+                _layout_row(bot_idxs, 0.25, 0.40, "center")
+
+            elements = non_slots + new_slots
+            layout["elements"] = elements
+            meta["custom_layout"] = layout
+        else:
+            existing_slots = [e for e in elements if isinstance(e, dict) and e.get("kind") == "piece_slot"]
+            max_bot = max((float(e.get("y", 0)) + float(e.get("h", 0)) for e in existing_slots), default=0.14)
+            cols = 4 if tpl == "B" else 3
+            start_y = max(0.16, min(0.70, max_bot + 0.04))
+            for k, idx in enumerate(missing):
+                row = k // cols
+                col = k % cols
+                x = (0.06 + col * 0.23) if tpl in {"B", "D"} else min(0.72, 0.06 + col * 0.23)
+                y = min(0.76, start_y + row * 0.20)
+                elements.append({
+                    "id": f"slot_{idx}",
+                    "kind": "piece_slot",
+                    "slot_index": idx,
+                    "x": round(x, 4),
+                    "y": round(y, 4),
+                    "w": 0.20 if tpl == "B" else 0.22,
+                    "h": 0.17,
+                    "valign": "bottom",
+                    "callout_side": "bottom",
+                    "callout_mode": "code_dim" if tpl in {"B", "D"} else "bracket_en",
+                    "visible": True,
+                })
+            layout["elements"] = elements
+            if not isinstance(meta.get("custom_layout"), dict):
+                meta["custom_layout"] = layout
 
     slot_pairs: list[tuple[int, float, float, str, float, float]] = []
     for el in elements:

@@ -1107,7 +1107,7 @@
     </h2>
 
     <div class="m7-alert-banner" id="cfRemoteWarn">
-      <span>🖥️ <strong>Canlı ERP modundasınız:</strong> Tekli model PDF üretimi (Blender 3B + Gemini AI + Kare PDF) bilgisayarınızdaki yerel köprüyle çalışır. Sağ üstten <strong>📐 Kapak Katalog Kiti (.zip)</strong> indirip <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> açtığınızda buradan tek tıkla PDF alabilirsiniz.</span>
+      <span>🖥️ <strong>Canlı ERP modundasınız:</strong> Tekli model PDF üretimi (Blender 3B + ComfyUI Flux RTX 5070 Ti + Kare PDF) bilgisayarınızdaki yerel köprüyle çalışır. Sağ üstten <strong>📐 Kapak Katalog Kiti (.zip)</strong> indirip <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> açtığınızda buradan tek tıkla PDF alabilirsiniz.</span>
       <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="downloadCatalogKitZip()">📐 Kiti İndir (.zip)</button>
     </div>
 
@@ -1119,7 +1119,7 @@
     <div class="cf-tpl-grid" id="cfTemplateCards">
       <button type="button" class="cf-tpl-card active" data-tpl="A" onclick="selectCatalogTemplateType('A')">
         <div class="cf-tpl-title"><span>Şablon A • Seri Sunum</span><span class="fix-badge ok">2 Kare Sayfa</span></div>
-        <div class="cf-tpl-desc">1. sayfada modelin varyasyonları + dizgi editörü, 2. sayfada Gemini AI mutfak sahnesi.</div>
+        <div class="cf-tpl-desc">1. sayfada modelin varyasyonları + dizgi editörü, 2. sayfada ComfyUI (Flux.1 Dev + ControlNet) mutfak sahnesi.</div>
       </button>
       <button type="button" class="cf-tpl-card" data-tpl="B" onclick="selectCatalogTemplateType('B')">
         <div class="cf-tpl-title"><span>Şablon B • Çoklu Grid</span><span class="fix-badge">1 Kare Sayfa</span></div>
@@ -1241,7 +1241,7 @@
             </div>
             <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--muted);">
               <input type="checkbox" id="cfForce" checked>
-              <span>Sıfırdan yenile (mevcut render ve Gemini çıktısını ez)</span>
+              <span>Sıfırdan yenile (mevcut render ve ComfyUI çıktısını ez)</span>
             </label>
           </div>
         </details>
@@ -1321,7 +1321,7 @@
         <!-- SADELEŞTİRİLMİŞ ÜRETİM BUTONLARI -->
         <div style="display:grid;gap:8px;">
           <button type="button" id="btnCfRunSingle" class="btn btn-primary" onclick="runCatalogFactorySingle(false, false)">
-            🚀 Üret (Blender 3B + Gemini AI + Kare PDF)
+            🚀 Üret (Blender 3B + ComfyUI RTX 5070 Ti + Kare PDF)
           </button>
           <div class="cf-form-pair">
             <button type="button" id="btnCfPreview3d" class="btn btn-secondary btn-sm" style="height:36px;border-color:#38bdf8;color:#7dd3fc;" onclick="runCatalogFactorySingle(true, false)">
@@ -4466,6 +4466,7 @@ window.downloadCatalogKitZip = async function () {
       { path: 'templates/layouts/a_4lu_standart.json', url: '/catalog-factory/templates/layouts/a_4lu_standart.json', binary: false },
       { path: 'templates/layouts/a_4lu_varyasyon_yan_yana.json', url: '/catalog-factory/templates/layouts/a_4lu_varyasyon_yan_yana.json', binary: false },
       { path: 'templates/layouts/a_5li_genis.json', url: '/catalog-factory/templates/layouts/a_5li_genis.json', binary: false },
+      { path: 'templates/layouts/a_6li_varyasyon_grup.json', url: '/catalog-factory/templates/layouts/a_6li_varyasyon_grup.json', binary: false },
       { path: 'templates/layouts/b_4lu_model_grid.json', url: '/catalog-factory/templates/layouts/b_4lu_model_grid.json', binary: false },
       { path: 'templates/layouts/c_davlumbaz_odak.json', url: '/catalog-factory/templates/layouts/c_davlumbaz_odak.json', binary: false },
       { path: 'templates/layouts/d_teknik_aksesuar_grid.json', url: '/catalog-factory/templates/layouts/d_teknik_aksesuar_grid.json', binary: false }
@@ -4502,7 +4503,7 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.14-v7';
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.14-v8';
 const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
 const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
@@ -4724,6 +4725,7 @@ window.renderCatalogVariationsList = function () {
             ${hasFile ? `📐 ${m7EscapeAttr(v.filename)}` : '📐 .STL / .GLB / .OBJ / .PNG Seç'}
           </button>
           <input type="file" id="cfVarFile_${idx}" accept=".stl,.glb,.gltf,.obj,.fbx,.ply,.png,.jpg,.jpeg,.webp,.STL,.GLB,.GLTF,.OBJ,.FBX,.PLY,.PNG" style="display:none;" onchange="handleCatalogVarFile(${idx}, this.files[0])">
+          ${hasFile && /\.stl$/i.test(v.filename || '') ? `<button type="button" class="cf-mini-btn" title="Bu STL dosyasından gerçek mm ölçüsünü oku" onclick="readCatalogVarStlDims(${idx})">📏 STL</button>` : ''}
           ${cfTemplateType === 'D' ? `<input type="text" class="input" style="width:120px;padding:3px 6px;font-size:11px;" placeholder="Eksen / Not" value="${m7EscapeAttr(v.notes)}" oninput="updateCatalogVarField(${idx},'notes',this.value)">` : ''}
           <button type="button" class="cf-mini-btn ${v.rotate_deg ? 'active' : ''}" onclick="cycleCatalogVarRot(${idx})">↻ ${v.rotate_deg}°</button>
           <button type="button" class="cf-mini-btn ${v.flip_front ? 'active' : ''}" onclick="toggleCatalogVarFlip(${idx})">${v.flip_front ? '⇄ Ters' : '⇄ Ön'}</button>
@@ -4852,11 +4854,12 @@ window.handleCatalogVarFile = async function (idx, file) {
     row.filename = cleanName;
     row.size = buf.byteLength;
     row.dataUrl = dataUrl;
+    row._rawBuf = /\.stl$/i.test(cleanName) ? buf : null;
     if (CF_IMAGE_EXT_RE.test(cleanName)) {
       row.renderedUrl = dataUrl;
-    } else if (/\.stl$/i.test(cleanName) && !row._customDims) {
-      const isDrawer = row.variation_type === 'cekmece' || row.variation_type === 'dar_cekmece';
-      const stlDims = detectStlDimensionsMm(buf, isDrawer);
+    } else if (/\.stl$/i.test(cleanName) && !row._customDims && row.variation_type === 'kapak') {
+      // Yalnız Standart Kapak (ana şablon) ölçüsü seçiliyse STL boyutunu otomatik al; 6 Kare Cam (900mm) vb. katalog boyları ezilmez
+      const stlDims = detectStlDimensionsMm(buf, false);
       if (stlDims) {
         row.width_mm = stlDims.w;
         row.height_mm = stlDims.h;
@@ -4870,6 +4873,20 @@ window.handleCatalogVarFile = async function (idx, file) {
   } finally {
     if (inp) inp.value = '';
   }
+};
+
+window.readCatalogVarStlDims = function (idx) {
+  const row = cfVariations[idx];
+  if (!row || !row._rawBuf) return alert('Ölçü okumak için önce bu satıra .stl dosyası seçin.');
+  const isDrawer = row.variation_type === 'cekmece' || row.variation_type === 'dar_cekmece';
+  const stlDims = detectStlDimensionsMm(row._rawBuf, isDrawer);
+  if (!stlDims) return alert('Bu STL dosyasından geçerli mm ölçüsü okunamadı.');
+  row.width_mm = stlDims.w;
+  row.height_mm = stlDims.h;
+  row.depth_mm = stlDims.d;
+  row._customDims = true;
+  window.renderCatalogVariationsList();
+  window.refreshLayoutEditorIfOpen();
 };
 
 window.cycleCatalogVarRot = function (idx) {
@@ -4962,7 +4979,7 @@ window.selectCatalogTemplateType = function (tpl) {
   }
   if (aiBtn) {
     aiBtn.innerHTML = (isA || isC)
-      ? '🚀 Üret (Blender 3B + Gemini AI + Kare PDF)'
+      ? '🚀 Üret (Blender 3B + ComfyUI RTX 5070 Ti + Kare PDF)'
       : `🚀 Üret (Blender 3B + Şablon ${cfTemplateType} Kare PDF)`;
     aiBtn.style.display = 'inline-flex';
   }
@@ -5004,6 +5021,8 @@ function populateCatalogPresetDropdown() {
     if (cfTemplateType === 'A' && n === 4) {
       if (!hasTallOrDrawer && p.id === 'a_4lu_varyasyon_yan_yana') score -= 5;
       if (hasTallOrDrawer && p.id === 'a_4lu_standart') score -= 5;
+    } else if (cfTemplateType === 'A' && n >= 6 && p.id === 'a_6li_varyasyon_grup') {
+      score -= 8;
     }
     return score;
   };
@@ -5023,7 +5042,11 @@ function populateCatalogPresetDropdown() {
     return `<option value="${m7EscapeAttr(p.id)}">${prefix}${m7EscapeAttr(p.name || p.id)}${badge}</option>`;
   }).join('');
 
-  if (prev && matching.some(p => p.id === prev) && !(!hasTallOrDrawer && n === 4 && prev === 'a_4lu_standart')) {
+  const topMatchingId = matching.length ? matching[0].id : '';
+  const shouldKeepPrev = prev && matching.some(p => p.id === prev)
+    && !(!hasTallOrDrawer && n === 4 && prev === 'a_4lu_standart')
+    && !(n >= 6 && prev !== 'a_6li_varyasyon_grup' && topMatchingId === 'a_6li_varyasyon_grup');
+  if (shouldKeepPrev) {
     sel.value = prev;
   } else if (matching.length) {
     sel.value = matching[0].id;
@@ -5041,6 +5064,7 @@ async function loadDefaultRemoteLayoutPresets() {
     'a_4lu_varyasyon_yan_yana',
     'a_4lu_standart',
     'a_5li_genis',
+    'a_6li_varyasyon_grup',
     'b_4lu_model_grid',
     'c_davlumbaz_odak',
     'd_teknik_aksesuar_grid'
@@ -5099,33 +5123,96 @@ function readCatalogFormMeta() {
 // ============================================================
 function ensureSlotsInLayoutCopy(layoutObj) {
   const copy = JSON.parse(JSON.stringify(layoutObj));
-  const elements = Array.isArray(copy.elements) ? copy.elements : [];
+  let elements = Array.isArray(copy.elements) ? copy.elements : [];
   const usedSlots = new Set(elements.filter(e => e.kind === 'piece_slot').map(e => Number(e.slot_index)));
+  const missing = cfVariations.map((v, idx) => idx).filter(idx => !usedSlots.has(idx));
+  if (!missing.length) {
+    copy.elements = elements;
+    return copy;
+  }
   const isGrid = cfTemplateType === 'B' || cfTemplateType === 'D';
-  const cols = cfTemplateType === 'B' ? 4 : 3;
-  let existingSlotCount = elements.filter(e => e.kind === 'piece_slot').length;
+  if (cfTemplateType === 'A') {
+    const nonSlots = elements.filter(e => e.kind !== 'piece_slot');
+    const baseStyle = elements.find(e => e.kind === 'piece_slot') || {};
+    const topIdxs = [];
+    const botIdxs = [];
+    cfVariations.forEach((v, idx) => {
+      const vt = v.variation_type || '';
+      const wm = Number(v.width_mm) || 450;
+      const hm = Number(v.height_mm) || 720;
+      if (vt === 'cekmece' || vt === 'dar_cekmece' || vt === 'aksesuar' || wm > hm * 1.15) {
+        botIdxs.push(idx);
+      } else {
+        topIdxs.push(idx);
+      }
+    });
+    if (!botIdxs.length && topIdxs.length > 4) {
+      const splitAt = Math.ceil(topIdxs.length / 2);
+      botIdxs.push(...topIdxs.splice(splitAt));
+    } else if (!topIdxs.length && botIdxs.length > 3) {
+      const splitAt = Math.ceil(botIdxs.length / 2);
+      topIdxs.push(...botIdxs.splice(0, splitAt));
+    }
+    const rebuilt = [];
+    const layoutRow = (idxs, yTop, rowH, valign) => {
+      const cnt = Math.max(1, idxs.length);
+      const marginX = cnt >= 3 ? 0.055 : 0.14;
+      const gapX = cnt <= 5 ? 0.025 : 0.016;
+      const sw = Math.max(0.11, (1.0 - 2.0 * marginX - gapX * (cnt - 1)) / cnt);
+      idxs.forEach((sIdx, cIdx) => {
+        rebuilt.push({
+          id: `slot_${sIdx}`,
+          kind: 'piece_slot',
+          slot_index: sIdx,
+          x: Number((marginX + cIdx * (sw + gapX)).toFixed(4)),
+          y: Number(yTop.toFixed(4)),
+          w: Number(sw.toFixed(4)),
+          h: Number(rowH.toFixed(4)),
+          valign,
+          callout_side: baseStyle.callout_side || 'bottom',
+          callout_mode: baseStyle.callout_mode || 'bracket_en',
+          callout_angle: baseStyle.callout_angle || 0,
+          font_family: baseStyle.font_family || 'Segoe UI',
+          font_size_pt: baseStyle.font_size_pt || 8.2,
+          color: baseStyle.color || '#0F172A',
+          visible: true
+        });
+      });
+    };
+    if (topIdxs.length && botIdxs.length) {
+      layoutRow(topIdxs, 0.14, 0.43, 'bottom');
+      layoutRow(botIdxs, 0.655, 0.165, 'center');
+    } else if (topIdxs.length) {
+      layoutRow(topIdxs, 0.15, 0.60, 'bottom');
+    } else {
+      layoutRow(botIdxs, 0.25, 0.40, 'center');
+    }
+    copy.elements = [...nonSlots, ...rebuilt];
+    return copy;
+  }
 
-  cfVariations.forEach((v, idx) => {
-    if (usedSlots.has(idx)) return;
-    const row = Math.floor(existingSlotCount / cols);
-    const col = existingSlotCount % cols;
-    existingSlotCount++;
-    const x = isGrid ? (0.06 + col * 0.23) : Math.min(0.72, 0.29 + col * 0.22);
-    const y = isGrid ? Math.min(0.70, 0.16 + row * 0.24) : Math.min(0.70, 0.14 + row * 0.27);
+  const cols = cfTemplateType === 'B' ? 4 : 3;
+  const maxBot = elements.filter(e => e.kind === 'piece_slot').reduce((m, e) => Math.max(m, Number(e.y || 0) + Number(e.h || 0)), 0.14);
+  const startY = Math.max(0.16, Math.min(0.70, maxBot + 0.04));
+  missing.forEach((idx, k) => {
+    const row = Math.floor(k / cols);
+    const col = k % cols;
+    const x = isGrid ? (0.06 + col * 0.23) : Math.min(0.72, 0.06 + col * 0.23);
+    const y = Math.min(0.76, startY + row * 0.20);
     elements.push({
       id: `slot_${idx}`,
       kind: 'piece_slot',
       slot_index: idx,
       x: Number(x.toFixed(4)),
       y: Number(y.toFixed(4)),
-      w: isGrid && cfTemplateType === 'B' ? 0.20 : 0.24,
-      h: isGrid ? 0.20 : 0.24,
+      w: cfTemplateType === 'B' ? 0.20 : 0.22,
+      h: 0.17,
       valign: 'bottom',
       callout_side: 'bottom',
       callout_mode: isGrid ? 'code_dim' : 'bracket_en',
       callout_angle: 0,
       font_family: cfTemplateType === 'D' ? 'Consolas' : 'Segoe UI',
-      font_size_pt: 9,
+      font_size_pt: 8.5,
       color: '#0F172A',
       visible: true
     });
@@ -6174,14 +6261,21 @@ window.refreshCatalogFactoryStatus = async function () {
     if (envInfo) {
       const fBadge = st.factory_found ? `✅ Klasör: <code>${m7EscapeAttr(st.factory_dir)}</code>` : '❌ <code>catalog-factory</code> bulunamadı';
       const bBadge = st.blender_exe ? `✅ Blender 3B hazır` : '⚠️ Blender bulunamadı';
-      const gBadge = st.gemini_ready
-        ? `✨ Gemini AI hazır (${m7EscapeAttr(st.gemini_model || 'gemini-3.1-flash-image-preview')})`
-        : '⚠️ Gemini Key eksik (sağ üstten 🔑 API Key kaydedin)';
+      let cBadge = '⚠️ ComfyUI (8188) çevrimdışı — yalnızca 3B Ön-Giydirme modu çalışır';
+      if (st.comfy_online) {
+        const vramTxt = st.vram_gb ? `${st.vram_gb} GB VRAM` : 'GPU hazır';
+        const cnCount = Array.isArray(st.controlnets) ? st.controlnets.length : 0;
+        if (st.flux_ready) {
+          cBadge = `⚡ ComfyUI RTX 5070 Ti + Flux.1 Dev hazır (${vramTxt}${cnCount ? `, ${cnCount} ControlNet` : ''})`;
+        } else {
+          cBadge = `⚠️ ComfyUI açık (${vramTxt}) — Flux.1 Dev / ControlNet modeli eksik (ön-giydirme yedek aktif)`;
+        }
+      }
       const isBridgeCurrent = st.bridge_version === EXPECTED_CATALOG_BRIDGE_VERSION;
       const vWarn = !isBridgeCurrent
         ? `<div style="margin-top:6px;padding:7px 10px;border-radius:8px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fde68a;font-size:11.5px;">⚠️ Yerel köprü (<code>bridge.py</code>) eski sürümde (${m7EscapeAttr(st.bridge_version || 'eski')}). Güncel 3B model yükleme ve orantılı sayfa düzeni için yerel köprü penceresini kapatıp <strong>2_BASLAT_KATALOG_KOPRUSU.bat</strong> dosyasını yeniden çalıştırın.</div>`
         : '';
-      envInfo.innerHTML = `<span>${fBadge}</span><span>•</span><span>${bBadge}</span><span>•</span><span>${gBadge}</span>${vWarn}`;
+      envInfo.innerHTML = `<span>${fBadge}</span><span>•</span><span>${bBadge}</span><span>•</span><span>${cBadge}</span>${vWarn}`;
     }
     if (Array.isArray(st.room_templates) && st.room_templates.length) {
       cfRoomTemplatesCache = st.room_templates;
@@ -6271,7 +6365,7 @@ function renderCatalogResults(seriesList) {
             ${s.left_png_url ? `<div class="shot"><img src="${s.left_png_url}" alt="1. Sayfa"><div class="shot-cap"><span>1. Kare Sayfa</span></div></div>` : ''}
             ${s.right_png_url ? `<div class="shot"><img src="${s.right_png_url}" alt="2. Sayfa"><div class="shot-cap"><span>2. Kare Sayfa</span></div></div>` : ''}
             ${s.precomp_url ? `<div class="shot"><img src="${s.precomp_url}" alt="3B Ön-Giydirme"><div class="shot-cap"><span>3B Ön-Giydirme</span></div></div>` : ''}
-            ${s.kitchen_url ? `<div class="shot"><img src="${s.kitchen_url}" alt="Gemini AI Final"><div class="shot-cap"><span>✨ Gemini AI Final</span></div></div>` : ''}
+            ${s.kitchen_url ? `<div class="shot"><img src="${s.kitchen_url}" alt="ComfyUI RTX 5070 Ti Final"><div class="shot-cap"><span>⚡ ComfyUI RTX 5070 Ti Final</span></div></div>` : ''}
           </div>
         </div>
       `).join('')}
@@ -6311,7 +6405,7 @@ async function pollCatalogJob(jobId) {
       renderCatalogResults(data.results || []);
       if (data.warning) {
         alert(
-          `⚠️ Kare PDF (Blender 3B ön-giydirme sahnesiyle) başarıyla üretildi; ancak Gemini Görsel Üretim API'si HTTP 429 (kota/limit) döndürdü:\n\n${data.warning}\n\nNot: Google AI Studio'da 'gemini-3.1-flash-image-preview' ve 'gemini-2.5-flash-image' görsel üretim modelleri için ücretsiz planda kota 0 olabilir (Tier 1 / Faturalandırma açılmalı veya anlık limit için 1 dakika beklenmelidir).`
+          `⚠️ Kare PDF (Blender 3B ön-giydirme sahnesiyle) başarıyla üretildi; ancak ComfyUI RTX 5070 Ti (Flux.1 Dev) bağlantısı veya modeli hazır olmadığı için yapay zeka giydirme adımı atlandı:\n\n${data.warning}\n\nNot: ComfyUI'yi port 8188'de açmak ve Flux.1 Dev FP8 + ControlNet modellerini kurmak için 2_BASLAT_KATALOG_KOPRUSU.bat dosyasını kullanabilirsiniz.`
         );
       } else {
         alert('✅ Kare şablon PDF çıktısı başarıyla üretildi! Sayfa önizlemelerini ve PDF dosyasını aşağıdan indirebilirsiniz.');
@@ -6345,7 +6439,7 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
       ? 'Mevcut renderlardan sadece kare PDF yenileniyor (~2 sn)...\n'
       : (previewOnly
         ? `Şablon ${form.templateType} için hızlı Blender 3B parça renderı & kare PDF başlatılıyor...\n`
-        : `Şablon ${form.templateType} için tam üretim (Blender 3B + Gemini AI + Kare PDF) başlatılıyor...\n`);
+        : `Şablon ${form.templateType} için tam üretim (Blender 3B + ComfyUI RTX 5070 Ti + Kare PDF) başlatılıyor...\n`);
   }
 
   try {
@@ -6384,7 +6478,7 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
       customLayout: cfWorkingCustomLayout,
       roomTemplate: form.roomTemplate,
       pageStartNumber: form.pageStartNumber,
-      aiEngine: previewOnly ? 'none' : 'gemini',
+      aiEngine: previewOnly ? 'none' : 'comfy',
       skipAi: Boolean(previewOnly),
       skipComfy: Boolean(previewOnly),
       force: form.force,

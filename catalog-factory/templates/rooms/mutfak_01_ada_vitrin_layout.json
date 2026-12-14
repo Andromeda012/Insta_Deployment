@@ -1,63 +1,65 @@
 {
-    "slots":  [
-                  {
-                      "y":  0.32,
-                      "w":  0.092,
-                      "h":  0.265,
-                      "piece":  "camli_kapak",
-                      "x":  0.228
-                  },
-                  {
-                      "y":  0.32,
-                      "w":  0.092,
-                      "h":  0.265,
-                      "piece":  "camli_kapak",
-                      "x":  0.322
-                  },
-                  {
-                      "y":  0.658,
-                      "w":  0.145,
-                      "h":  0.226,
-                      "piece":  "standart_kapak",
-                      "x":  0.206
-                  },
-                  {
-                      "y":  0.658,
-                      "w":  0.145,
-                      "h":  0.226,
-                      "piece":  "standart_kapak",
-                      "x":  0.352
-                  },
-                  {
-                      "y":  0.658,
-                      "w":  0.145,
-                      "h":  0.226,
-                      "piece":  "standart_kapak",
-                      "x":  0.498
-                  },
-                  {
-                      "y":  0.658,
-                      "w":  0.145,
-                      "h":  0.226,
-                      "piece":  "standart_kapak",
-                      "x":  0.644
-                  },
-                  {
-                      "y":  0.6,
-                      "w":  0.064,
-                      "h":  0.042,
-                      "piece":  "dar_cekmece",
-                      "x":  0.8
-                  },
-                  {
-                      "y":  0.6,
-                      "w":  0.118,
-                      "h":  0.042,
-                      "piece":  "cekmece",
-                      "x":  0.866
-                  }
-              ],
-    "strict_mask_lock":  false,
-    "image_width":  1024,
-    "image_height":  1024
+  "slots": [
+    {
+      "y": 0.32,
+      "w": 0.092,
+      "h": 0.265,
+      "piece": "camli_kapak",
+      "x": 0.228,
+      "vitrine_frame_only": true
+    },
+    {
+      "y": 0.32,
+      "w": 0.092,
+      "h": 0.265,
+      "piece": "camli_kapak",
+      "x": 0.322,
+      "vitrine_frame_only": true
+    },
+    {
+      "y": 0.658,
+      "w": 0.145,
+      "h": 0.226,
+      "piece": "standart_kapak",
+      "x": 0.206
+    },
+    {
+      "y": 0.658,
+      "w": 0.145,
+      "h": 0.226,
+      "piece": "standart_kapak",
+      "x": 0.352
+    },
+    {
+      "y": 0.658,
+      "w": 0.145,
+      "h": 0.226,
+      "piece": "standart_kapak",
+      "x": 0.498
+    },
+    {
+      "y": 0.658,
+      "w": 0.145,
+      "h": 0.226,
+      "piece": "standart_kapak",
+      "x": 0.644
+    },
+    {
+      "y": 0.6,
+      "w": 0.064,
+      "h": 0.042,
+      "piece": "dar_cekmece",
+      "x": 0.8
+    },
+    {
+      "y": 0.6,
+      "w": 0.118,
+      "h": 0.042,
+      "piece": "cekmece",
+      "x": 0.866
+    }
+  ],
+  "strict_mask_lock": false,
+  "image_width": 1024,
+  "image_height": 1024
 }

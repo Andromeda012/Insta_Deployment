@@ -33,8 +33,18 @@ if errorlevel 1 (
 
 for /f "delims=" %%B in ('dir /b /s "C:\ComfyUI\blender\blender.exe" 2^>nul') do set "BLENDER_EXE=%%B"
 
-echo [1/3] AI Sahne Giydirme (Gemini API - Google AI) hazirlaniyor...
-echo       Not: Varsayilan giydirme Gemini API ile calisir (ComfyUI port 8188 opsiyoneldir).
+echo [1/3] ComfyUI (RTX 5070 Ti - Flux.1 Dev + ControlNet) kontrol ediliyor...
+curl.exe -s -m 2 http://127.0.0.1:8188/system_stats >nul 2>&1
+if errorlevel 1 (
+  if exist "%COMFY_PY%" (
+    echo       ComfyUI 8188 portunda aciliyor ^(ilk acilista 10-15 sn surebilir^)...
+    start "ComfyUI RTX 5070 Ti" /D "%COMFY_DIR%" cmd /k python_embeded\python.exe -s ComfyUI\main.py --windows-standalone-build --listen 127.0.0.1 --port 8188
+  ) else (
+    echo       UYARI: %COMFY_PY% bulunamadi. ComfyUI kurulu degilse sadece 3B Render calisir.
+  )
+) else (
+  echo       ComfyUI zaten 8188 portunda acik.
+)
 
 echo [2/3] Son surum Modul 9 Yerel Koprusu (bridge.py) ve katalog betikleri ERP'den esitleniyor...
 set "CB=t=%RANDOM%%RANDOM%"
@@ -61,6 +71,7 @@ if not exist "%FACTORY_DIR%..\.git" (
     "templates\layouts\a_4lu_standart.json"
     "templates\layouts\a_4lu_varyasyon_yan_yana.json"
     "templates\layouts\a_5li_genis.json"
+    "templates\layouts\a_6li_varyasyon_grup.json"
     "templates\layouts\b_4lu_model_grid.json"
     "templates\layouts\c_davlumbaz_odak.json"
     "templates\layouts\d_teknik_aksesuar_grid.json"

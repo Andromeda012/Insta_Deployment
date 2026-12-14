@@ -20,8 +20,12 @@ import uuid
 from pathlib import Path
 
 import requests
-import websocket
 from PIL import Image, ImageFilter
+
+try:
+    import websocket  # type: ignore
+except ImportError:
+    websocket = None
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT_DIR = SCRIPT_DIR.parent
@@ -31,10 +35,20 @@ if str(ROOT_DIR) not in sys.path:
 from config import COMFY_CONFIG
 
 
+class ComfyUnavailableError(RuntimeError):
+    """ComfyUI sunucusu çevrimdışı veya Flux/ControlNet modelleri eksik."""
+
+
 def check_server_online(server_url: str, timeout: float = 5.0) -> dict:
-    res = requests.get(f"{server_url}/system_stats", timeout=timeout)
-    res.raise_for_status()
-    return res.json()
+    try:
+        res = requests.get(f"{server_url}/system_stats", timeout=timeout)
+        res.raise_for_status()
+        return res.json()
+    except Exception as exc:
+        raise ComfyUnavailableError(
+            f"ComfyUI sunucusuna ({server_url}) bağlanılamadı: {exc}. "
+            "Lütfen RTX 5070 Ti yerel ComfyUI penceresinin (port 8188) açık olduğundan emin olun."
+        ) from exc
 
 
 def get_object_info(server_url: str) -> dict:
@@ -93,6 +107,8 @@ def free_vram(server_url: str) -> None:
 
 
 def build_prompt_text(meta: dict, use_precomp: bool = True) -> tuple[str, str]:
+    series_name = str(meta.get("series_name") or "").strip().lower()
+    series_group = str(meta.get("series_group") or "").strip().lower()
     color_name = meta.get("color_name", "Soft Gri")
     color_hex = meta.get("color_hex", "#D8DCE0")
     finishes = meta.get("finishes") or {}
@@ -111,27 +127,33 @@ def build_prompt_text(meta: dict, use_precomp: bool = True) -> tuple[str, str]:
     else:
         handle_desc = "completely handleless clean architectural fronts with zero protruding hardware"
 
+    profile_hint = ""
+    if "tarama" in series_name or "tarama" in series_group:
+        profile_hint = "Preserve fine vertical fluted CNC tarama grooves strictly along the Canny and Depth lines. "
+    elif any("cam" in str(it.get("variation_type", "")) for it in (meta.get("items") or [])):
+        profile_hint = "Preserve crisp CNC perimeter frames and keep interior glass vitrine shelves/dishes transparent and untouched. "
+
     if use_precomp:
         positive = (
-            f"Photorealistic architectural interior kitchen photograph. Preserve the EXACT placed 3D CNC-routed "
-            f"cabinet doors, exact carved grooves, exact frame proportions, and exact {color_name} ({color_hex}) "
-            f"tone already visible inside the masked areas; seamlessly harmonize only the natural showroom daylight, "
-            f"soft ambient occlusion shadows along door seams and recessed bevels, and realistic {finish_desc} "
-            f"material response ({handle_desc}). Keep countertop, backsplash, walls, ceiling, chandelier, floor, "
-            f"and glass cabinet interiors 100% unchanged. 8k architectural photography, sharp crisp edges."
+            f"Photorealistic architectural interior kitchen photograph. {profile_hint}"
+            f"Preserve the exact 3D CNC-routed cabinet door geometry, exact bevel depth, exact Canny groove lines, "
+            f"and uniform {color_name} ({color_hex}) surface tone inside the masked areas; seamlessly harmonize natural showroom daylight, "
+            f"soft realistic ambient occlusion contact shadows in door gaps and corners, and authentic {finish_desc} "
+            f"material response ({handle_desc}). Keep marble/stone countertop, backsplash, oven, chandelier, stools, walls, "
+            f"and glass cabinet interior shelves 100% unchanged. 8k architectural photography, razor-sharp crisp edges."
         )
     else:
         positive = (
-            f"Photorealistic architectural interior kitchen photograph. Inside the masked cabinet door areas only, "
-            f"precision 3D CNC-routed kitchen cabinet doors in solid {color_name} (exact tone {color_hex}), "
-            f"{finish_desc} ({handle_desc}), crisp carved perimeter bevel frames and recessed door panels matching exact depth and geometry, "
-            f"natural realistic ambient occlusion and soft showroom shadows seamlessly integrated with existing countertop, walls, and daylight lighting. "
+            f"Photorealistic architectural interior kitchen photograph. {profile_hint}"
+            f"Inside the masked cabinet door areas only, precision 3D CNC-routed kitchen cabinet doors in solid {color_name} "
+            f"(exact tone {color_hex}), {finish_desc} ({handle_desc}), crisp carved perimeter bevel frames and recessed panels matching Depth & Canny maps, "
+            f"natural ambient occlusion and soft showroom shadows seamlessly integrated with countertops and walls. "
             f"8k UHD architectural digest photography, sharp edges, zero distortions."
         )
     negative = (
-        "text, watermark, logo, distorted cabinet geometry, warped straight lines, mismatched colors, "
-        "changing walls, changing countertop, changing chandelier, extra handles, double moldings, "
-        "blurry grooves, low resolution, artifacts"
+        "text, watermark, logo, distorted cabinet geometry, warped straight lines, diagonal shading streaks, "
+        "changing walls, changing countertop, changing oven, changing chandelier, extra handles, double moldings, "
+        "blurry grooves, plastic sticker look, low resolution, artifacts"
     )
     return positive, negative
 
@@ -156,7 +178,9 @@ def build_flux_controlnet_inpaint_workflow(
     controlnets = extract_node_choices(object_info, "ControlNetLoader", "control_net_name")
 
     has_union_setter = "SetUnionControlNetType" in object_info
-    use_split_flux = bool(unets and clips and vaes)
+    has_flux_unet = any("flux" in u.lower() for u in unets)
+    flux_ckpts = [c for c in ckpts if "flux" in c.lower()]
+    use_split_flux = bool(has_flux_unet and clips and vaes)
 
     wf: dict = {}
 
@@ -175,12 +199,12 @@ def build_flux_controlnet_inpaint_workflow(
         }
         wf["3"] = {"class_type": "VAELoader", "inputs": {"vae_name": vae_name}}
         model_ref, clip_ref, vae_ref = ["1", 0], ["2", 0], ["3", 0]
-    elif ckpts:
-        ckpt_name = pick_available_choice(COMFY_CONFIG["checkpoint_candidates"], ckpts)
+    elif flux_ckpts:
+        ckpt_name = pick_available_choice(COMFY_CONFIG["checkpoint_candidates"], flux_ckpts)
         wf["1"] = {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ckpt_name}}
         model_ref, clip_ref, vae_ref = ["1", 0], ["1", 1], ["1", 2]
     else:
-        raise RuntimeError(
+        raise ComfyUnavailableError(
             "ComfyUI içinde Flux.1 Dev (FP8) UNET/Checkpoint modeli bulunamadı. "
             "Lütfen '1_KURULUM_KATALOG_FABRIKASI.bat' ile modelleri kurun."
         )
@@ -320,7 +344,7 @@ def execute_workflow_and_download(server_url: str, workflow: dict, timeout_sec: 
     client_id = str(uuid.uuid4())
     ws_url = server_url.replace("https://", "wss://").replace("http://", "ws://") + f"/ws?clientId={client_id}"
 
-    ws = websocket.create_connection(ws_url, timeout=30)
+    ws = websocket.create_connection(ws_url, timeout=30) if websocket is not None else None
     try:
         resp = requests.post(
             f"{server_url}/prompt",
@@ -332,10 +356,22 @@ def execute_workflow_and_download(server_url: str, workflow: dict, timeout_sec: 
         deadline = time.time() + timeout_sec
 
         while time.time() < deadline:
+            if ws is None:
+                time.sleep(1.5)
+                hist = requests.get(f"{server_url}/history/{prompt_id}", timeout=10).json()
+                if prompt_id in hist:
+                    st_info = (hist.get(prompt_id) or {}).get("status") or {}
+                    if st_info.get("status_str") == "error":
+                        raise RuntimeError(f"ComfyUI çalıştırma hatası: {st_info}")
+                    break
+                continue
             ws.settimeout(15)
             try:
                 raw = ws.recv()
-            except websocket.WebSocketTimeoutException:
+            except Exception as exc:
+                ws_timeout_cls = getattr(websocket, "WebSocketTimeoutException", TimeoutError)
+                if not isinstance(exc, (ws_timeout_cls, TimeoutError)):
+                    raise
                 # Yedek geçmiş kontrolü
                 hist = requests.get(f"{server_url}/history/{prompt_id}", timeout=10).json()
                 if prompt_id in hist:
@@ -351,7 +387,8 @@ def execute_workflow_and_download(server_url: str, workflow: dict, timeout_sec: 
                 if mtype == "execution_error" and data.get("prompt_id") == prompt_id:
                     raise RuntimeError(f"ComfyUI çalıştırma hatası: {data.get('exception_message')}")
     finally:
-        ws.close()
+        if ws is not None:
+            ws.close()
 
     hist_resp = requests.get(f"{server_url}/history/{prompt_id}", timeout=20)
     hist_resp.raise_for_status()
@@ -436,6 +473,7 @@ def run_comfy_scene_generation(series_json_path: Path, out_dir: Path, server_url
         print(f"[ComfyUI] {meta['model_code']} için Flux.1 Dev (FP8) + ControlNet başlatıldı ({mode_note})...")
         raw_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
         composite_masked_pixels(room_path, active_mask_path, raw_bytes, out_kitchen)
+        (out_dir / "comfy_raw_kitchen.png").write_bytes(raw_bytes)
         print(f"[ComfyUI] Sanal mutfak sahnesi kaydedildi: {out_kitchen}")
         return out_kitchen
     finally:

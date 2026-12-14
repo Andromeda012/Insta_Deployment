@@ -1157,7 +1157,7 @@ def list_catalog_room_templates(factory_dir: Path | None) -> list[dict]:
     return rooms
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.14-v7"
+CATALOG_BRIDGE_VERSION = "2026.12.14-v8"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -1171,7 +1171,7 @@ def build_catalog_status(req_gemini_key: str = ""):
         "bridge_version": CATALOG_BRIDGE_VERSION,
         "gemini_ready": len(effective_gkey) > 10,
         "gemini_model": "gemini-3.1-flash-image-preview",
-        "ai_engine_default": "gemini",
+        "ai_engine_default": "comfy",
     }
     if not factory_dir:
         return {
@@ -1232,7 +1232,7 @@ def start_catalog_job(
     skip_comfy: bool = False,
     only_pdf: bool = False,
     skip_merge: bool = True,
-    ai_engine: str = "gemini",
+    ai_engine: str = "comfy",
     gemini_api_key: str = "",
 ):
     job_id = f"cf_{uuid.uuid4().hex[:10]}"
@@ -1240,7 +1240,7 @@ def start_catalog_job(
     blender_exe = find_blender_exe_local()
     script_path = factory_dir / "run_catalog_pipeline.py"
 
-    cmd = [py_exe, str(script_path), "--ai-engine", ai_engine or "gemini"]
+    cmd = [py_exe, str(script_path), "--ai-engine", ai_engine or "comfy"]
     if target_series:
         cmd.extend(["--series", target_series])
     if blender_exe:
@@ -1324,8 +1324,12 @@ def start_catalog_job(
                 job["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 job["results"] = st.get("existing_series") or []
                 job["merged_pdf_url"] = st.get("merged_pdf_url") or ""
-                gemini_warns = [ln.replace("[UYARI-GEMINI-429]", "").strip() for ln in job.get("logs", []) if "[UYARI-GEMINI-429]" in ln]
-                job["warning"] = gemini_warns[-1] if gemini_warns else ""
+                ai_warns = [
+                    ln.replace("[UYARI-COMFY]", "").replace("[UYARI-GEMINI-429]", "").strip()
+                    for ln in job.get("logs", [])
+                    if "[UYARI-COMFY]" in ln or "[UYARI-GEMINI-429]" in ln
+                ]
+                job["warning"] = ai_warns[-1] if ai_warns else ""
                 if rc == 0:
                     job["status"] = "done"
                 else:
@@ -1943,7 +1947,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 force = bool(body.get("force", True))
                 skip_comfy = bool(body.get("skipAi") or body.get("skipComfy"))
                 only_pdf = bool(body.get("onlyPdf"))
-                ai_engine = str(body.get("aiEngine") or "gemini").strip().lower() or "gemini"
+                ai_engine = str(body.get("aiEngine") or "comfy").strip().lower() or "comfy"
                 target_series = ""
 
                 if not run_all:
@@ -2136,6 +2140,7 @@ _KIT_SYNC_FILES = (
     "templates/layouts/a_4lu_standart.json",
     "templates/layouts/a_4lu_varyasyon_yan_yana.json",
     "templates/layouts/a_5li_genis.json",
+    "templates/layouts/a_6li_varyasyon_grup.json",
     "templates/layouts/b_4lu_model_grid.json",
     "templates/layouts/c_davlumbaz_odak.json",
     "templates/layouts/d_teknik_aksesuar_grid.json",

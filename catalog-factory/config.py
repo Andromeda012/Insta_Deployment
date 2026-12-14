@@ -187,7 +187,7 @@ STUDIO_RENDER_SETTINGS = {
 }
 
 # Varsayılan sahne giydirme motoru ('gemini' | 'comfy') & Gemini Image API ayarları
-AI_ENGINE_DEFAULT = os.environ.get("CATALOG_AI_ENGINE", "gemini").strip().lower() or "gemini"
+AI_ENGINE_DEFAULT = os.environ.get("CATALOG_AI_ENGINE", "comfy").strip().lower() or "comfy"
 
 GEMINI_CONFIG = {
     "base_url": os.environ.get("GEMINI_API_BASE", "https://generativelanguage.googleapis.com/v1beta").rstrip("/"),
@@ -217,16 +217,16 @@ CONTROL_MAP_SETTINGS = {
 COMFY_CONFIG = {
     "server_url": os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/"),
     "timeout_sec": int(os.environ.get("COMFY_TIMEOUT_SEC", "600")),
-    "steps": int(os.environ.get("COMFY_STEPS", "24")),
+    "steps": int(os.environ.get("COMFY_STEPS", "26")),
     "cfg": 1.0,
     "flux_guidance": 3.5,
     "sampler_name": "euler",
     "scheduler": "simple",
     "denoise": 0.86,
-    "precomp_denoise": float(os.environ.get("COMFY_PRECOMP_DENOISE", "0.44")),
-    "depth_strength": 0.65,
-    "canny_strength": 0.72,
-    "mask_blur_px": 3,
+    "precomp_denoise": float(os.environ.get("COMFY_PRECOMP_DENOISE", "0.54")),
+    "depth_strength": 0.68,
+    "canny_strength": 0.78,
+    "mask_blur_px": 4,
     "unet_candidates": [
         os.environ.get("COMFY_FLUX_UNET", "").strip(),
         "flux1-dev-fp8.safetensors",

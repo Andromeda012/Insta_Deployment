@@ -259,6 +259,8 @@ def pick_best_layout_preset(
         return "a_2li_klasik"
     if item_count == 4 and "a_4lu_varyasyon_yan_yana" in avail_ids and "boy_kapak" not in vtypes and "cekmece" not in vtypes:
         return "a_4lu_varyasyon_yan_yana"
+    if item_count >= 6 and "a_6li_varyasyon_grup" in avail_ids:
+        return "a_6li_varyasyon_grup"
     if item_count >= 5 and "a_5li_genis" in avail_ids:
         return "a_5li_genis"
     return "a_4lu_standart"
