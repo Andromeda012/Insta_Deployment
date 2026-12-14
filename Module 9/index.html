@@ -4502,7 +4502,7 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.14-v6';
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.14-v7';
 const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
 const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
@@ -6309,7 +6309,13 @@ async function pollCatalogJob(jobId) {
     await window.refreshCatalogFactoryStatus();
     if (data.status === 'done') {
       renderCatalogResults(data.results || []);
-      alert('✅ Kare şablon PDF çıktısı başarıyla üretildi! Sayfa önizlemelerini ve PDF dosyasını aşağıdan indirebilirsiniz.');
+      if (data.warning) {
+        alert(
+          `⚠️ Kare PDF (Blender 3B ön-giydirme sahnesiyle) başarıyla üretildi; ancak Gemini Görsel Üretim API'si HTTP 429 (kota/limit) döndürdü:\n\n${data.warning}\n\nNot: Google AI Studio'da 'gemini-3.1-flash-image-preview' ve 'gemini-2.5-flash-image' görsel üretim modelleri için ücretsiz planda kota 0 olabilir (Tier 1 / Faturalandırma açılmalı veya anlık limit için 1 dakika beklenmelidir).`
+        );
+      } else {
+        alert('✅ Kare şablon PDF çıktısı başarıyla üretildi! Sayfa önizlemelerini ve PDF dosyasını aşağıdan indirebilirsiniz.');
+      }
     } else {
       alert(`Üretimde hata oluştu:\n${data.error || 'Log kutusunu inceleyin.'}`);
     }

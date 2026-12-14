@@ -272,6 +272,34 @@ Goal: {scene_goal}
 - FORBIDDEN: Do NOT add text, watermarks, brand logos, extra cabinets, warped straight lines, changed countertop materials, or altered lamps/furniture.{correction_note}"""
 
 
+class GeminiQuotaError(RuntimeError):
+    """Gemini API HTTP 429 kota / hız limiti hatası (ücretsiz katmanda görsel kota=0 veya anlık limit)."""
+
+    def __init__(self, message: str, is_zero_limit: bool = False):
+        super().__init__(message)
+        self.is_zero_limit = is_zero_limit
+
+
+def _extract_gemini_error_info(res: requests.Response) -> tuple[str, bool, float | None]:
+    msg = ""
+    try:
+        err_obj = (res.json().get("error") or {})
+        msg = str(err_obj.get("message") or "").strip()
+    except Exception:
+        msg = (res.text or "")[:240].strip()
+
+    low = msg.lower()
+    is_zero_limit = ("limit: 0" in low) or ("limit:0" in low) or ("free_tier" in low and "exceeded" in low)
+    retry_sec = None
+    m = re.search(r"retry\s+in\s+(\d+(?:\.\d+)?)\s*s", low)
+    if m:
+        try:
+            retry_sec = float(m.group(1))
+        except Exception:
+            retry_sec = None
+    return msg, is_zero_limit, retry_sec
+
+
 def call_gemini_image_api(
     api_key: str,
     parts: list[dict],
@@ -282,9 +310,11 @@ def call_gemini_image_api(
     base_url = GEMINI_CONFIG["base_url"]
     candidates = models or GEMINI_CONFIG["image_models"]
     last_error = "Gemini gorsel uretim modeli yanit vermedi."
+    saw_429 = False
+    saw_zero_limit = False
 
     for model in candidates:
-        for attempt in range(3):
+        for attempt in range(2):
             image_cfg: dict = {"aspectRatio": aspect_ratio or "1:1"}
             if "3.1" in model and prefer_2k:
                 image_cfg["imageSize"] = "2K"
@@ -310,14 +340,28 @@ def call_gemini_image_api(
                 continue
 
             if res.status_code in (401, 403):
-                err_txt = ""
-                try:
-                    err_txt = (res.json().get("error") or {}).get("message", "")
-                except Exception:
-                    pass
+                err_txt, _, _ = _extract_gemini_error_info(res)
                 raise RuntimeError(f"Gemini API anahtarı / yetki hatası ({res.status_code}): {err_txt or res.text[:220]}")
 
-            if res.status_code in (429, 500, 502, 503, 504):
+            if res.status_code == 429:
+                saw_429 = True
+                err_msg, is_zero, retry_sec = _extract_gemini_error_info(res)
+                if is_zero:
+                    saw_zero_limit = True
+                    last_error = (
+                        f"{model} HTTP 429 (Ücretsiz/Mevcut planda görsel üretim kotası 0: "
+                        "Google AI Studio'da bu anahtar için Faturalandırma/Tier-1 gerekli)."
+                    )
+                    break  # limit:0 için boşuna bekleyip tekrar deneme, sıradaki modele geç
+                wait_s = min(18.0, max(3.0, (retry_sec or (3.0 * (attempt + 1))) + 0.5))
+                last_error = f"{model} HTTP 429 ({err_msg[:180] or 'anlık hız limiti'})"
+                if attempt == 0:
+                    print(f"[Gemini] {model} hız limiti (429), {wait_s:.1f} sn bekleyip tekrar deneniyor...")
+                    time.sleep(wait_s)
+                    continue
+                break
+
+            if res.status_code in (500, 502, 503, 504):
                 last_error = f"{model} HTTP {res.status_code}"
                 time.sleep(2.5 * (attempt + 1))
                 continue
@@ -346,6 +390,8 @@ def call_gemini_image_api(
             last_error = f"{model}: Görsel dönmedi ({finish_reason})"
             break
 
+    if saw_429:
+        raise GeminiQuotaError(last_error, is_zero_limit=saw_zero_limit)
     raise RuntimeError(last_error)
 
 

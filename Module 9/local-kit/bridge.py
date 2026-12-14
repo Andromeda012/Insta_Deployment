@@ -1157,7 +1157,7 @@ def list_catalog_room_templates(factory_dir: Path | None) -> list[dict]:
     return rooms
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.14-v6"
+CATALOG_BRIDGE_VERSION = "2026.12.14-v7"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -1324,6 +1324,8 @@ def start_catalog_job(
                 job["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 job["results"] = st.get("existing_series") or []
                 job["merged_pdf_url"] = st.get("merged_pdf_url") or ""
+                gemini_warns = [ln.replace("[UYARI-GEMINI-429]", "").strip() for ln in job.get("logs", []) if "[UYARI-GEMINI-429]" in ln]
+                job["warning"] = gemini_warns[-1] if gemini_warns else ""
                 if rc == 0:
                     job["status"] = "done"
                 else:

@@ -194,7 +194,7 @@ def main() -> int:
     args = parse_args()
     ensure_runtime_packages(need_merge=not bool(args.skip_merge))
     from scripts.build_catalog import build_series_catalog_pdf
-    from scripts.gemini_generate import run_gemini_scene_generation
+    from scripts.gemini_generate import GeminiQuotaError, run_gemini_scene_generation
 
     in_dir = Path(args.input_dir).resolve()
     out_root = Path(args.output_dir).resolve()
@@ -271,7 +271,14 @@ def main() -> int:
         if needs_kitchen and not args.only_pdf and not skip_ai:
             if args.force or not kitchen_png.exists():
                 if ai_engine == "gemini":
-                    run_gemini_scene_generation(series_json, series_out, api_key_override=args.gemini_key, force=bool(args.force))
+                    try:
+                        run_gemini_scene_generation(series_json, series_out, api_key_override=args.gemini_key, force=bool(args.force))
+                    except GeminiQuotaError as qexc:
+                        if precomp_png.exists():
+                            print(f"[UYARI-GEMINI-429] {qexc}")
+                            print("[Yedek] Blender 3B mutfak ön-giydirme sahnesi (kitchen_precomp.png) ile Kare PDF oluşturuluyor...")
+                        else:
+                            raise
                 else:
                     from scripts.comfy_generate import run_comfy_scene_generation
                     run_comfy_scene_generation(series_json, series_out, args.comfy_url)
