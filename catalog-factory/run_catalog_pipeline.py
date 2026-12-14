@@ -18,9 +18,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageFilter
-from pypdf import PdfWriter
-
 ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
@@ -35,9 +32,26 @@ from config import (
     STUDIO_RENDER_SETTINGS,
     discover_room_templates,
 )
-from scripts.build_catalog import build_series_catalog_pdf
-from scripts.gemini_generate import run_gemini_scene_generation
 from utils.series_loader import resolve_series_metadata, scan_input_series
+
+
+def ensure_runtime_packages(need_merge: bool = False) -> None:
+    """Pillow, requests, playwright (ve birleştirme gerekirse pypdf) eksikse otomatik kurar."""
+    checks = [("PIL", "Pillow"), ("requests", "requests"), ("playwright", "playwright")]
+    if need_merge:
+        checks.append(("pypdf", "pypdf"))
+    missing = []
+    for mod, pkg in checks:
+        try:
+            __import__(mod)
+        except ImportError:
+            missing.append(pkg)
+    if missing:
+        print(f"[Sistem] Eksik Python paketleri otomatik kuruluyor: {', '.join(missing)}...")
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "-q", *missing],
+            check=True,
+        )
 
 
 def find_blender_executable(override_path: str | None = None) -> str:
@@ -103,6 +117,8 @@ def run_blender_stage(
 def build_kitchen_precomposite(meta: dict, series_out: Path) -> None:
     """Blender'ın ürettiği şeffaf 3B kapakları (kitchen_doors_rgba.png) doğrudan mutfak şablonuna
     yumuşak temas gölgesiyle giydirir (kitchen_precomp.png) ve hassas kapak maskesini (door_mask.png) üretir."""
+    from PIL import Image, ImageChops, ImageFilter
+
     doors_rgba_path = series_out / "kitchen_doors_rgba.png"
     room_path = Path((meta.get("room_assets") or {}).get("image_path", ""))
     if not doors_rgba_path.exists() or not room_path.exists():
@@ -136,6 +152,16 @@ def merge_pdfs(pdf_paths: list[Path], merged_path: Path) -> None:
     if not pdf_paths:
         print("[MergePDF] Birleştirilecek seri PDF'i bulunamadı.")
         return
+    try:
+        from pypdf import PdfWriter
+    except ImportError:
+        try:
+            from PyPDF2 import PdfWriter
+        except ImportError:
+            print("[Sistem] PDF birleştirme için pypdf kuruluyor...")
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pypdf"], check=True)
+            from pypdf import PdfWriter
+
     writer = PdfWriter()
     for p in pdf_paths:
         if p.exists():
@@ -166,6 +192,10 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    ensure_runtime_packages(need_merge=not bool(args.skip_merge))
+    from scripts.build_catalog import build_series_catalog_pdf
+    from scripts.gemini_generate import run_gemini_scene_generation
+
     in_dir = Path(args.input_dir).resolve()
     out_root = Path(args.output_dir).resolve()
     out_root.mkdir(parents=True, exist_ok=True)

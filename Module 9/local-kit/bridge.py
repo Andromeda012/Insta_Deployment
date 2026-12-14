@@ -952,19 +952,57 @@ def find_blender_exe_local():
     return ""
 
 
+def _python_dep_score(py_path: Path) -> int:
+    try:
+        res = subprocess.run(
+            [
+                str(py_path),
+                "-c",
+                "import PIL, requests, playwright, pypdf; print('4')",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode == 0:
+            return 4
+        res2 = subprocess.run(
+            [str(py_path), "-c", "import PIL, requests, playwright; print('3')"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res2.returncode == 0:
+            return 3
+    except Exception:
+        pass
+    return 1
+
+
 def find_catalog_python(factory_dir: Path | None):
     cands = []
     if factory_dir:
         cands.append(factory_dir / ".venv" / "Scripts" / "python.exe")
     cands.extend([
+        Path(r"C:\ComfyUI\catalog-factory\.venv\Scripts\python.exe"),
+        Path.home() / "Desktop" / "GLOBAL_KAPAK_KATALOG_KIT" / ".venv" / "Scripts" / "python.exe",
+        Path.home() / "Downloads" / "GLOBAL_KAPAK_KATALOG_KIT" / ".venv" / "Scripts" / "python.exe",
         Path(r"C:\ComfyUI\python311\python.exe"),
         Path(r"C:\ComfyUI\ComfyUI_windows_portable\python_embeded\python.exe"),
         Path(sys.executable),
     ])
+    seen = set()
+    existing = []
     for c in cands:
         if c and c.exists():
-            return str(c)
-    return sys.executable
+            key = str(c.resolve()).lower()
+            if key not in seen:
+                seen.add(key)
+                existing.append(c)
+    if not existing:
+        return sys.executable
+    best = max(existing, key=lambda p: (_python_dep_score(p), -existing.index(p)))
+    return str(best)
 
 
 def _safe_series_token(val: str) -> str:
@@ -1119,7 +1157,7 @@ def list_catalog_room_templates(factory_dir: Path | None) -> list[dict]:
     return rooms
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.14-v5"
+CATALOG_BRIDGE_VERSION = "2026.12.14-v6"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -1241,6 +1279,27 @@ def start_catalog_job(
         if effective_key:
             env["GEMINI_API_KEY"] = effective_key
         try:
+            # Ön kontrol: Seçili Python ortamında pypdf/playwright/PIL eksikse otomatik tamamla
+            chk = subprocess.run(
+                [py_exe, "-c", "import PIL, requests, playwright, pypdf"],
+                cwd=str(factory_dir),
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=15,
+            )
+            if chk.returncode != 0:
+                with _CATALOG_JOBS_LOCK:
+                    _CATALOG_JOBS[job_id]["logs"].append("[Sistem] Eksik Python paketleri (pypdf / playwright / Pillow) otomatik yükleniyor...")
+                subprocess.run(
+                    [py_exe, "-m", "pip", "install", "-q", "pypdf", "pillow", "requests", "playwright", "websocket-client"],
+                    cwd=str(factory_dir),
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    timeout=120,
+                )
+
             proc = subprocess.Popen(
                 cmd,
                 cwd=str(factory_dir),
@@ -2061,10 +2120,52 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
             self.send_json(500, {"ok": False, "error": str(exc)})
 
 
+_KIT_SYNC_FILES = (
+    "run_catalog_pipeline.py",
+    "config.py",
+    "requirements.txt",
+    "2_BASLAT_KATALOG_KOPRUSU.bat",
+    "2_URET_KATALOG_PDF.bat",
+    "utils/series_loader.py",
+    "scripts/blender_render.py",
+    "scripts/build_catalog.py",
+    "scripts/gemini_generate.py",
+    "templates/layouts/a_2li_klasik.json",
+    "templates/layouts/a_4lu_standart.json",
+    "templates/layouts/a_4lu_varyasyon_yan_yana.json",
+    "templates/layouts/a_5li_genis.json",
+    "templates/layouts/b_4lu_model_grid.json",
+    "templates/layouts/c_davlumbaz_odak.json",
+    "templates/layouts/d_teknik_aksesuar_grid.json",
+)
+
+
+def sync_extracted_kit_if_needed() -> None:
+    """Git reposu dışındaki (şirket PC) kit klasörlerinde eski kalan betikleri arka planda sessizce günceller."""
+    factory_dir = find_catalog_factory_dir()
+    if not factory_dir or (factory_dir.parent / ".git").exists():
+        return
+    stamp = int(time.time())
+    for rel in _KIT_SYNC_FILES:
+        try:
+            url = f"{REMOTE_BASE}/catalog-factory/{urllib.parse.quote(rel)}?t={stamp}"
+            raw = http_bytes(url, timeout=8)
+            if len(raw) < 120:
+                continue
+            if rel.endswith(".json"):
+                json.loads(raw.decode("utf-8-sig"))
+            dest = factory_dir / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(raw)
+        except Exception:
+            continue
+
+
 if __name__ == "__main__":
     print(f"============================================================")
-    print(f"  Global Mobilya — Modül 9 Yerel Köprüsü")
+    print(f"  Global Mobilya — Modül 9 Yerel Köprüsü ({CATALOG_BRIDGE_VERSION})")
     print(f"  Tarayıcı Adresi : http://{HOST}:{PORT}/")
     print(f"  ComfyUI Hedefi  : {COMFY_BASE}")
     print(f"============================================================")
+    threading.Thread(target=sync_extracted_kit_if_needed, daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Module9LocalHandler).serve_forever()

@@ -17,12 +17,20 @@ if not exist "%FACTORY_DIR%run_catalog_pipeline.py" (
 
 if exist "%VENV_PY%" (
   set "PY_BIN=%VENV_PY%"
+) else if exist "C:\ComfyUI\catalog-factory\.venv\Scripts\python.exe" (
+  set "PY_BIN=C:\ComfyUI\catalog-factory\.venv\Scripts\python.exe"
 ) else if exist "%PORTABLE_PY%" (
   set "PY_BIN=%PORTABLE_PY%"
 ) else if exist "%COMFY_PY%" (
   set "PY_BIN=%COMFY_PY%"
 ) else (
   set "PY_BIN=python"
+)
+
+"%PY_BIN%" -c "import pypdf, PIL, requests, playwright" >nul 2>&1
+if errorlevel 1 (
+  echo [0/3] Eksik Python paketleri - pypdf / playwright / Pillow - otomatik kuruluyor...
+  "%PY_BIN%" -m pip install -q pypdf pillow requests playwright websocket-client >nul 2>&1
 )
 
 for /f "delims=" %%B in ('dir /b /s "C:\ComfyUI\blender\blender.exe" 2^>nul') do set "BLENDER_EXE=%%B"
