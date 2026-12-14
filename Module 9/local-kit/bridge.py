@@ -1012,6 +1012,26 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
             q = urllib.parse.urlencode({"action": "catalog-file", "path": f"{slug}/{fname}", "t": str(int(f.stat().st_mtime))})
             return f"/api/module9?{q}"
         return ""
+
+    piece_urls = []
+    manifest_f = out_dir / "pieces_manifest.json"
+    if manifest_f.exists():
+        try:
+            mdata = json.loads(manifest_f.read_text(encoding="utf-8-sig"))
+            for pit in mdata.get("items") or []:
+                prel = str(pit.get("png_relpath") or "").strip().replace("\\", "/")
+                purl = rel_url(prel) if prel else ""
+                piece_urls.append({
+                    "id": pit.get("id"),
+                    "variation_type": pit.get("variation_type"),
+                    "code": pit.get("code"),
+                    "label": pit.get("label"),
+                    "dimensions": pit.get("dimensions"),
+                    "url": purl,
+                })
+        except Exception:
+            pass
+
     return {
         "slug": slug,
         "studio_url": rel_url("studio_doors.png"),
@@ -1022,7 +1042,28 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
         "left_png_url": rel_url("page_left.png"),
         "right_png_url": rel_url("page_right.png"),
         "series_pdf_url": rel_url(f"{slug}.pdf"),
+        "piece_urls": piece_urls,
     }
+
+
+def list_catalog_layout_presets(factory_dir: Path | None) -> list[dict]:
+    if not factory_dir:
+        return []
+    layouts_dir = factory_dir / "templates" / "layouts"
+    if not layouts_dir.exists():
+        return []
+    presets = []
+    for p in sorted(layouts_dir.iterdir(), key=lambda x: x.name.lower()):
+        if not p.is_file() or p.suffix.lower() != ".json":
+            continue
+        try:
+            obj = json.loads(p.read_text(encoding="utf-8-sig"))
+            if isinstance(obj, dict) and obj.get("elements"):
+                obj.setdefault("id", p.stem)
+                presets.append(obj)
+        except Exception:
+            continue
+    return presets
 
 
 def list_catalog_room_templates(factory_dir: Path | None) -> list[dict]:
@@ -1068,6 +1109,7 @@ def build_catalog_status():
             **flux_info,
             "existing_series": [],
             "room_templates": [],
+            "layout_presets": [],
             "merged_pdf_url": "",
         }
 
@@ -1079,7 +1121,7 @@ def build_catalog_status():
         for entry in sorted(in_root.iterdir(), key=lambda p: p.name.lower()):
             if not entry.is_dir() or entry.name.startswith("."):
                 continue
-            models = [f.name for f in entry.iterdir() if f.is_file() and f.suffix.lower() in (".stl", ".glb")]
+            models = [f.name for f in entry.iterdir() if f.is_file() and (f.suffix.lower() in (".stl", ".glb") or f.name == "meta.json")]
             if not models:
                 continue
             urls = build_catalog_series_urls(factory_dir, entry.name)
@@ -1102,11 +1144,12 @@ def build_catalog_status():
         **flux_info,
         "existing_series": existing,
         "room_templates": list_catalog_room_templates(factory_dir),
+        "layout_presets": list_catalog_layout_presets(factory_dir),
         "merged_pdf_url": merged_url,
     }
 
 
-def start_catalog_job(factory_dir: Path, target_series: str = "", force: bool = False, skip_comfy: bool = False):
+def start_catalog_job(factory_dir: Path, target_series: str = "", force: bool = False, skip_comfy: bool = False, only_pdf: bool = False, skip_merge: bool = True):
     job_id = f"cf_{uuid.uuid4().hex[:10]}"
     py_exe = find_catalog_python(factory_dir)
     blender_exe = find_blender_exe_local()
@@ -1117,10 +1160,14 @@ def start_catalog_job(factory_dir: Path, target_series: str = "", force: bool = 
         cmd.extend(["--series", target_series])
     if blender_exe:
         cmd.extend(["--blender-path", blender_exe])
-    if force:
+    if force and not only_pdf:
         cmd.append("--force")
     if skip_comfy:
         cmd.append("--skip-comfy")
+    if only_pdf:
+        cmd.append("--only-pdf")
+    if skip_merge:
+        cmd.append("--skip-merge")
 
     with _CATALOG_JOBS_LOCK:
         _CATALOG_JOBS[job_id] = {
@@ -1672,7 +1719,11 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
 
                 raw_slots = body.get("slots") if isinstance(body.get("slots"), list) else []
                 clean_slots = []
-                valid_pieces = {"boy_kapak", "standart_kapak", "camli_kapak", "cekmece"}
+                valid_pieces = {
+                    "boy_kapak", "kapak", "standart_kapak", "camli", "camli_kapak",
+                    "4karecam", "6karecam", "8karecam", "sag", "sol",
+                    "cekmece", "dar_cekmece", "davlumbaz", "aksesuar",
+                }
                 for s in raw_slots:
                     if not isinstance(s, dict):
                         continue
@@ -1723,6 +1774,38 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 })
                 return
 
+            if action == "catalog-save-layout":
+                factory_dir = find_catalog_factory_dir()
+                if not factory_dir:
+                    self.send_json(400, {"ok": False, "error": "Kapak Katalog Fabrikası klasörü bulunamadı."})
+                    return
+                layout_in = body.get("layout")
+                if not isinstance(layout_in, dict) or not isinstance(layout_in.get("elements"), list):
+                    self.send_json(400, {"ok": False, "error": "Geçersiz alt şablon verisi."})
+                    return
+
+                raw_id = str(body.get("layoutId") or layout_in.get("id") or layout_in.get("name") or "ozel_sablon").strip()
+                safe_id = _series_slug_fold(raw_id) or "ozel_sablon"
+                layouts_dir = factory_dir / "templates" / "layouts"
+                layouts_dir.mkdir(parents=True, exist_ok=True)
+
+                layout_to_save = dict(layout_in)
+                layout_to_save["id"] = safe_id
+                layout_to_save["name"] = str(layout_in.get("name") or safe_id).strip()
+                layout_to_save["template_type"] = str(layout_in.get("template_type") or "A").upper()
+                layout_to_save["page_size_mm"] = [210, 210]
+
+                (layouts_dir / f"{safe_id}.json").write_text(
+                    json.dumps(layout_to_save, indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+                self.send_json(200, {
+                    "ok": True,
+                    "layout_id": safe_id,
+                    "layout_presets": list_catalog_layout_presets(factory_dir),
+                })
+                return
+
             if action == "catalog-start":
                 factory_dir = find_catalog_factory_dir()
                 if not factory_dir:
@@ -1738,67 +1821,138 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 run_all = bool(body.get("runAll"))
                 force = bool(body.get("force", True))
                 skip_comfy = bool(body.get("skipComfy"))
+                only_pdf = bool(body.get("onlyPdf"))
                 target_series = ""
 
                 if not run_all:
                     model_code = _safe_series_token(body.get("modelCode") or "")
                     if not model_code:
-                        self.send_json(400, {"ok": False, "error": "Model Kodu zorunludur (örn: GKM-101)."})
+                        self.send_json(400, {"ok": False, "error": "Model Kodu zorunludur (örn: GK-400)."})
                         return
                     series_name_raw = str(body.get("seriesName") or "").strip()
                     series_token = _safe_series_token(series_name_raw) if series_name_raw else ""
                     folder_name = f"{model_code}_{series_token}" if (series_token and series_token.lower() != model_code.lower()) else model_code
                     target_series = folder_name
 
-                    models_in = body.get("models") if isinstance(body.get("models"), list) else []
                     series_dir = factory_dir / "input_series" / folder_name
                     series_dir.mkdir(parents=True, exist_ok=True)
 
-                    canonical_slots = {"boy_kapak", "standart_kapak", "camli_kapak", "cekmece"}
-                    if models_in:
-                        # Yeni 4'lü parça yüklemesinde eski çakışan aynı slot dosyalarını temizle
-                        for fitem in models_in:
-                            raw_fname = Path(str(fitem.get("filename") or "")).name
-                            ext_match = re.search(r"\.(stl|glb)$", raw_fname, flags=re.IGNORECASE)
-                            if not ext_match:
+                    items_in = body.get("items") if isinstance(body.get("items"), list) else []
+                    saved_items = []
+
+                    # Eski item_* dosyalarını sadece yeni dosya listesi gönderildiyse ve sıfırdan yenile açıksa temizle
+                    if items_in and not only_pdf:
+                        for old_f in series_dir.glob("v*_*.*"):
+                            if old_f.suffix.lower() in (".stl", ".glb", ".png", ".jpg", ".jpeg", ".webp"):
+                                old_f.unlink(missing_ok=True)
+
+                        for idx, it in enumerate(items_in):
+                            if not isinstance(it, dict):
                                 continue
-                            ext = ext_match.group(0).lower()
-                            slot_key = str(fitem.get("slot") or "").strip().lower()
-                            fname = f"{slot_key}{ext}" if slot_key in canonical_slots else raw_fname
-                            if slot_key in canonical_slots:
-                                for old_ext in (".stl", ".glb"):
-                                    old_f = series_dir / f"{slot_key}{old_ext}"
-                                    if old_f.exists() and old_f.name != fname:
-                                        old_f.unlink(missing_ok=True)
-                            _, raw_bytes = strip_data_url(fitem.get("base64") or "")
-                            if raw_bytes:
-                                (series_dir / fname).write_bytes(raw_bytes)
+                            vtype = _series_slug_fold(it.get("variation_type") or "kapak")
+                            it_id = _series_slug_fold(it.get("id") or f"v{idx + 1}")
+                            saved_model_fname = ""
+                            saved_png_fname = ""
 
-                    has_any_model = any(f.is_file() and f.suffix.lower() in (".stl", ".glb") for f in series_dir.iterdir())
-                    if not has_any_model:
-                        self.send_json(400, {"ok": False, "error": f"'{folder_name}' klasörü için geçerli bir .stl veya .glb 3D model yükleyin."})
-                        return
+                            raw_fname = Path(str(it.get("filename") or "")).name
+                            b64_data = str(it.get("base64") or "")
+                            if b64_data and raw_fname:
+                                m_ext = re.search(r"\.(stl|glb|png|jpg|jpeg|webp)$", raw_fname, flags=re.IGNORECASE)
+                                if m_ext:
+                                    ext = m_ext.group(0).lower()
+                                    _, raw_bytes = strip_data_url(b64_data)
+                                    if raw_bytes:
+                                        out_fname = f"{it_id}_{vtype}{ext}"
+                                        (series_dir / out_fname).write_bytes(raw_bytes)
+                                        if ext in (".stl", ".glb"):
+                                            saved_model_fname = out_fname
+                                        else:
+                                            saved_png_fname = out_fname
 
-                    # Görünüm, parça yönleri ve kulp tercihlerini meta.json olarak kaydet
+                            # Eğer sadece PDF yenileniyorsa ve dosya daha önce diskteyse onu koru
+                            if not saved_model_fname and not saved_png_fname and it.get("existing_file"):
+                                saved_model_fname = Path(str(it["existing_file"])).name
+
+                            saved_items.append({
+                                "id": it_id,
+                                "variation_type": vtype,
+                                "label": str(it.get("label") or "").strip(),
+                                "code": str(it.get("code") or model_code).strip(),
+                                "dimensions": str(it.get("dimensions") or "").strip(),
+                                "width_mm": float(it.get("width_mm") or 450),
+                                "height_mm": float(it.get("height_mm") or 720),
+                                "depth_mm": float(it.get("depth_mm") or 18),
+                                "rotate_deg": int(it.get("rotate_deg") or 0),
+                                "flip_front": bool(it.get("flip_front")),
+                                "notes": str(it.get("notes") or "").strip(),
+                                "file": saved_model_fname,
+                                "png_file": saved_png_fname,
+                            })
+
+                    # Şablon C özel yüklenmiş yakın-odak davlumbaz fotoğrafı
+                    hood_filename = ""
+                    hood_b64 = str(body.get("hoodImageBase64") or "").strip()
+                    if hood_b64:
+                        hmime, hbytes = strip_data_url(hood_b64)
+                        if hbytes:
+                            hext = ".png" if "png" in (hmime or "") else ".jpg"
+                            hood_filename = f"hood_custom{hext}"
+                            (series_dir / hood_filename).write_bytes(hbytes)
+
                     meta_override = {
                         "model_code": model_code,
                         "series_name": series_name_raw or model_code,
+                        "series_group": str(body.get("seriesGroup") or "Standart Seri").strip(),
                         "color_name": str(body.get("colorName") or "soft gri").strip(),
                         "color_hex": str(body.get("colorHex") or "#D8DCE0").strip(),
                         "finishes": body.get("finishes") if isinstance(body.get("finishes"), dict) else {"parlak": False, "soft_touch": True, "hareli": False},
                         "handle_style": str(body.get("handleStyle") or "none").strip(),
+                        "template_type": str(body.get("templateType") or "A").upper(),
+                        "layout_preset": str(body.get("layoutPreset") or "").strip(),
+                        "page_order": str(body.get("pageOrder") or "variations_first").strip(),
+                        "compatible_doors": str(body.get("compatibleDoors") or "").strip(),
+                        "notes": str(body.get("notes") or "").strip(),
                     }
-                    if isinstance(body.get("pieceTransforms"), dict) and body.get("pieceTransforms"):
-                        meta_override["piece_transforms"] = body["pieceTransforms"]
+                    if hood_filename:
+                        meta_override["hood_image"] = hood_filename
+                    if isinstance(body.get("customLayout"), dict) and body["customLayout"].get("elements"):
+                        meta_override["custom_layout"] = body["customLayout"]
+                    if saved_items:
+                        meta_override["items"] = saved_items
                     room_tpl = str(body.get("roomTemplate") or "").strip()
                     if room_tpl and room_tpl != "auto":
                         meta_override["room_template"] = room_tpl
                     page_no = body.get("pageStartNumber")
                     if page_no is not None and str(page_no).strip().isdigit():
                         meta_override["page_start_number"] = int(str(page_no).strip())
+
+                    # Eğer sadece PDF yenileniyorsa, diskteki önceki meta.items dosya adlarını koru
+                    old_meta_f = series_dir / "meta.json"
+                    if only_pdf and old_meta_f.exists():
+                        try:
+                            old_meta = json.loads(old_meta_f.read_text(encoding="utf-8-sig"))
+                            if old_meta.get("items") and not meta_override.get("items"):
+                                meta_override["items"] = old_meta["items"]
+                            elif old_meta.get("items") and meta_override.get("items"):
+                                for idx, nit in enumerate(meta_override["items"]):
+                                    if idx < len(old_meta["items"]) and not nit.get("file") and not nit.get("png_file"):
+                                        nit["file"] = old_meta["items"][idx].get("file", "")
+                                        nit["png_file"] = old_meta["items"][idx].get("png_file", "")
+                            if not hood_filename and old_meta.get("hood_image"):
+                                meta_override["hood_image"] = old_meta["hood_image"]
+                        except Exception:
+                            pass
+
                     (series_dir / "meta.json").write_text(json.dumps(meta_override, indent=2, ensure_ascii=False), encoding="utf-8")
 
-                job_id = start_catalog_job(factory_dir, target_series=target_series, force=force, skip_comfy=skip_comfy)
+                job_id = start_catalog_job(
+                    factory_dir,
+                    target_series=target_series,
+                    force=force,
+                    skip_comfy=skip_comfy,
+                    only_pdf=only_pdf,
+                    skip_merge=True,
+                )
                 self.send_json(200, {"ok": True, "job_id": job_id, "series": target_series or "ALL"})
                 return
 

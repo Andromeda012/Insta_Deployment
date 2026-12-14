@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sys
 from collections import deque
 from pathlib import Path
@@ -32,7 +33,7 @@ ROOT_DIR = SCRIPT_DIR.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from config import CONTROL_MAP_SETTINGS, DOOR_SPECS, STUDIO_RENDER_SETTINGS
+from config import CONTROL_MAP_SETTINGS, DOOR_SPECS, STUDIO_RENDER_SETTINGS, VARIATION_SPECS
 
 
 def parse_args() -> argparse.Namespace:
@@ -243,7 +244,11 @@ def apply_transforms(obj: bpy.types.Object, location=False, rotation=True, scale
     bpy.ops.object.transform_apply(location=location, rotation=rotation, scale=scale)
 
 
-def normalize_door_orientation(obj: bpy.types.Object, expect_wide_drawer: bool = False) -> bpy.types.Object:
+def normalize_door_orientation(
+    obj: bpy.types.Object,
+    expect_wide_drawer: bool = False,
+    skip_aspect_flip: bool = False,
+) -> bpy.types.Object:
     """Kapak modelini otomatik döndürür: kalınlık Y ekseninde, ön oyma yüzü -Y'de, taban Z=0'da, merkez X=0'da."""
     apply_transforms(obj, location=False, rotation=True, scale=True)
     bmin, bmax = world_bounds(obj)
@@ -260,13 +265,14 @@ def normalize_door_orientation(obj: bpy.types.Object, expect_wide_drawer: bool =
 
     bmin, bmax = world_bounds(obj)
     dims = bmax - bmin
-    # Standart dikey kapak yanlışlıkla yan yatmışsa dikleştir (çekmece hariç)
-    if not expect_wide_drawer and dims.x > dims.z * 1.15:
-        obj.rotation_euler = (0.0, math.radians(90.0), 0.0)
-        apply_transforms(obj, rotation=True)
-    elif expect_wide_drawer and dims.z > dims.x * 1.15:
-        obj.rotation_euler = (0.0, math.radians(90.0), 0.0)
-        apply_transforms(obj, rotation=True)
+    # Dikey/yatay düzeltme (davlumbaz/aksesuar hariç istenen oran yönüne göre)
+    if not skip_aspect_flip:
+        if not expect_wide_drawer and dims.x > dims.z * 1.15:
+            obj.rotation_euler = (0.0, math.radians(90.0), 0.0)
+            apply_transforms(obj, rotation=True)
+        elif expect_wide_drawer and dims.z > dims.x * 1.15:
+            obj.rotation_euler = (0.0, math.radians(90.0), 0.0)
+            apply_transforms(obj, rotation=True)
 
     # Hangi yüzey (-Y mi +Y mi) CNC oyma detayına sahip? İç/ara derinlikteki köşe sayısı daha fazladır.
     bmin, bmax = world_bounds(obj)
@@ -333,11 +339,15 @@ def build_glass_material(name: str = "Glazed_Door_Glass") -> bpy.types.Material:
     nt = ensure_node_tree(mat)
     nodes = nt.nodes
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
-    set_bsdf_input(bsdf, ("Base Color",), (0.86, 0.91, 0.93, 1.0))
-    set_bsdf_input(bsdf, ("Roughness",), 0.08)
+    # Opak ipeksi füme/saten mimari cam (Cycles film_transparent üzerinde alfa gürültüsü üretmez)
+    set_bsdf_input(bsdf, ("Base Color",), (0.76, 0.83, 0.88, 1.0))
+    set_bsdf_input(bsdf, ("Metallic",), 0.12)
+    set_bsdf_input(bsdf, ("Roughness",), 0.10)
     set_bsdf_input(bsdf, ("IOR",), 1.50)
-    set_bsdf_input(bsdf, ("Transmission Weight", "Transmission"), 0.88)
-    set_bsdf_input(bsdf, ("Alpha",), 0.55)
+    set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.90)
+    set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.03)
+    set_bsdf_input(bsdf, ("Transmission Weight", "Transmission"), 0.0)
+    set_bsdf_input(bsdf, ("Alpha",), 1.0)
     return mat
 
 
@@ -527,59 +537,205 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
     return mat
 
 
-def prepare_four_door_masters(meta: dict) -> dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]]:
-    """4 ayrı parça (boy/camli/cekmece/standart), hibrit veya tek master STL üzerinden 4'lü set üretir."""
-    models_info = meta["models"]
-    explicit_pieces = dict(models_info.get("pieces") or {})
-    piece_transforms = dict(meta.get("piece_transforms") or {})
+def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transparent_bg: bool = True) -> None:
+    """Tüm varyasyon ve stüdyo render'larında tutarlı, pürüzsüz softbox ışık ve kamera fonu kurar."""
+    configure_render_engine(scene, samples=samples, prefer_cycles=True)
+    world = bpy.data.worlds.new("StudioWhiteWorld")
+    wnt = ensure_node_tree(world)
+    wnt.nodes.clear()
+    lp = wnt.nodes.new("ShaderNodeLightPath")
+    bg_light = wnt.nodes.new("ShaderNodeBackground")
+    bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
+    bg_light.inputs[1].default_value = 0.18
+    bg_cam = wnt.nodes.new("ShaderNodeBackground")
+    bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
+    bg_cam.inputs[1].default_value = 1.0
+    mix_sh = wnt.nodes.new("ShaderNodeMixShader")
+    w_out = wnt.nodes.new("ShaderNodeOutputWorld")
+    wnt.links.new(lp.outputs["Is Camera Ray"], mix_sh.inputs["Fac"])
+    wnt.links.new(bg_light.outputs["Background"], mix_sh.inputs[1])
+    wnt.links.new(bg_cam.outputs["Background"], mix_sh.inputs[2])
+    wnt.links.new(mix_sh.outputs["Shader"], w_out.inputs["Surface"])
+    scene.world = world
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.render.film_transparent = bool(transparent_bg)
+    scene.render.use_freestyle = False
+    scene.render.use_compositing = False
+
+    def add_area_light(name: str, loc: tuple, rot_deg: tuple, energy: float, size: float, color=(1, 1, 1)):
+        ldata = bpy.data.lights.new(name=name, type="AREA")
+        ldata.energy = energy
+        ldata.size = size
+        ldata.color = color
+        lobj = bpy.data.objects.new(name, ldata)
+        lobj.location = loc
+        lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+        bpy.context.collection.objects.link(lobj)
+
+    add_area_light("Softbox_Key_Left", (-2.8, -2.2, 2.0), (70, 0, -52), 62.0, 1.4, (1.0, 0.99, 0.97))
+    add_area_light("Softbox_Fill_Right", (2.8, -2.6, 1.0), (84, 0, 44), 26.0, 2.4, (0.96, 0.98, 1.0))
+    add_area_light("Softbox_Top_Rim", (0.0, -1.2, 3.6), (26, 0, 0), 28.0, 2.0, (1.0, 1.0, 1.0))
+
+
+def _clear_lights_and_cameras() -> None:
+    for obj in list(bpy.data.objects):
+        if obj.type in {"LIGHT", "CAMERA"}:
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+
+def prepare_and_render_variation_items(
+    scene: bpy.types.Scene,
+    meta: dict,
+    out_dir: Path,
+    samples: int,
+) -> tuple[list[dict], dict[str, list[tuple[bpy.types.Object, list[bpy.types.Object]]]]]:
+    """meta['items'] içindeki her varyasyonu/modeli ayrı şeffaf stüdyo PNG olarak render eder
+    ve mutfak yerleştirme için varyasyon tipine göre gruplanmış 3D objeleri döndürür."""
+    items = list(meta.get("items") or [])
+    if not items:
+        return [], {}
+
+    pieces_dir = out_dir / "pieces"
+    pieces_dir.mkdir(parents=True, exist_ok=True)
     door_mat = build_door_pbr_material(meta)
-    result: dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]] = {}
+    piece_transforms = dict(meta.get("piece_transforms") or {})
 
-    master_raw: bpy.types.Object | None = None
-    missing_keys = [k for k in DOOR_SPECS if not explicit_pieces.get(k)]
-    if missing_keys:
-        master_path = models_info["master_model"]
-        master_raw = import_3d_model(master_path, "MasterDoorRaw")
-        normalize_door_orientation(master_raw, expect_wide_drawer=False)
-        apply_piece_manual_transform(master_raw, piece_transforms.get("standart_kapak"))
+    # Önce tüm 3D objeleri oluştur ve stüdyoda gizli tut (tek seferde tek obje görünür)
+    built_items: list[tuple[int, dict, bpy.types.Object | None, list[bpy.types.Object]]] = []
+    by_type: dict[str, list[tuple[bpy.types.Object, list[bpy.types.Object]]]] = {}
 
-    for key, spec in DOOR_SPECS.items():
-        explicit_path = explicit_pieces.get(key)
-        if explicit_path and Path(explicit_path).exists():
-            raw = import_3d_model(explicit_path, f"Raw_{key}")
-            normalize_door_orientation(raw, expect_wide_drawer=(key == "cekmece"))
-            apply_piece_manual_transform(raw, piece_transforms.get(key))
-            obj, extras = clone_and_resize_door(
-                raw,
-                spec["width_mm"] / 1000.0,
-                spec["height_mm"] / 1000.0,
-                spec["depth_mm"] / 1000.0,
-                f"Door_{key}",
-                preserve_frame_9slice=False,
-                make_glazed=(key == "camli_kapak"),
-            )
-            bpy.data.objects.remove(raw, do_unlink=True)
-            print(f"[Blender] Parça yüklendi ({key}): {Path(explicit_path).name}")
-        else:
-            obj, extras = clone_and_resize_door(
-                master_raw,
-                spec["width_mm"] / 1000.0,
-                spec["height_mm"] / 1000.0,
-                spec["depth_mm"] / 1000.0,
-                f"Door_{key}",
-                preserve_frame_9slice=True,
-                make_glazed=(key == "camli_kapak"),
-            )
-            print(f"[Blender] Parça ana modelden 9-slice üretildi ({key})")
+    for idx, it in enumerate(items):
+        item_id = str(it.get("id") or f"v{idx + 1}")
+        vtype = str(it.get("variation_type") or "kapak")
+        w_mm = float(it.get("width_mm") or VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])["width_mm"])
+        h_mm = float(it.get("height_mm") or VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])["height_mm"])
+        d_mm = float(it.get("depth_mm") or VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])["depth_mm"])
 
+        model_path = str(it.get("file") or "").strip()
+        png_src = str(it.get("png_file") or "").strip()
+
+        if png_src and Path(png_src).exists() and not (model_path and Path(model_path).exists()):
+            built_items.append((idx, it, None, []))
+            continue
+
+        if not model_path or not Path(model_path).exists():
+            built_items.append((idx, it, None, []))
+            continue
+
+        raw = import_3d_model(model_path, f"Raw_{item_id}_{vtype}")
+        expect_wide = w_mm > h_mm * 1.08
+        skip_flip = vtype in {"davlumbaz", "aksesuar"}
+        normalize_door_orientation(raw, expect_wide_drawer=expect_wide, skip_aspect_flip=skip_flip)
+
+        # Kullanıcı satır içi veya slot bazlı manuel döndürme vermişse uygula
+        tf = {
+            "rotate_deg": it.get("rotate_deg") or (piece_transforms.get(vtype) or {}).get("rotate_deg", 0),
+            "flip_front": it.get("flip_front") or (piece_transforms.get(vtype) or {}).get("flip_front", False),
+        }
+        apply_piece_manual_transform(raw, tf)
+
+        is_derived = bool(it.get("derived_from_master"))
+        make_glazed = bool(it.get("is_glazed"))
+        obj, extras = clone_and_resize_door(
+            raw,
+            w_mm / 1000.0,
+            h_mm / 1000.0,
+            d_mm / 1000.0,
+            f"Var_{idx}_{item_id}_{vtype}",
+            preserve_frame_9slice=is_derived,
+            make_glazed=make_glazed,
+        )
+        bpy.data.objects.remove(raw, do_unlink=True)
         obj.data.materials.clear()
         obj.data.materials.append(door_mat)
-        result[key] = (obj, extras)
+        obj.location = (0.0, 0.0, 0.0)
+        obj.hide_render = True
+        for ex in extras:
+            ex.hide_render = True
 
-    if master_raw is not None:
-        bpy.data.objects.remove(master_raw, do_unlink=True)
+        built_items.append((idx, it, obj, extras))
+        by_type.setdefault(vtype, []).append((obj, extras))
+        print(f"[Blender] Varyasyon hazır ({idx + 1}/{len(items)}: {vtype} | {int(w_mm)}x{int(h_mm)}mm)")
 
-    return result
+    # Stüdyo ışıklarını kur
+    _clear_lights_and_cameras()
+    _setup_studio_lights_and_world(scene, samples=samples, transparent_bg=True)
+
+    cam_data = bpy.data.cameras.new("PieceOrthoCam")
+    cam_data.type = "ORTHO"
+    cam_data.sensor_fit = "AUTO"
+    cam_obj = bpy.data.objects.new("PieceOrthoCam", cam_data)
+    bpy.context.collection.objects.link(cam_obj)
+    scene.camera = cam_obj
+
+    manifest_items: list[dict] = []
+    max_px = 1280  # Kare katalog (210mm x 210mm) baskısı için 300+ DPI fazlasıyla yeterli
+
+    for idx, it, obj, extras in built_items:
+        item_id = str(it.get("id") or f"v{idx + 1}")
+        vtype = str(it.get("variation_type") or "kapak")
+        out_png = pieces_dir / f"{idx + 1:02d}_{item_id}_{vtype}.png"
+        png_src = str(it.get("png_file") or "").strip()
+
+        if obj is None:
+            if png_src and Path(png_src).exists():
+                shutil.copyfile(png_src, out_png)
+                manifest_items.append({
+                    **it,
+                    "png_relpath": f"pieces/{out_png.name}",
+                })
+                print(f"[Blender] Hazır PNG kopyalandı: {out_png.name}")
+            continue
+
+        bmin, bmax = world_bounds(obj)
+        bw = max(0.02, float(bmax.x - bmin.x))
+        bh = max(0.02, float(bmax.z - bmin.z))
+        # Küçük kenar tamponu (%3) ki dış kenar anti-aliasing kesilmesin
+        pad_x = bw * 0.03
+        pad_z = bh * 0.03
+        view_w = bw + 2.0 * pad_x
+        view_h = bh + 2.0 * pad_z
+
+        if view_w >= view_h:
+            res_w = max_px
+            res_h = max(120, int(round(max_px * (view_h / view_w))))
+        else:
+            res_h = max_px
+            res_w = max(120, int(round(max_px * (view_w / view_h))))
+
+        # sensor_fit='HORIZONTAL' -> ortho_scale = view_w
+        cam_data.sensor_fit = "HORIZONTAL"
+        cam_data.ortho_scale = view_w
+        cam_obj.location = (0.0, -3.0, bh * 0.5)
+        cam_obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
+
+        scene.render.resolution_x = res_w
+        scene.render.resolution_y = res_h
+        scene.render.resolution_percentage = 100
+        scene.render.image_settings.file_format = "PNG"
+        scene.render.image_settings.color_mode = "RGBA"
+        scene.render.filepath = str(out_png)
+
+        obj.hide_render = False
+        for ex in extras:
+            ex.hide_render = False
+        render_still_safe(scene)
+        obj.hide_render = True
+        for ex in extras:
+            ex.hide_render = True
+
+        manifest_items.append({
+            **it,
+            "png_relpath": f"pieces/{out_png.name}",
+            "pixel_width": res_w,
+            "pixel_height": res_h,
+        })
+        print(f"[Blender] Parça PNG kaydedildi: {out_png.name} ({res_w}x{res_h})")
+
+    manifest_path = out_dir / "pieces_manifest.json"
+    manifest_path.write_text(json.dumps({"items": manifest_items}, indent=2, ensure_ascii=False), encoding="utf-8")
+    return manifest_items, by_type
 
 
 def compute_projected_bbox_ratios(scene: bpy.types.Scene, cam_obj: bpy.types.Object, objects: list[bpy.types.Object]) -> dict:
@@ -762,8 +918,66 @@ def extract_door_slots_from_mask_png(mask_path: str) -> tuple[int, int, list[dic
     return w, h, slots
 
 
+def pick_room_slot_source(
+    slot: dict,
+    slot_idx: int,
+    all_slots: list[dict],
+    by_type: dict[str, list[tuple[bpy.types.Object, list[bpy.types.Object]]]],
+) -> tuple[bpy.types.Object, list[bpy.types.Object]] | None:
+    """Mutfaktaki her kapak yuvasını kullanıcının yüklediği 9/11 varyasyonla en akıllı şekilde eşleştirir."""
+    raw_role = str(slot.get("piece") or "standart_kapak").strip().lower()
+    # Eğer şablonda eski sabit isim varsa kanonik role çevir
+    role_aliases = {
+        "boy_kapak": ("boy_kapak", "kapak", "standart_kapak"),
+        "boy": ("boy_kapak", "kapak", "standart_kapak"),
+        "camli_kapak": ("4karecam", "6karecam", "8karecam", "camli", "camli_kapak", "kapak", "standart_kapak"),
+        "camli": ("4karecam", "6karecam", "8karecam", "camli", "camli_kapak", "kapak", "standart_kapak"),
+        "4karecam": ("4karecam", "camli", "6karecam", "8karecam", "kapak"),
+        "6karecam": ("6karecam", "4karecam", "8karecam", "camli", "kapak"),
+        "8karecam": ("8karecam", "6karecam", "4karecam", "camli", "kapak"),
+        "davlumbaz": ("davlumbaz", "kapak", "standart_kapak"),
+        "dar_cekmece": ("dar_cekmece", "cekmece", "kapak"),
+        "cekmece": ("cekmece", "dar_cekmece", "kapak"),
+        "sag": ("sag", "kapak", "standart_kapak", "sol"),
+        "sol": ("sol", "kapak", "standart_kapak", "sag"),
+        "standart_kapak": ("kapak", "standart_kapak", "sag", "sol"),
+        "kapak": ("kapak", "standart_kapak", "sag", "sol"),
+    }
+
+    # Eğer çekmece sığ ise (h < 0.065) ve kullanıcı dar_cekmece yüklediyse onu tercih et
+    if raw_role == "cekmece" and float(slot.get("h", 0.1)) < 0.068 and "dar_cekmece" in by_type:
+        candidates = ("dar_cekmece", "cekmece", "kapak")
+    # Yan yana duran standart_kapak çiftinde hem sol hem sağ varsa sol->sol, sağ->sağ ata
+    elif raw_role in {"standart_kapak", "kapak"} and ("sol" in by_type and "sag" in by_type):
+        sx = float(slot.get("x", 0.5))
+        sy = float(slot.get("y", 0.5))
+        same_row_neighbors = [
+            (j, s) for j, s in enumerate(all_slots)
+            if j != slot_idx and abs(float(s.get("y", 0)) - sy) < 0.03 and str(s.get("piece", "")) in {"standart_kapak", "kapak", "sol", "sag"}
+        ]
+        has_right_neighbor = any(float(s.get("x", 0)) > sx for _, s in same_row_neighbors)
+        has_left_neighbor = any(float(s.get("x", 0)) < sx for _, s in same_row_neighbors)
+        if has_right_neighbor and not has_left_neighbor:
+            candidates = ("sol", "kapak", "standart_kapak")
+        elif has_left_neighbor and not has_right_neighbor:
+            candidates = ("sag", "kapak", "standart_kapak")
+        else:
+            candidates = role_aliases.get(raw_role, ("kapak",))
+    else:
+        candidates = role_aliases.get(raw_role, (raw_role, "kapak", "standart_kapak"))
+
+    for cand in candidates:
+        lst = by_type.get(cand)
+        if lst:
+            return lst[0]
+    for lst in by_type.values():
+        if lst:
+            return lst[0]
+    return None
+
+
 def build_template_door_meshes(
-    doors: dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]],
+    by_type: dict[str, list[tuple[bpy.types.Object, list[bpy.types.Object]]]],
     room_assets: dict,
 ) -> tuple[int, int, list[bpy.types.Object]]:
     """Mutfak şablonunun _layout.json veya _mask.png koordinatlarına göre kapakları 3B sahneye dizer."""
@@ -798,14 +1012,15 @@ def build_template_door_meshes(
     placed: list[bpy.types.Object] = []
 
     for idx, sl in enumerate(slots):
-        piece_key = sl.get("piece", "standart_kapak")
-        if piece_key not in doors:
-            piece_key = "standart_kapak"
-        src_obj, _ = doors[piece_key]
+        picked = pick_room_slot_source(sl, idx, slots, by_type)
+        if not picked:
+            continue
+        src_obj, _ = picked
+        piece_key = str(sl.get("piece", "standart_kapak"))
 
         target_w = float(sl["w"]) * aspect
         target_h = float(sl["h"])
-        target_d = 0.018
+        target_d = 0.065 if piece_key == "davlumbaz" else 0.018
 
         cx = (float(sl["x"]) + float(sl["w"]) * 0.5 - 0.5) * aspect
         cz_bottom = 0.5 - (float(sl["y"]) + float(sl["h"]))
@@ -816,7 +1031,7 @@ def build_template_door_meshes(
             target_h,
             target_d,
             f"RoomSlot_{idx}_{piece_key}",
-            preserve_frame_9slice=True,
+            preserve_frame_9slice=(piece_key != "davlumbaz"),
             make_glazed=False,
         )
         clone_obj.location = (cx, 0.0, cz_bottom)
@@ -826,7 +1041,7 @@ def build_template_door_meshes(
 
 
 def render_controlnet_maps(
-    doors: dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]],
+    by_type: dict[str, list[tuple[bpy.types.Object, list[bpy.types.Object]]]],
     meta: dict,
     out_dir: Path,
     samples: int = 32,
@@ -835,19 +1050,20 @@ def render_controlnet_maps(
     ControlNet Z-Depth (depth_map.png) ve Freestyle Canny (canny_map.png) üretir."""
     room_assets = meta.get("room_assets") or {}
 
-    # Mevcut stüdyo ışıklarını ve kameraları temizle, kapak şablonlarını koru
-    for obj in list(bpy.data.objects):
-        if obj.type in {"LIGHT", "CAMERA"}:
-            bpy.data.objects.remove(obj, do_unlink=True)
+    _clear_lights_and_cameras()
 
-    # Stüdyo pozisyonundaki orijinal 4 kapak objesini gizle (yalnızca mutfak slot klonları görünecek)
-    for obj, extras in doors.values():
-        obj.hide_render = True
-        for ex in extras:
-            ex.hide_render = True
+    # Stüdyo varyasyon objelerini gizle (yalnızca mutfak slot klonları görünecek)
+    for lst in by_type.values():
+        for obj, extras in lst:
+            obj.hide_render = True
+            for ex in extras:
+                ex.hide_render = True
 
     scene = bpy.context.scene
-    map_w, map_h, placed = build_template_door_meshes(doors, room_assets)
+    map_w, map_h, placed = build_template_door_meshes(by_type, room_assets)
+    if not placed:
+        print("[Blender] Mutfak sahnesi için 3D kapak bulunamadı, ön-giydirme atlandı.")
+        return
     aspect = map_w / max(1, map_h)
 
     cam_data = bpy.data.cameras.new("ControlNetOrthoCam")
@@ -1014,9 +1230,15 @@ def main() -> None:
     meta = json.loads(Path(args.series_json).read_text(encoding="utf-8-sig"))
 
     scene = reset_scene("StudioScene")
-    doors = prepare_four_door_masters(meta)
-    render_studio_doors(scene, doors, out_dir, args.width, args.height, args.samples)
-    render_controlnet_maps(doors, meta, out_dir, samples=args.samples)
+    _manifest_items, by_type = prepare_and_render_variation_items(scene, meta, out_dir, args.samples)
+
+    tpl_type = str(meta.get("template_type") or "A").upper()
+    has_ready_hood = bool(meta.get("hood_image_path") and Path(meta["hood_image_path"]).exists())
+    needs_kitchen = (tpl_type == "A") or (tpl_type == "C" and not has_ready_hood)
+    if needs_kitchen and by_type:
+        render_controlnet_maps(by_type, meta, out_dir, samples=args.samples)
+    else:
+        print(f"[Blender] Şablon {tpl_type}: Yalnızca parça stüdyo render'ları üretildi (mutfak aşaması gerekli değil).")
 
 
 if __name__ == "__main__":

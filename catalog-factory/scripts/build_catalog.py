@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Global Kapak Katalog Fabrikası — HTML/CSS + Playwright Katalog Sayfa Dizgi Motoru.
+"""Global Kapak Katalog Fabrikası — Evrensel Kare Format (210×210 mm) HTML/CSS + Playwright PDF Motoru.
 
-Her kapak serisi için baskıya/dijitale hazır 2 sayfalık A4 katalog spread'i üretir:
-  - Sol Sayfa (Çift Sayfa No): Tam sayfa kitchen_scene.png + sol üst logo + sol alt sayfa no
-  - Sağ Sayfa (Tek Sayfa No) : Dikey seri adı, renk bilgisi, lake/membran notu, işaretli bitiş kutucukları,
-                               4'lü teknik render + kapaklara hizalı ölçü/isim çizgileri + sağ alt sayfa no
+Desteklediği şablonlar:
+  - Şablon A (2 Kare Sayfa) : Tek modelin N varyasyonu (özelleştirilebilir A4-kare dizgi) + Gerçekçi Mutfak Sahnesi
+  - Şablon B (1 Kare Sayfa) : Çoklu Model Grid (varsayılan 4 model yan yana, Kod + Ölçü)
+  - Şablon C (1 Kare Sayfa) : Mimari Odak / Davlumbaz (Model + Uyumlu Kapaklar + Yakın Odak Mutfak)
+  - Şablon D (1 Kare Sayfa) : Teknik Grid (Rozetler, Kulplar, Aksesuarlar milimetrik zemin üzerinde)
+
+Özel veya kaydedilmiş tüm `templates/layouts/*.json` alt şablonlarıyla %100 WYSIWYG uyumludur.
 """
 
 from __future__ import annotations
@@ -23,18 +26,28 @@ ROOT_DIR = SCRIPT_DIR.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from config import BRAND_NAME, DOOR_SPECS, FOOTER_DISCLAIMER, LOGO_PATH
+from config import (
+    BRAND_NAME,
+    CATALOG_PAGE_MM,
+    FOOTER_DISCLAIMER,
+    LOGO_PATH,
+    TEMPLATES_LAYOUTS_DIR,
+    VARIATION_SPECS,
+)
 
-FALLBACK_COORDS = {
-    "boy_kapak": {"x_min": 0.22, "x_max": 0.43, "y_min": 0.08, "y_max": 0.92, "y_mid": 0.50},
-    "camli_kapak": {"x_min": 0.56, "x_max": 0.77, "y_min": 0.08, "y_max": 0.37, "y_mid": 0.225},
-    "cekmece": {"x_min": 0.54, "x_max": 0.79, "y_min": 0.44, "y_max": 0.53, "y_mid": 0.485},
-    "standart_kapak": {"x_min": 0.56, "x_max": 0.77, "y_min": 0.63, "y_max": 0.92, "y_mid": 0.775},
+# Yalnızca HTML attribute içinde güvenli (tek tırnaklı) font yığınları
+SAFE_FONT_STACKS = {
+    "Segoe UI": "'Segoe UI', Inter, Arial, sans-serif",
+    "Bahnschrift": "Bahnschrift, 'Roboto Condensed', 'Segoe UI', Arial, sans-serif",
+    "Georgia": "Georgia, 'Times New Roman', serif",
+    "Times New Roman": "'Times New Roman', Georgia, serif",
+    "Trebuchet MS": "'Trebuchet MS', 'Segoe UI', Arial, sans-serif",
+    "Consolas": "Consolas, 'Courier New', monospace",
 }
 
 
 def encode_image_data_uri(path: Path) -> str:
-    if not path.exists():
+    if not path or not path.exists() or not path.is_file():
         return ""
     ext = path.suffix.lower().lstrip(".")
     mime = "image/png" if ext == "png" else ("image/jpeg" if ext in {"jpg", "jpeg"} else f"image/{ext}")
@@ -42,116 +55,401 @@ def encode_image_data_uri(path: Path) -> str:
     return f"data:{mime};base64,{b64}"
 
 
-def build_callout_svg(coords: dict) -> str:
-    """studio_doors.png üzerindeki 4 kapağa hizalı teknik isim & ölçü çizgilerini (3:4 SVG) oluşturur."""
-    pieces = coords.get("pieces") or FALLBACK_COORDS
+def font_css(name: str | None) -> str:
+    clean = str(name or "Segoe UI").strip()
+    return SAFE_FONT_STACKS.get(clean, SAFE_FONT_STACKS["Segoe UI"])
 
-    def pt(key: str) -> dict:
-        return pieces.get(key) or FALLBACK_COORDS[key]
 
-    boy = pt("boy_kapak")
-    cam = pt("camli_kapak")
-    cek = pt("cekmece")
-    std = pt("standart_kapak")
+def load_active_layout(meta: dict) -> dict:
+    """Önce meta.custom_layout, yoksa layout_preset JSON, o da yoksa gömülü güvenli varsayılanı yükler."""
+    if isinstance(meta.get("custom_layout"), dict) and meta["custom_layout"].get("elements"):
+        return json.loads(json.dumps(meta["custom_layout"]))
+    preset_id = str(meta.get("layout_preset") or "a_4lu_standart").strip()
+    cand = TEMPLATES_LAYOUTS_DIR / f"{preset_id}.json"
+    if not cand.exists():
+        # Şablon türüne göre en yakın mevcut preset
+        t = str(meta.get("template_type") or "A").upper()
+        fallback_name = {
+            "A": "a_4lu_standart.json",
+            "B": "b_4lu_model_grid.json",
+            "C": "c_davlumbaz_odak.json",
+            "D": "d_teknik_aksesuar_grid.json",
+        }.get(t, "a_4lu_standart.json")
+        cand = TEMPLATES_LAYOUTS_DIR / fallback_name
+    if cand.exists():
+        return json.loads(cand.read_text(encoding="utf-8-sig"))
+    return {"id": "fallback", "template_type": "A", "background_style": "clean_white", "elements": []}
 
-    # 3:4 oranlı SVG uzayı (750 x 1000) -> 3:4 görsel kutusunda sıfır yazı uzaması/büzülmesi
-    W_SVG = 750.0
-    H_SVG = 1000.0
-    lines: list[str] = []
 
-    # 1. Boy Kapak (sol tarafta, etiketi ölçü çizgisinin tamamen soluna alınmış)
-    bx_line = max(58, int(boy["x_min"] * W_SVG) - 22)
-    by1, by2, by_mid = int(boy["y_min"] * H_SVG), int(boy["y_max"] * H_SVG), int(boy["y_mid"] * H_SVG)
-    lines.append(
-        f'<line x1="{bx_line}" y1="{by1}" x2="{bx_line}" y2="{by2}" stroke="#1E293B" stroke-width="1.5"/>'
-        f'<line x1="{bx_line - 6}" y1="{by1}" x2="{bx_line + 12}" y2="{by1}" stroke="#1E293B" stroke-width="1.4"/>'
-        f'<line x1="{bx_line - 6}" y1="{by2}" x2="{bx_line + 12}" y2="{by2}" stroke="#1E293B" stroke-width="1.4"/>'
-        f'<line x1="{bx_line - 12}" y1="{by_mid}" x2="{bx_line}" y2="{by_mid}" stroke="#1E293B" stroke-width="1.4"/>'
-        f'<circle cx="{bx_line}" cy="{by_mid}" r="3.2" fill="#1E293B"/>'
-        f'<g transform="translate({max(20, bx_line - 34)}, {by_mid}) rotate(-90)">'
-        f'  <text x="0" y="0" text-anchor="middle" font-size="17" font-weight="700" fill="#0F172A">{html.escape(DOOR_SPECS["boy_kapak"]["tr_label"])}</text>'
-        f'  <text x="0" y="17" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">{html.escape(DOOR_SPECS["boy_kapak"]["en_label"])}</text>'
-        f'</g>'
-    )
+def ensure_all_items_have_slots(layout: dict, items: list[dict], template_type: str) -> dict:
+    """Kullanıcının eklediği varyasyon sayısı alt şablondaki slot sayısından fazlaysa taşanlar için otomatik düzgün slot açar."""
+    if layout.get("allow_overflow_slots") is False or template_type == "C":
+        layout["elements"] = list(layout.get("elements") or [])
+        return layout
+    elements = list(layout.get("elements") or [])
+    existing_slots = [e for e in elements if e.get("kind") == "piece_slot"]
+    used_indices = {int(e.get("slot_index", 0)) for e in existing_slots}
+    missing_indices = [i for i in range(len(items)) if i not in used_indices]
+    if not missing_indices:
+        layout["elements"] = elements
+        return layout
 
-    # 2-4. Sağ sütundaki 3 parça (Camlı, Çekmece, Kapak)
-    right_specs = [
-        ("camli_kapak", cam, DOOR_SPECS["camli_kapak"]),
-        ("cekmece", cek, DOOR_SPECS["cekmece"]),
-        ("standart_kapak", std, DOOR_SPECS["standart_kapak"]),
-    ]
-    for _key, box, spec in right_specs:
-        rx_edge = int(box["x_max"] * W_SVG)
-        rx_line = min(618, rx_edge + 20)
-        ry1, ry2, ry_mid = int(box["y_min"] * H_SVG), int(box["y_max"] * H_SVG), int(box["y_mid"] * H_SVG)
-        lines.append(
-            f'<line x1="{rx_line}" y1="{ry1}" x2="{rx_line}" y2="{ry2}" stroke="#1E293B" stroke-width="1.5"/>'
-            f'<line x1="{rx_edge + 6}" y1="{ry1}" x2="{rx_line + 6}" y2="{ry1}" stroke="#1E293B" stroke-width="1.3"/>'
-            f'<line x1="{rx_edge + 6}" y1="{ry2}" x2="{rx_line + 6}" y2="{ry2}" stroke="#1E293B" stroke-width="1.3"/>'
-            f'<line x1="{rx_line}" y1="{ry_mid}" x2="{rx_line + 14}" y2="{ry_mid}" stroke="#1E293B" stroke-width="1.3"/>'
-            f'<circle cx="{rx_line}" cy="{ry_mid}" r="3.2" fill="#1E293B"/>'
-            f'<text x="{rx_line + 20}" y="{ry_mid - 3}" text-anchor="start" font-size="17" font-weight="700" fill="#0F172A">{html.escape(spec["tr_label"])}</text>'
-            f'<text x="{rx_line + 20}" y="{ry_mid + 15}" text-anchor="start" font-size="12.5" font-weight="500" fill="#64748B">{html.escape(spec["en_label"])}</text>'
+    # Taşan parçaları alt-sağ veya ızgarada temizce konumlandır
+    is_grid = template_type in {"B", "D"}
+    cols = 4 if template_type == "B" else 3
+    for k, item_idx in enumerate(missing_indices):
+        row = (len(existing_slots) + k) // cols
+        col = (len(existing_slots) + k) % cols
+        cell_w = 0.20 if is_grid and template_type == "B" else 0.24
+        cell_h = 0.24 if not is_grid else 0.20
+        x = min(0.72, 0.29 + col * 0.22) if not is_grid else (0.06 + col * 0.23)
+        y = min(0.70, 0.14 + row * 0.27) if not is_grid else min(0.70, 0.16 + row * 0.24)
+        elements.append({
+            "id": f"slot_auto_{item_idx}",
+            "kind": "piece_slot",
+            "slot_index": item_idx,
+            "x": round(x, 4),
+            "y": round(y, 4),
+            "w": round(cell_w, 4),
+            "h": round(cell_h, 4),
+            "callout_side": "bottom",
+            "callout_mode": "code_dim" if template_type in {"B", "D"} else "bracket_en",
+            "callout_angle": 0,
+            "font_family": "Consolas" if template_type == "D" else "Segoe UI",
+            "font_size_pt": 9,
+            "color": "#0F172A",
+            "visible": True,
+        })
+    layout["elements"] = elements
+    return layout
+
+
+def resolve_piece_items_with_uris(meta: dict, out_dir: Path) -> list[dict]:
+    """pieces_manifest.json ile meta['items'] listesini birleştirip Base64 görsel URI'larını yükler."""
+    manifest_path = out_dir / "pieces_manifest.json"
+    if manifest_path.exists():
+        manifest_items = json.loads(manifest_path.read_text(encoding="utf-8-sig")).get("items") or []
+    else:
+        manifest_items = list(meta.get("items") or [])
+
+    resolved: list[dict] = []
+    for idx, it in enumerate(manifest_items):
+        vkey = str(it.get("variation_type") or "kapak")
+        spec = VARIATION_SPECS.get(vkey, VARIATION_SPECS["kapak"])
+        png_rel = str(it.get("png_relpath") or "").strip()
+        uri = ""
+        if png_rel and (out_dir / png_rel).exists():
+            uri = encode_image_data_uri(out_dir / png_rel)
+        elif it.get("png_file") and Path(it["png_file"]).exists():
+            uri = encode_image_data_uri(Path(it["png_file"]))
+        resolved.append({
+            **it,
+            "tr_label": str(it.get("label") or spec["tr_label"]),
+            "en_label": str(it.get("en_label") or spec["en_label"]),
+            "code": str(it.get("code") or meta.get("model_code") or ""),
+            "dimensions": str(it.get("dimensions") or f"{int(it.get('width_mm', 450))} × {int(it.get('height_mm', 720))} mm"),
+            "uri": uri,
+            "slot_idx": idx,
+        })
+    return resolved
+
+
+def resolve_kitchen_image_path(meta: dict, out_dir: Path) -> Path:
+    hood_custom = Path(str(meta.get("hood_image_path") or ""))
+    if str(meta.get("template_type") or "").upper() == "C" and hood_custom.is_file():
+        return hood_custom
+    for cand_name in ("kitchen_scene.png", "kitchen_precomp.png"):
+        p = out_dir / cand_name
+        if p.exists():
+            return p
+    room_img = Path((meta.get("room_assets") or {}).get("image_path", ""))
+    if room_img.exists():
+        return room_img
+    return out_dir / "studio_doors.png"
+
+
+def render_callout_html(el: dict, item: dict) -> str:
+    side = str(el.get("callout_side") or "bottom").lower()
+    if side == "none":
+        return ""
+    mode = str(el.get("callout_mode") or "bracket_en")
+    angle = int(el.get("callout_angle") or 0)
+    ff = font_css(el.get("font_family"))
+    fsize = float(el.get("font_size_pt") or 9.5)
+    color = str(el.get("color") or "#0F172A")
+
+    tr_txt = html.escape(item.get("tr_label") or "Kapak")
+    en_txt = html.escape(item.get("en_label") or "")
+    code_txt = html.escape(item.get("code") or "")
+    dim_txt = html.escape(item.get("dimensions") or "")
+    note_txt = html.escape(item.get("notes") or "")
+
+    if mode == "code_dim":
+        sub = f"{dim_txt}" + (f" • {note_txt}" if note_txt else "")
+        inner = (
+            f'<div class="co-code" style="font-family:{ff};font-size:{fsize}pt;color:{color};">{code_txt}</div>'
+            f'<div class="co-sub" style="font-family:{ff};font-size:{max(7.2, fsize - 1.8):.1f}pt;">{sub}</div>'
+        )
+    elif mode == "minimal_dim":
+        inner = (
+            f'<div class="co-tr" style="font-family:{ff};font-size:{fsize}pt;color:{color};">{tr_txt}</div>'
+            f'<div class="co-sub" style="font-family:{ff};font-size:{max(7.2, fsize - 1.6):.1f}pt;">{dim_txt}</div>'
+        )
+    else:
+        inner = (
+            f'<div class="co-tr" style="font-family:{ff};font-size:{fsize}pt;color:{color};">{tr_txt}</div>'
+            f'<div class="co-en" style="font-family:{ff};font-size:{max(7.0, fsize - 2.0):.1f}pt;">{en_txt}</div>'
         )
 
+    if side == "left":
+        rot_style = f"transform:rotate({angle}deg);transform-origin:center center;" if angle else ""
+        return (
+            f'<div class="co-wrap co-left">'
+            f'  <div class="co-bracket-v"></div>'
+            f'  <div class="co-dot"></div>'
+            f'  <div class="co-label" style="{rot_style}">{inner}</div>'
+            f'</div>'
+        )
+    if side == "right":
+        return (
+            f'<div class="co-wrap co-right">'
+            f'  <div class="co-bracket-v"></div>'
+            f'  <div class="co-dot"></div>'
+            f'  <div class="co-label">{inner}</div>'
+            f'</div>'
+        )
+    if side == "top":
+        return f'<div class="co-wrap co-top"><div class="co-label">{inner}</div></div>'
+
+    # default bottom
+    bracket_div = '<div class="co-bracket-h"></div>' if mode == "bracket_en" else ""
     return (
-        '<svg class="callout-svg" viewBox="0 0 750 1000" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">'
-        + "\n".join(lines)
-        + "</svg>"
+        f'<div class="co-wrap co-bottom">'
+        f'  {bracket_div}'
+        f'  <div class="co-label">{inner}</div>'
+        f'</div>'
     )
+
+
+def resolve_text_field_value(el: dict, meta: dict, page_number: int) -> str:
+    field = str(el.get("field") or "custom")
+    if field == "model_code":
+        val = str(meta.get("model_code") or "")
+    elif field == "series_name":
+        val = str(meta.get("series_name") or meta.get("model_code") or "")
+    elif field == "series_group":
+        val = str(meta.get("series_group") or "Standart Seri")
+    elif field == "disclaimer":
+        val = str(meta.get("disclaimer") or FOOTER_DISCLAIMER)
+    elif field == "compatible_doors":
+        raw = str(meta.get("compatible_doors") or "").strip()
+        val = f"Uyumlu Kapaklar: {raw}" if raw else ""
+    elif field == "notes":
+        val = str(meta.get("notes") or "")
+    elif field == "brand":
+        val = BRAND_NAME
+    elif field == "page_no":
+        val = f"{int(page_number):02d}"
+    else:
+        val = str(el.get("custom_text") or "")
+
+    tf = str(el.get("text_transform") or "none").lower()
+    if tf == "uppercase":
+        val = val.upper()
+    elif tf == "lowercase":
+        val = val.lower()
+    return val
+
+
+def render_designed_page_html(
+    layout: dict,
+    meta: dict,
+    items: list[dict],
+    hood_or_kitchen_uri: str,
+    logo_uri: str,
+    page_number: int,
+    page_dom_id: str,
+) -> str:
+    """Şablon JSON içindeki her öğeyi 210×210 mm kare sayfaya %100 WYSIWYG konumlandırır."""
+    bg_style = str(layout.get("background_style") or "clean_white")
+    bg_color = str(layout.get("background_color") or "#FFFFFF")
+    grid_cls = "tech-grid-bg" if bg_style == "technical_grid" else ""
+
+    chunks: list[str] = []
+    for el in layout.get("elements") or []:
+        if el.get("visible") is False:
+            continue
+        kind = str(el.get("kind") or "text")
+        x = float(el.get("x", 0.05)) * 100.0
+        y = float(el.get("y", 0.05)) * 100.0
+        w = float(el.get("w", 0.20)) * 100.0
+        h = float(el.get("h", 0.10)) * 100.0
+        rot = float(el.get("rotate_deg", 0.0) or 0.0)
+        rot_css = f"transform:rotate({rot}deg);transform-origin:center center;" if abs(rot) > 0.01 else ""
+        base_pos = f"left:{x:.3f}%;top:{y:.3f}%;width:{w:.3f}%;height:{h:.3f}%;{rot_css}"
+
+        if kind == "divider":
+            col = html.escape(str(el.get("color") or "#E2E8F0"))
+            chunks.append(f'<div class="el-abs el-divider" style="{base_pos}background:{col};"></div>')
+            continue
+
+        if kind == "text":
+            txt = resolve_text_field_value(el, meta, page_number)
+            if not txt:
+                continue
+            ff = font_css(el.get("font_family"))
+            fsize = float(el.get("font_size_pt") or 10.0)
+            fw = int(el.get("font_weight") or 600)
+            col = html.escape(str(el.get("color") or "#0F172A"))
+            bg = html.escape(str(el.get("bg_color") or "transparent"))
+            br = float(el.get("border_radius_mm") or 0.0)
+            align = str(el.get("text_align") or "left")
+            jc = {"left": "flex-start", "center": "center", "right": "flex-end"}.get(align, "flex-start")
+            ls = float(el.get("letter_spacing_em") or 0.0)
+            pad_css = "padding:1mm 2.2mm;" if bg != "transparent" else ""
+            chunks.append(
+                f'<div class="el-abs el-text" style="{base_pos}font-family:{ff};font-size:{fsize}pt;'
+                f'font-weight:{fw};color:{col};background:{bg};border-radius:{br}mm;'
+                f'justify-content:{jc};text-align:{align};letter-spacing:{ls}em;{pad_css}">'
+                f'<span>{html.escape(txt)}</span></div>'
+            )
+            continue
+
+        if kind == "color_swatch":
+            ff = font_css(el.get("font_family"))
+            fsize = float(el.get("font_size_pt") or 10.5)
+            fw = int(el.get("font_weight") or 700)
+            col = html.escape(str(el.get("color") or "#334155"))
+            chex = html.escape(str(meta.get("color_hex") or "#D8DCE0"))
+            cname = html.escape(str(meta.get("color_name") or "soft gri").lower())
+            chunks.append(
+                f'<div class="el-abs el-swatch" style="{base_pos}font-family:{ff};font-size:{fsize}pt;font-weight:{fw};color:{col};">'
+                f'  <span class="swatch-box" style="background:{chex};"></span>'
+                f'  <span>{cname}</span>'
+                f'</div>'
+            )
+            continue
+
+        if kind == "finishes_box":
+            ff = font_css(el.get("font_family"))
+            fsize = float(el.get("font_size_pt") or 8.8)
+            col = html.escape(str(el.get("color") or "#1E293B"))
+            accent = html.escape(str(el.get("accent_color") or "#1B2A4A"))
+            ldir = "row" if str(el.get("layout_dir") or "column") == "row" else "column"
+            finishes = meta.get("finishes") or {}
+            rows = [
+                ("Parlak", bool(finishes.get("parlak", False))),
+                ("Soft Touch", bool(finishes.get("soft_touch", True))),
+                ("Hareli", bool(finishes.get("hareli", False))),
+            ]
+            items_html = "".join(
+                f'<div class="finish-item">'
+                f'  <span class="check-box {"checked" if ch else ""}" style="{"background:" + accent + ";border-color:" + accent + ";" if ch else ""}">{"✓" if ch else ""}</span>'
+                f'  <span>{html.escape(lbl)}</span>'
+                f'</div>'
+                for lbl, ch in rows
+            )
+            chunks.append(
+                f'<div class="el-abs el-finishes" style="{base_pos}flex-direction:{ldir};font-family:{ff};font-size:{fsize}pt;color:{col};">'
+                f'{items_html}</div>'
+            )
+            continue
+
+        if kind == "image":
+            src_kind = str(el.get("source") or "hood_scene")
+            uri = logo_uri if src_kind == "logo" else hood_or_kitchen_uri
+            if not uri:
+                continue
+            fit = "contain" if str(el.get("object_fit")) == "contain" else "cover"
+            br = float(el.get("border_radius_mm") or 0.0)
+            chunks.append(
+                f'<div class="el-abs el-image" style="{base_pos}border-radius:{br}mm;overflow:hidden;">'
+                f'  <img src="{uri}" style="width:100%;height:100%;object-fit:{fit};display:block;" alt="" />'
+                f'</div>'
+            )
+            continue
+
+        if kind == "piece_slot":
+            s_idx = int(el.get("slot_index", 0))
+            if s_idx < 0 or s_idx >= len(items):
+                continue
+            item = items[s_idx]
+            uri = item.get("uri") or ""
+            co_html = render_callout_html(el, item)
+            valign_css = "object-position:center bottom;" if el.get("valign") == "bottom" else ""
+            img_tag = (
+                f'<img class="piece-img" src="{uri}" style="{valign_css}" alt="{html.escape(item.get("tr_label") or "")}" />'
+                if uri
+                else f'<div class="piece-placeholder">{html.escape(item.get("tr_label") or "")}</div>'
+            )
+            chunks.append(
+                f'<div class="el-abs el-slot" style="{base_pos}">'
+                f'  <div class="piece-img-box">{img_tag}</div>'
+                f'  {co_html}'
+                f'</div>'
+            )
+
+    return f"""
+  <section class="catalog-page {grid_cls}" id="{html.escape(page_dom_id)}" style="background-color:{html.escape(bg_color)};">
+    {''.join(chunks)}
+  </section>"""
+
+
+def render_kitchen_fullpage_html(
+    meta: dict,
+    kitchen_uri: str,
+    logo_uri: str,
+    page_number: int,
+    page_dom_id: str,
+) -> str:
+    """Şablon A'nın gerçekçi mutfak ortamı (210×210 mm tam kare showroom) sayfasını üretir."""
+    series_name = str(meta.get("series_name") or meta.get("model_code") or "Kapak")
+    return f"""
+  <section class="catalog-page" id="{html.escape(page_dom_id)}">
+    <img class="full-kitchen-bg" src="{kitchen_uri}" alt="{html.escape(series_name)} Mutfak Sahnesi" />
+    {f'<div class="kitchen-logo-badge"><img src="{logo_uri}" alt="Global Kapak" /></div>' if logo_uri else ''}
+    <div class="kitchen-page-no">{int(page_number):02d}</div>
+  </section>"""
 
 
 def render_catalog_html(meta: dict, out_dir: Path) -> str:
-    kitchen_path = out_dir / "kitchen_scene.png"
-    if not kitchen_path.exists():
-        # ComfyUI atlandıysa önce Blender 3B ön-giydirme sahnesini, o yoksa ham şablonu kullan
-        precomp = out_dir / "kitchen_precomp.png"
-        fallback_room = Path((meta.get("room_assets") or {}).get("image_path", ""))
-        if precomp.exists():
-            kitchen_path = precomp
-        elif fallback_room.exists():
-            kitchen_path = fallback_room
-        else:
-            kitchen_path = out_dir / "studio_doors.png"
-
-    studio_path = out_dir / "studio_doors.png"
-    coords_path = out_dir / "layout_coords.json"
-    coords = json.loads(coords_path.read_text(encoding="utf-8-sig")) if coords_path.exists() else {}
-
-    kitchen_uri = encode_image_data_uri(kitchen_path)
-    studio_uri = encode_image_data_uri(studio_path)
+    tpl_type = str(meta.get("template_type") or "A").upper()
+    page_order = str(meta.get("page_order") or "variations_first").lower()
+    items = resolve_piece_items_with_uris(meta, out_dir)
+    kitchen_uri = encode_image_data_uri(resolve_kitchen_image_path(meta, out_dir))
     logo_uri = encode_image_data_uri(LOGO_PATH)
 
-    finishes = meta.get("finishes") or {}
-    check_rows = [
-        ("Parlak", bool(finishes.get("parlak", False))),
-        ("Soft Touch", bool(finishes.get("soft_touch", True))),
-        ("Hareli", bool(finishes.get("hareli", False))),
-    ]
-    checks_html = "".join(
-        f'<div class="finish-item">'
-        f'  <span class="check-box {"checked" if checked else ""}">{"✓" if checked else ""}</span>'
-        f'  <span>{html.escape(label)}</span>'
-        f"</div>"
-        for label, checked in check_rows
-    )
+    layout = load_active_layout(meta)
+    layout = ensure_all_items_have_slots(layout, items, tpl_type)
 
-    page_left = int(meta.get("page_left_number", 6))
-    page_right = int(meta.get("page_right_number", page_left + 1))
-    series_name = str(meta.get("series_name", "özel seri 1"))
-    model_code = str(meta.get("model_code", "GKM-101"))
-    color_name = str(meta.get("color_name", "soft gri"))
-    color_hex = str(meta.get("color_hex", "#D8DCE0"))
-    callout_svg = build_callout_svg(coords)
+    page_1_no = int(meta.get("page_left_number", meta.get("page_start_number", 6)))
+    page_2_no = int(meta.get("page_right_number", page_1_no + 1))
+
+    pages_html: list[str] = []
+    if tpl_type == "A":
+        if page_order == "kitchen_first":
+            pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, logo_uri, page_1_no, "page-left"))
+            pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_2_no, "page-right"))
+        else:
+            pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
+            pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, logo_uri, page_2_no, "page-right"))
+    else:
+        # Şablon B, C, D: Tek kare sayfa (210×210 mm)
+        pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
+
+    pw_mm = float(CATALOG_PAGE_MM["width"])
+    ph_mm = float(CATALOG_PAGE_MM["height"])
+    model_code = str(meta.get("model_code") or "GKM")
+    series_name = str(meta.get("series_name") or model_code)
 
     return f"""<!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <title>{html.escape(model_code)} — {html.escape(series_name)} Katalog</title>
+  <title>{html.escape(model_code)} — {html.escape(series_name)} Kare Katalog</title>
   <style>
     @page {{
-      size: A4 portrait;
+      size: {pw_mm:.0f}mm {ph_mm:.0f}mm;
       margin: 0;
     }}
     * {{
@@ -160,17 +458,17 @@ def render_catalog_html(meta: dict, out_dir: Path) -> str:
       padding: 0;
     }}
     html, body {{
-      width: 210mm;
+      width: {pw_mm:.0f}mm;
       background: #ffffff;
-      font-family: "Segoe UI", "Montserrat", "Helvetica Neue", Arial, sans-serif;
+      font-family: "Segoe UI", Arial, sans-serif;
       color: #0F172A;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }}
     .catalog-page {{
       position: relative;
-      width: 210mm;
-      height: 297mm;
+      width: {pw_mm:.0f}mm;
+      height: {ph_mm:.0f}mm;
       overflow: hidden;
       page-break-after: always;
       background: #ffffff;
@@ -178,245 +476,233 @@ def render_catalog_html(meta: dict, out_dir: Path) -> str:
     .catalog-page:last-child {{
       page-break-after: auto;
     }}
-
-    /* ── SOL SAYFA (SANAL MUTFAK SHOWROOM) ───────────────────────────── */
-    .left-kitchen-bg {{
+    .tech-grid-bg {{
+      background-color: #F8FAFC;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.22) 0.25mm, transparent 0.25mm),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.22) 0.25mm, transparent 0.25mm),
+        linear-gradient(to right, rgba(148, 163, 184, 0.10) 0.2mm, transparent 0.2mm),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.10) 0.2mm, transparent 0.2mm);
+      background-size: 15mm 15mm, 15mm 15mm, 3mm 3mm, 3mm 3mm;
+    }}
+    .el-abs {{
       position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: center;
     }}
-    .left-logo-badge {{
-      position: absolute;
-      top: 12mm;
-      left: 12mm;
-      background: rgba(255, 255, 255, 0.92);
-      backdrop-filter: blur(6px);
-      padding: 3.5mm 5mm;
-      border-radius: 3mm;
-      box-shadow: 0 4mm 12mm rgba(15, 23, 42, 0.16);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }}
-    .left-logo-badge img {{
-      height: 16mm;
-      width: auto;
-      display: block;
-    }}
-    .page-number-left {{
-      position: absolute;
-      left: 12mm;
-      bottom: 10mm;
-      background: rgba(15, 23, 42, 0.78);
-      color: #ffffff;
-      font-size: 11pt;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      padding: 2mm 4.5mm;
-      border-radius: 2mm;
-    }}
-
-    /* ── SAĞ SAYFA (TEKNİK SUNUM) ────────────────────────────────────── */
-    .right-sheet {{
-      display: grid;
-      grid-template-columns: 48mm 1fr;
-      padding: 14mm 10mm 14mm 12mm;
-      height: 100%;
-      gap: 3mm;
-      background: #ffffff;
-    }}
-    .meta-column {{
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      border-right: 0.35mm solid #E2E8F0;
-      padding-right: 6mm;
-      height: 100%;
-    }}
-    .model-code-pill {{
-      display: inline-block;
-      align-self: flex-start;
-      background: #1B2A4A;
-      color: #ffffff;
-      font-size: 9.5pt;
-      font-weight: 700;
-      letter-spacing: 0.14em;
-      padding: 1.8mm 3.5mm;
-      border-radius: 1.2mm;
-    }}
-    .vertical-title-wrap {{
-      flex: 1;
+    .el-text {{
       display: flex;
       align-items: center;
-      justify-content: flex-start;
-      padding: 6mm 0;
+      line-height: 1.25;
+      word-break: break-word;
     }}
-    .vertical-series-title {{
-      writing-mode: vertical-rl;
-      transform: rotate(180deg);
-      font-size: 36pt;
-      font-weight: 800;
-      line-height: 1.05;
-      letter-spacing: 0.03em;
-      color: #1B2A4A;
-      text-transform: lowercase;
-    }}
-    .meta-footer-specs {{
-      display: flex;
-      flex-direction: column;
-      gap: 4mm;
-    }}
-    .color-row {{
-      display: flex;
-      align-items: center;
-      gap: 2.8mm;
-    }}
-    .color-swatch {{
-      width: 6.5mm;
-      height: 6.5mm;
-      border-radius: 1.5mm;
-      border: 0.35mm solid #94A3B8;
-      background: {html.escape(color_hex)};
-      flex-shrink: 0;
-    }}
-    .color-name {{
-      font-size: 13pt;
-      font-weight: 700;
-      color: #334155;
-      text-transform: lowercase;
-    }}
-    .disclaimer-note {{
-      font-size: 8.5pt;
-      line-height: 1.45;
-      color: #475569;
-      padding-top: 2.5mm;
-      border-top: 0.3mm solid #E2E8F0;
-    }}
-    .finishes-list {{
-      display: flex;
-      flex-direction: column;
-      gap: 2.4mm;
-      margin-top: 1mm;
-    }}
-    .finish-item {{
+    .el-swatch {{
       display: flex;
       align-items: center;
       gap: 2.5mm;
-      font-size: 9.5pt;
+    }}
+    .swatch-box {{
+      width: 5.5mm;
+      height: 5.5mm;
+      border-radius: 1.2mm;
+      border: 0.35mm solid #94A3B8;
+      flex-shrink: 0;
+    }}
+    .el-finishes {{
+      display: flex;
+      gap: 2mm 4mm;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      align-items: flex-start;
+    }}
+    .finish-item {{
+      display: inline-flex;
+      align-items: center;
+      gap: 2mm;
       font-weight: 600;
-      color: #1E293B;
+      white-space: nowrap;
     }}
     .check-box {{
-      width: 4.5mm;
-      height: 4.5mm;
-      border: 0.4mm solid #334155;
-      border-radius: 0.8mm;
+      width: 4mm;
+      height: 4mm;
+      border: 0.38mm solid #334155;
+      border-radius: 0.7mm;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 8.5pt;
+      font-size: 7.5pt;
       font-weight: 800;
       line-height: 1;
       color: #ffffff;
       background: #ffffff;
+      flex-shrink: 0;
     }}
-    .check-box.checked {{
-      background: #1B2A4A;
-      border-color: #1B2A4A;
+    .el-slot {{
+      position: absolute;
     }}
-
-    /* Orta/Sağ 4'lü teknik render + hizalı çizgi katmanı */
-    .doors-stage {{
-      position: relative;
+    .piece-img-box {{
+      width: 100%;
+      height: 100%;
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 100%;
-      height: 100%;
     }}
-    .doors-frame {{
-      position: relative;
-      width: 100%;
-      aspect-ratio: 3 / 4;
-      max-height: 256mm;
-    }}
-    .doors-render-img {{
+    .piece-img {{
       width: 100%;
       height: 100%;
       object-fit: contain;
       display: block;
     }}
-    .callout-svg {{
+    .piece-placeholder {{
+      width: 100%;
+      height: 100%;
+      border: 0.4mm dashed #94A3B8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #64748B;
+      font-size: 9pt;
+    }}
+
+    /* Teknik Ölçü ve İsim Çizgileri */
+    .co-wrap {{
+      position: absolute;
+      pointer-events: none;
+    }}
+    .co-label {{
+      white-space: nowrap;
+      line-height: 1.15;
+    }}
+    .co-tr, .co-code {{
+      font-weight: 700;
+    }}
+    .co-en, .co-sub {{
+      font-weight: 500;
+      color: #64748B;
+    }}
+    .co-bottom {{
+      top: calc(100% + 1.8mm);
+      left: 0;
+      right: 0;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1mm;
+    }}
+    .co-bracket-h {{
+      width: 72%;
+      height: 1.5mm;
+      border-top: 0.35mm solid #1E293B;
+      border-left: 0.35mm solid #1E293B;
+      border-right: 0.35mm solid #1E293B;
+    }}
+    .co-top {{
+      bottom: calc(100% + 1.8mm);
+      left: 0;
+      right: 0;
+      text-align: center;
+    }}
+    .co-left {{
+      top: 2%;
+      bottom: 2%;
+      right: calc(100% + 1.8mm);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+    }}
+    .co-left .co-bracket-v {{
+      width: 1.8mm;
+      height: 100%;
+      border-right: 0.38mm solid #1E293B;
+      border-top: 0.38mm solid #1E293B;
+      border-bottom: 0.38mm solid #1E293B;
+      order: 3;
+    }}
+    .co-left .co-dot {{
+      width: 1.4mm;
+      height: 1.4mm;
+      border-radius: 50%;
+      background: #1E293B;
+      order: 2;
+      margin-right: -0.9mm;
+    }}
+    .co-left .co-label {{
+      order: 1;
+      text-align: center;
+      margin-right: 1.5mm;
+    }}
+    .co-right {{
+      top: 2%;
+      bottom: 2%;
+      left: calc(100% + 1.8mm);
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+    }}
+    .co-right .co-bracket-v {{
+      width: 1.8mm;
+      height: 100%;
+      border-left: 0.38mm solid #1E293B;
+      border-top: 0.38mm solid #1E293B;
+      border-bottom: 0.38mm solid #1E293B;
+      order: 1;
+    }}
+    .co-right .co-dot {{
+      width: 1.4mm;
+      height: 1.4mm;
+      border-radius: 50%;
+      background: #1E293B;
+      order: 2;
+      margin-left: -0.9mm;
+    }}
+    .co-right .co-label {{
+      order: 3;
+      text-align: left;
+      margin-left: 2.2mm;
+    }}
+
+    /* Mutfak Tam Sayfa (Şablon A 2. Sayfa) */
+    .full-kitchen-bg {{
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
-      pointer-events: none;
+      object-fit: cover;
+      object-position: 50% 48%;
     }}
-    .right-footer-bar {{
+    .kitchen-logo-badge {{
       position: absolute;
-      right: 12mm;
-      bottom: 9mm;
-      display: flex;
+      top: 9mm;
+      left: 9mm;
+      background: rgba(255, 255, 255, 0.92);
+      padding: 2.8mm 4.2mm;
+      border-radius: 2.5mm;
+      box-shadow: 0 3mm 9mm rgba(15, 23, 42, 0.16);
+      display: inline-flex;
       align-items: center;
-      gap: 4mm;
-      font-size: 8.5pt;
-      color: #64748B;
-      letter-spacing: 0.08em;
+      justify-content: center;
     }}
-    .page-number-right {{
-      font-size: 11pt;
-      font-weight: 800;
-      color: #1B2A4A;
-      border-left: 0.35mm solid #CBD5E1;
-      padding-left: 3.5mm;
+    .kitchen-logo-badge img {{
+      height: 12.5mm;
+      width: auto;
+      display: block;
+    }}
+    .kitchen-page-no {{
+      position: absolute;
+      left: 9mm;
+      bottom: 8mm;
+      background: rgba(15, 23, 42, 0.80);
+      color: #ffffff;
+      font-family: "Bahnschrift", "Segoe UI", sans-serif;
+      font-size: 10.5pt;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 1.6mm 4mm;
+      border-radius: 1.8mm;
     }}
   </style>
 </head>
 <body>
-  <!-- SOL SAYFA: SANAL MUTFAK ORTAMI -->
-  <section class="catalog-page" id="page-left">
-    <img class="left-kitchen-bg" src="{kitchen_uri}" alt="{html.escape(series_name)} Mutfak Sahnesi" />
-    {f'<div class="left-logo-badge"><img src="{logo_uri}" alt="Global Kapak" /></div>' if logo_uri else ''}
-    <div class="page-number-left">{page_left:02d}</div>
-  </section>
-
-  <!-- SAĞ SAYFA: TEKNİK 4'LÜ KAPAK SUNUMU -->
-  <section class="catalog-page" id="page-right">
-    <div class="right-sheet">
-      <aside class="meta-column">
-        <div class="model-code-pill">{html.escape(model_code)}</div>
-        <div class="vertical-title-wrap">
-          <div class="vertical-series-title">{html.escape(series_name)}</div>
-        </div>
-        <div class="meta-footer-specs">
-          <div class="color-row">
-            <span class="color-swatch"></span>
-            <span class="color-name">{html.escape(color_name)}</span>
-          </div>
-          <p class="disclaimer-note">{html.escape(FOOTER_DISCLAIMER)}</p>
-          <div class="finishes-list">
-            {checks_html}
-          </div>
-        </div>
-      </aside>
-
-      <div class="doors-stage">
-        <div class="doors-frame">
-          <img class="doors-render-img" src="{studio_uri}" alt="{html.escape(series_name)} 4'lü Kapak Seti" />
-          {callout_svg}
-        </div>
-      </div>
-    </div>
-
-    <div class="right-footer-bar">
-      <span>{html.escape(BRAND_NAME)}</span>
-      <span class="page-number-right">{page_right:02d}</span>
-    </div>
-  </section>
+  {''.join(pages_html)}
 </body>
 </html>
 """
@@ -432,30 +718,37 @@ def build_series_catalog_pdf(series_json_path: Path, out_dir: Path) -> Path:
     right_png = out_dir / "page_right.png"
     html_path.write_text(html_str, encoding="utf-8")
 
+    px_sz = int(CATALOG_PAGE_MM["px_at_96dpi"])
+    w_mm = f"{int(CATALOG_PAGE_MM['width'])}mm"
+    h_mm = f"{int(CATALOG_PAGE_MM['height'])}mm"
+
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         try:
-            page = browser.new_page(viewport={"width": 794, "height": 1123}, device_scale_factor=2)
+            page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=2)
             page.goto(html_path.resolve().as_uri(), wait_until="load")
             page.pdf(
                 path=str(pdf_path),
-                format="A4",
+                width=w_mm,
+                height=h_mm,
                 print_background=True,
                 margin={"top": "0mm", "right": "0mm", "bottom": "0mm", "left": "0mm"},
                 prefer_css_page_size=True,
             )
-            # Sayfa bazlı yüksek çözünürlüklü PNG önizlemeleri
             page.locator("#page-left").screenshot(path=str(left_png))
-            page.locator("#page-right").screenshot(path=str(right_png))
+            if page.locator("#page-right").count() > 0:
+                page.locator("#page-right").screenshot(path=str(right_png))
+            elif right_png.exists():
+                right_png.unlink(missing_ok=True)
         finally:
             browser.close()
 
-    print(f"[CatalogPDF] Çift sayfa PDF üretildi: {pdf_path}")
+    print(f"[CatalogPDF] Kare PDF üretildi ({w_mm}×{h_mm}): {pdf_path}")
     return pdf_path
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="HTML/CSS + Playwright Katalog Dizgi Üreticisi")
+    parser = argparse.ArgumentParser(description="HTML/CSS + Playwright Kare Katalog Dizgi Üreticisi")
     parser.add_argument("--series-json", required=True)
     parser.add_argument("--out-dir", required=True)
     args = parser.parse_args()

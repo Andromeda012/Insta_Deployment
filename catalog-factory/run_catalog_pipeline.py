@@ -147,7 +147,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--samples", type=int, default=STUDIO_RENDER_SETTINGS["samples"])
     parser.add_argument("--force", action="store_true", help="Mevcut çıktıları silmeden baştan üret")
     parser.add_argument("--skip-comfy", action="store_true", help="ComfyUI aşamasını atla")
-    parser.add_argument("--only-pdf", action="store_true", help="Sadece HTML-to-PDF aşamasını ve birleştirmeyi çalıştır")
+    parser.add_argument("--only-pdf", action="store_true", help="Sadece HTML-to-PDF aşamasını ve sayfa önizlemelerini çalıştır")
+    parser.add_argument("--skip-merge", action="store_true", help="Birleşik PDF oluşturma (yalnızca tekli model PDF'leri çıkar)")
     return parser.parse_args()
 
 
@@ -183,55 +184,73 @@ def main() -> int:
         series_json = series_out / "series_resolved.json"
         series_json.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
+        tpl_type = str(meta.get("template_type") or "A").upper()
+        has_ready_hood = bool(meta.get("hood_image_path") and Path(meta["hood_image_path"]).exists())
+        needs_kitchen = (tpl_type == "A") or (tpl_type == "C" and not has_ready_hood)
+
         print(
-            f"\n=== [{idx + 1}/{len(series_dirs)}] {meta['model_code']} | '{meta['series_name']}' "
-            f"| Mod: {meta['models']['mode']} | Oda: {meta['room_template']} "
-            f"| Sayfa: {meta['page_left_number']}-{meta['page_right_number']} ==="
+            f"\n=== [{idx + 1}/{len(series_dirs)}] {meta['model_code']} | Şablon {tpl_type} ({meta['layout_preset']}) "
+            f"| {len(meta['items'])} parça | Sayfa: {meta['page_left_number']}"
+            f"{('-' + str(meta['page_right_number'])) if tpl_type == 'A' else ''} ==="
         )
 
-        # 1. Blender Stüdyo, 3B Mutfak Kapak Katmanı & ControlNet Haritaları
-        studio_png = series_out / "studio_doors.png"
+        # 1. Blender Stüdyo Parça Render'ları & (gerekiyorsa) 3B Mutfak Katmanı + Haritalar
+        manifest_pieces = series_out / "pieces_manifest.json"
         doors_rgba_png = series_out / "kitchen_doors_rgba.png"
         precomp_png = series_out / "kitchen_precomp.png"
         depth_png = series_out / "depth_map.png"
         canny_png = series_out / "canny_map.png"
-        if not args.only_pdf:
-            if args.force or not (studio_png.exists() and doors_rgba_png.exists() and depth_png.exists() and canny_png.exists()):
-                run_blender_stage(blender_exe, series_json, series_out, args.samples)
-                build_kitchen_precomposite(meta, series_out)
-            else:
-                if not precomp_png.exists():
-                    build_kitchen_precomposite(meta, series_out)
-                print("[Atlandı] Blender stüdyo, 3B ön-giydirme ve ControlNet haritaları zaten mevcut.")
 
-        # 2. ComfyUI Sanal Mutfak Sahne Giydirme
+        if not args.only_pdf:
+            has_blender_done = manifest_pieces.exists() and (
+                not needs_kitchen or (doors_rgba_png.exists() and depth_png.exists() and canny_png.exists())
+            )
+            if args.force or not has_blender_done:
+                run_blender_stage(blender_exe, series_json, series_out, args.samples)
+                if needs_kitchen:
+                    build_kitchen_precomposite(meta, series_out)
+            else:
+                if needs_kitchen and not precomp_png.exists():
+                    build_kitchen_precomposite(meta, series_out)
+                print("[Atlandı] Blender parça render'ları ve haritalar zaten mevcut.")
+
+        # 2. ComfyUI Sanal Mutfak Sahne Giydirme (yalnızca Şablon A veya özel fotoğraf yüklenmemiş Şablon C)
         kitchen_png = series_out / "kitchen_scene.png"
-        if not args.only_pdf and not args.skip_comfy:
+        if needs_kitchen and not args.only_pdf and not args.skip_comfy:
             if args.force or not kitchen_png.exists():
                 run_comfy_scene_generation(series_json, series_out, args.comfy_url)
             else:
                 print("[Atlandı] ComfyUI mutfak sahnesi zaten mevcut.")
 
-        # 3. Playwright HTML-to-PDF Dizgi
+        # 3. Playwright HTML-to-PDF Kare Dizgi (210×210 mm)
         pdf_path = series_out / f"{meta['series_slug']}.pdf"
         if args.force or not pdf_path.exists() or args.only_pdf:
             pdf_path = build_series_catalog_pdf(series_json, series_out)
         else:
             print(f"[Atlandı] Seri PDF'i zaten mevcut: {pdf_path.name}")
 
+        # Tekli PDF arşiv klasörüne de kopyala (100+ model PDF'i tek klasörde hazır)
+        flat_pdf_dir = out_root / "PDF_CIKTILARI"
+        flat_pdf_dir.mkdir(parents=True, exist_ok=True)
+        if pdf_path.exists():
+            shutil.copyfile(pdf_path, flat_pdf_dir / f"{meta['model_code']}_{meta['series_slug']}.pdf")
+
         series_pdfs.append(pdf_path)
         manifest.append({
             "model_code": meta["model_code"],
             "series_name": meta["series_name"],
+            "template_type": tpl_type,
+            "layout_preset": meta["layout_preset"],
             "room_template": meta["room_template"],
-            "pages": [meta["page_left_number"], meta["page_right_number"]],
+            "pages": [meta["page_left_number"], meta["page_right_number"]] if tpl_type == "A" else [meta["page_left_number"]],
             "pdf": str(pdf_path),
         })
 
     merged_pdf = out_root / MERGED_PDF_NAME
-    merge_pdfs(series_pdfs, merged_pdf)
+    if not args.skip_merge and len(series_pdfs) > 1:
+        merge_pdfs(series_pdfs, merged_pdf)
     (out_root / "catalog_manifest.json").write_text(
-        json.dumps({"merged_pdf": str(merged_pdf), "series": manifest}, indent=2, ensure_ascii=False),
+        json.dumps({"merged_pdf": str(merged_pdf) if merged_pdf.exists() else "", "series": manifest}, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
     return 0

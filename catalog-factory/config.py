@@ -10,12 +10,20 @@ INPUT_DIR = Path(os.environ.get("CATALOG_INPUT_DIR", BASE_DIR / "input_series"))
 OUTPUT_DIR = Path(os.environ.get("CATALOG_OUTPUT_DIR", BASE_DIR / "output_series"))
 SCRIPTS_DIR = BASE_DIR / "scripts"
 TEMPLATES_ROOMS_DIR = BASE_DIR / "templates" / "rooms"
+TEMPLATES_LAYOUTS_DIR = BASE_DIR / "templates" / "layouts"
 ASSETS_DIR = BASE_DIR / "assets"
 LOGO_PATH = ASSETS_DIR / "logo.png"
 
 MERGED_PDF_NAME = "Global_Kapak_Katalog_2026.pdf"
 BRAND_NAME = "GLOBAL KAPAK ve MOBİLYA"
 FOOTER_DISCLAIMER = "Bütün modellerimize lake ve membran uygulanmaktadır."
+
+# Kare katalog formatı (210mm x 210mm = 1:1 Baskı & Dijital Standart)
+CATALOG_PAGE_MM = {
+    "width": 210.0,
+    "height": 210.0,
+    "px_at_96dpi": 794,
+}
 
 # Varsayılan katalog görsel kimliği (klasörde meta.json yoksa otomatik kullanılır)
 DEFAULT_SERIES_CONFIG = {
@@ -27,30 +35,20 @@ DEFAULT_SERIES_CONFIG = {
         "hareli": False,
     },
     "page_start_base": 6,
+    "template_type": "A",
+    "page_order": "variations_first",
 }
 
-# Standart kapak ölçüleri (milimetre -> Blender'da 1 birim = 1m kullanıldığı için /1000 ölçeklenir)
-DOOR_SPECS = {
-    "boy_kapak": {
-        "width_mm": 450.0,
-        "height_mm": 2100.0,
-        "depth_mm": 18.0,
-        "tr_label": "Boy Kapak",
-        "en_label": "Full Size Cover",
-    },
-    "camli_kapak": {
+# Desteklenen tüm kapak ve parça varyasyonları (Modül 9 seçici + Blender ölçü/etiket standartları)
+VARIATION_SPECS = {
+    "kapak": {
         "width_mm": 450.0,
         "height_mm": 720.0,
         "depth_mm": 18.0,
-        "tr_label": "Camlı Kapak",
-        "en_label": "Glazed Cover",
-    },
-    "cekmece": {
-        "width_mm": 540.0,
-        "height_mm": 210.0,
-        "depth_mm": 18.0,
-        "tr_label": "Çekmece",
-        "en_label": "Drawer",
+        "tr_label": "Kapak",
+        "en_label": "Cover",
+        "room_slot_role": "standart_kapak",
+        "is_glazed": False,
     },
     "standart_kapak": {
         "width_mm": 450.0,
@@ -58,7 +56,125 @@ DOOR_SPECS = {
         "depth_mm": 18.0,
         "tr_label": "Kapak",
         "en_label": "Cover",
+        "room_slot_role": "standart_kapak",
+        "is_glazed": False,
     },
+    "boy_kapak": {
+        "width_mm": 450.0,
+        "height_mm": 2100.0,
+        "depth_mm": 18.0,
+        "tr_label": "Boy Kapak",
+        "en_label": "Full Size Cover",
+        "room_slot_role": "boy_kapak",
+        "is_glazed": False,
+    },
+    "camli": {
+        "width_mm": 450.0,
+        "height_mm": 720.0,
+        "depth_mm": 18.0,
+        "tr_label": "Camlı Kapak",
+        "en_label": "Glazed Cover",
+        "room_slot_role": "camli_kapak",
+        "is_glazed": True,
+    },
+    "camli_kapak": {
+        "width_mm": 450.0,
+        "height_mm": 720.0,
+        "depth_mm": 18.0,
+        "tr_label": "Camlı Kapak",
+        "en_label": "Glazed Cover",
+        "room_slot_role": "camli_kapak",
+        "is_glazed": True,
+    },
+    "4karecam": {
+        "width_mm": 450.0,
+        "height_mm": 720.0,
+        "depth_mm": 18.0,
+        "tr_label": "4 Kare Cam",
+        "en_label": "4-Pane Glazed",
+        "room_slot_role": "camli_kapak",
+        "is_glazed": True,
+    },
+    "6karecam": {
+        "width_mm": 450.0,
+        "height_mm": 900.0,
+        "depth_mm": 18.0,
+        "tr_label": "6 Kare Cam",
+        "en_label": "6-Pane Glazed",
+        "room_slot_role": "camli_kapak",
+        "is_glazed": True,
+    },
+    "8karecam": {
+        "width_mm": 450.0,
+        "height_mm": 1200.0,
+        "depth_mm": 18.0,
+        "tr_label": "8 Kare Cam",
+        "en_label": "8-Pane Glazed",
+        "room_slot_role": "camli_kapak",
+        "is_glazed": True,
+    },
+    "sag": {
+        "width_mm": 450.0,
+        "height_mm": 720.0,
+        "depth_mm": 18.0,
+        "tr_label": "Sağ Kapak",
+        "en_label": "Right Door",
+        "room_slot_role": "standart_kapak",
+        "is_glazed": False,
+    },
+    "sol": {
+        "width_mm": 450.0,
+        "height_mm": 720.0,
+        "depth_mm": 18.0,
+        "tr_label": "Sol Kapak",
+        "en_label": "Left Door",
+        "room_slot_role": "standart_kapak",
+        "is_glazed": False,
+    },
+    "cekmece": {
+        "width_mm": 540.0,
+        "height_mm": 210.0,
+        "depth_mm": 18.0,
+        "tr_label": "Çekmece",
+        "en_label": "Drawer",
+        "room_slot_role": "cekmece",
+        "is_glazed": False,
+    },
+    "dar_cekmece": {
+        "width_mm": 450.0,
+        "height_mm": 140.0,
+        "depth_mm": 18.0,
+        "tr_label": "Dar Çekmece",
+        "en_label": "Narrow Drawer",
+        "room_slot_role": "cekmece",
+        "is_glazed": False,
+    },
+    "davlumbaz": {
+        "width_mm": 900.0,
+        "height_mm": 720.0,
+        "depth_mm": 240.0,
+        "tr_label": "Davlumbaz",
+        "en_label": "Range Hood Cover",
+        "room_slot_role": "davlumbaz",
+        "is_glazed": False,
+    },
+    "aksesuar": {
+        "width_mm": 160.0,
+        "height_mm": 160.0,
+        "depth_mm": 22.0,
+        "tr_label": "Detay Parça",
+        "en_label": "Detail / Hardware",
+        "room_slot_role": "standart_kapak",
+        "is_glazed": False,
+    },
+}
+
+# Geriye dönük uyumluluk için 4'lü klasik kapak seti tanımı
+DOOR_SPECS = {
+    "boy_kapak": VARIATION_SPECS["boy_kapak"],
+    "camli_kapak": VARIATION_SPECS["camli_kapak"],
+    "cekmece": VARIATION_SPECS["cekmece"],
+    "standart_kapak": VARIATION_SPECS["standart_kapak"],
 }
 
 PIECE_ORDER = ["boy_kapak", "camli_kapak", "cekmece", "standart_kapak"]
@@ -177,3 +293,15 @@ def discover_room_templates() -> list[dict]:
             "layout_path": str(layout_path) if layout_path.exists() else "",
         })
     return rooms
+
+
+def discover_layout_presets() -> list[dict]:
+    """templates/layouts altında kayıtlı kare katalog alt şablon JSON dosyalarını döndürür."""
+    if not TEMPLATES_LAYOUTS_DIR.exists():
+        return []
+    presets: list[dict] = []
+    for p in sorted(TEMPLATES_LAYOUTS_DIR.iterdir(), key=lambda x: x.name.lower()):
+        if not p.is_file() or p.suffix.lower() != ".json":
+            continue
+        presets.append({"id": p.stem, "path": str(p)})
+    return presets

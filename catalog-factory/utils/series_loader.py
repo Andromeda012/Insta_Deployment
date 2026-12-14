@@ -1,4 +1,4 @@
-"""Seri klasörü ayrıştırıcı — Sıfır JSON (sadece 3D model + klasör adı) ve opsiyonel meta.json desteği."""
+"""Seri klasörü ayrıştırıcı — Dinamik N-varyasyon, Şablon A/B/C/D ve sıfır-JSON desteği."""
 
 from __future__ import annotations
 
@@ -6,16 +6,59 @@ import json
 import re
 from pathlib import Path
 
-from config import DEFAULT_SERIES_CONFIG, PIECE_ORDER, discover_room_templates
+from config import (
+    DEFAULT_SERIES_CONFIG,
+    PIECE_ORDER,
+    VARIATION_SPECS,
+    discover_layout_presets,
+    discover_room_templates,
+)
 
 MODEL_EXTENSIONS = {".stl", ".glb"}
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 
-PIECE_ALIASES = {
+VARIATION_ALIASES = {
+    "kapak": ("kapak", "standart_kapak", "standart", "cover", "normal", "tek_kapak"),
     "boy_kapak": ("boy_kapak", "boy", "full_size", "fullsize", "tall", "boy-kapak"),
-    "camli_kapak": ("camli_kapak", "camli", "cam", "glazed", "vitrin", "camli-kapak"),
+    "camli": ("camli", "camli_kapak", "cam", "glazed", "vitrin", "camli-kapak"),
+    "4karecam": ("4karecam", "4_kare_cam", "4kare", "4cam", "4_cam"),
+    "6karecam": ("6karecam", "6_kare_cam", "6kare", "6cam", "6_cam"),
+    "8karecam": ("8karecam", "8_kare_cam", "8kare", "8cam", "8_cam"),
+    "sag": ("sag", "sag_kapak", "right", "right_door"),
+    "sol": ("sol", "sol_kapak", "left", "left_door"),
     "cekmece": ("cekmece", "drawer", "cekmece_kapak"),
-    "standart_kapak": ("standart_kapak", "standart", "kapak", "cover", "normal", "tek_kapak"),
+    "dar_cekmece": ("dar_cekmece", "darcekmece", "narrow_drawer", "dar"),
+    "davlumbaz": ("davlumbaz", "hood", "range_hood"),
+    "aksesuar": ("aksesuar", "rozet", "kulp", "detail", "hardware"),
 }
+
+# Geriye dönük eski 4'lü eşleme için aliaslar
+PIECE_ALIASES = {
+    "boy_kapak": VARIATION_ALIASES["boy_kapak"],
+    "camli_kapak": VARIATION_ALIASES["camli"],
+    "cekmece": VARIATION_ALIASES["cekmece"],
+    "standart_kapak": VARIATION_ALIASES["kapak"],
+}
+
+
+def canonical_variation_key(raw_key: str) -> str:
+    k = re.sub(r"[^a-z0-9_]+", "_", fold_tr(raw_key)).strip("_")
+    if k in VARIATION_SPECS:
+        return k
+    for canon, aliases in VARIATION_ALIASES.items():
+        if k == canon or k in aliases:
+            return canon
+    return "kapak"
+
+
+def parse_dimensions_mm(raw_dim: str | None, fallback_w: float, fallback_h: float, fallback_d: float = 18.0) -> tuple[float, float, float]:
+    nums = re.findall(r"\d+(?:[.,]\d+)?", str(raw_dim or ""))
+    vals = [float(n.replace(",", ".")) for n in nums]
+    if len(vals) >= 3:
+        return max(10.0, vals[0]), max(10.0, vals[1]), max(4.0, vals[2])
+    if len(vals) == 2:
+        return max(10.0, vals[0]), max(10.0, vals[1]), fallback_d
+    return fallback_w, fallback_h, fallback_d
 
 
 def fold_tr(text: str) -> str:
@@ -56,7 +99,12 @@ def discover_3d_models(series_dir: Path) -> dict:
         key=lambda x: x.name.lower(),
     )
     if not all_models:
-        raise FileNotFoundError(f"{series_dir} içinde .stl veya .glb 3D model dosyası bulunamadı.")
+        return {
+            "mode": "images_only",
+            "master_model": "",
+            "pieces": {},
+            "all_models": [],
+        }
 
     pieces: dict[str, str] = {}
     for piece_key in PIECE_ORDER:
@@ -97,6 +145,115 @@ def discover_3d_models(series_dir: Path) -> dict:
     }
 
 
+def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: dict, model_code: str) -> list[dict]:
+    """Katalogda sergilenecek varyasyon/parça listesini (items) standart hale getirir."""
+    normalized: list[dict] = []
+
+    def resolve_local_file(fname: str) -> str:
+        if not fname:
+            return ""
+        p = Path(fname)
+        if p.is_absolute() and p.exists():
+            return str(p)
+        cand = series_dir / p.name
+        if cand.exists():
+            return str(cand)
+        return ""
+
+    if isinstance(raw_items, list) and len(raw_items) > 0:
+        for idx, it in enumerate(raw_items):
+            if not isinstance(it, dict):
+                continue
+            vkey = canonical_variation_key(it.get("variation_type") or it.get("type") or "kapak")
+            spec = VARIATION_SPECS.get(vkey, VARIATION_SPECS["kapak"])
+            fw, fh, fd = parse_dimensions_mm(
+                it.get("dimensions"),
+                spec["width_mm"],
+                spec["height_mm"],
+                spec["depth_mm"],
+            )
+            w_mm = float(it.get("width_mm") or fw)
+            h_mm = float(it.get("height_mm") or fh)
+            d_mm = float(it.get("depth_mm") or fd)
+            model_file = resolve_local_file(str(it.get("file") or ""))
+            png_file = resolve_local_file(str(it.get("png_file") or it.get("image") or ""))
+            if not model_file and not png_file:
+                model_file = models_info.get("master_model") or ""
+            dim_text = str(it.get("dimensions") or "").strip() or f"{int(round(w_mm))} × {int(round(h_mm))} mm"
+            normalized.append({
+                "id": str(it.get("id") or f"v{idx + 1}"),
+                "variation_type": vkey,
+                "label": str(it.get("label") or spec["tr_label"]).strip(),
+                "en_label": str(it.get("en_label") or spec["en_label"]).strip(),
+                "code": str(it.get("code") or model_code).strip(),
+                "dimensions": dim_text,
+                "width_mm": w_mm,
+                "height_mm": h_mm,
+                "depth_mm": d_mm,
+                "file": model_file,
+                "png_file": png_file,
+                "rotate_deg": int(it.get("rotate_deg") or 0) % 360,
+                "flip_front": bool(it.get("flip_front")),
+                "notes": str(it.get("notes") or "").strip(),
+                "is_glazed": bool(it.get("is_glazed") if "is_glazed" in it else spec["is_glazed"]),
+                "room_slot_role": spec["room_slot_role"],
+            })
+        if normalized:
+            return normalized
+
+    # Geriye dönük: meta.json içinde items yoksa 4 standart parçayı otomatik üret
+    pieces = models_info.get("pieces") or {}
+    fallback_order = [
+        ("boy_kapak", "boy_kapak"),
+        ("camli", "camli_kapak"),
+        ("cekmece", "cekmece"),
+        ("kapak", "standart_kapak"),
+    ]
+    for idx, (vkey, legacy_key) in enumerate(fallback_order):
+        spec = VARIATION_SPECS[vkey]
+        fpath = pieces.get(legacy_key) or pieces.get(vkey) or ""
+        normalized.append({
+            "id": f"v{idx + 1}",
+            "variation_type": vkey,
+            "label": spec["tr_label"],
+            "en_label": spec["en_label"],
+            "code": model_code,
+            "dimensions": f"{int(spec['width_mm'])} × {int(spec['height_mm'])} mm",
+            "width_mm": spec["width_mm"],
+            "height_mm": spec["height_mm"],
+            "depth_mm": spec["depth_mm"],
+            "file": fpath or models_info.get("master_model") or "",
+            "png_file": "",
+            "rotate_deg": 0,
+            "flip_front": False,
+            "notes": "",
+            "is_glazed": spec["is_glazed"],
+            "room_slot_role": spec["room_slot_role"],
+            "derived_from_master": not bool(fpath),
+        })
+    return normalized
+
+
+def pick_best_layout_preset(template_type: str, item_count: int, requested_id: str | None) -> str:
+    presets = discover_layout_presets()
+    avail_ids = {p["id"] for p in presets}
+    if requested_id and requested_id in avail_ids:
+        return requested_id
+    t = str(template_type or "A").upper()
+    if t == "B":
+        return "b_4lu_model_grid"
+    if t == "C":
+        return "c_davlumbaz_odak"
+    if t == "D":
+        return "d_teknik_aksesuar_grid"
+    # Şablon A için varyasyon sayısına göre en uygun varsayılan
+    if item_count <= 2 and "a_2li_klasik" in avail_ids:
+        return "a_2li_klasik"
+    if item_count >= 5 and "a_5li_genis" in avail_ids:
+        return "a_5li_genis"
+    return "a_4lu_standart"
+
+
 def resolve_series_metadata(
     series_dir: Path,
     series_index: int = 0,
@@ -113,23 +270,46 @@ def resolve_series_metadata(
         "folder_name": series_dir.name,
         "model_code": model_code,
         "series_name": series_name,
+        "series_group": "Standart Seri",
         "color_name": DEFAULT_SERIES_CONFIG["color_name"],
         "color_hex": DEFAULT_SERIES_CONFIG["color_hex"],
         "finishes": dict(DEFAULT_SERIES_CONFIG["finishes"]),
         "room_template": rooms[series_index % len(rooms)]["name"] if rooms else "modern_ada_mutfak",
         "page_start_number": DEFAULT_SERIES_CONFIG["page_start_base"] + (series_index * 2),
+        "template_type": DEFAULT_SERIES_CONFIG["template_type"],
+        "layout_preset": "",
+        "page_order": DEFAULT_SERIES_CONFIG["page_order"],
+        "compatible_doors": "",
+        "notes": "",
+        "hood_image": "",
+        "custom_layout": None,
         "piece_transforms": {},
         "handle_style": "none",
         "models": models_info,
         "has_manual_meta_json": False,
     }
 
+    raw_items = None
     meta_path = series_dir / "meta.json"
     if meta_path.exists():
         raw_meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
         resolved["has_manual_meta_json"] = True
-        for k in ("model_code", "series_name", "color_name", "color_hex", "room_template", "handle_style"):
-            if raw_meta.get(k):
+        for k in (
+            "model_code",
+            "series_name",
+            "series_group",
+            "color_name",
+            "color_hex",
+            "room_template",
+            "handle_style",
+            "template_type",
+            "layout_preset",
+            "page_order",
+            "compatible_doors",
+            "notes",
+            "hood_image",
+        ):
+            if raw_meta.get(k) is not None and str(raw_meta.get(k)).strip() != "":
                 resolved[k] = str(raw_meta[k]).strip()
         if isinstance(raw_meta.get("finishes"), dict):
             for fk in ("parlak", "soft_touch", "hareli"):
@@ -137,15 +317,38 @@ def resolve_series_metadata(
                     resolved["finishes"][fk] = bool(raw_meta["finishes"][fk])
         if isinstance(raw_meta.get("piece_transforms"), dict):
             resolved["piece_transforms"] = raw_meta["piece_transforms"]
+        if isinstance(raw_meta.get("custom_layout"), dict):
+            resolved["custom_layout"] = raw_meta["custom_layout"]
+        if isinstance(raw_meta.get("items"), list):
+            raw_items = raw_meta["items"]
         if raw_meta.get("page_start_number") is not None:
             resolved["page_start_number"] = int(raw_meta["page_start_number"])
 
-    # Çift / tek sayfa numarası garantisi (sol sayfa çift, sağ sayfa tek)
+    resolved["template_type"] = str(resolved["template_type"] or "A").upper()
+    if resolved["template_type"] not in {"A", "B", "C", "D"}:
+        resolved["template_type"] = "A"
+
+    # Davlumbaz özel görseli (varsa mutfak yerine doğrudan veya ek olarak kullanılır)
+    hood_raw = resolved.get("hood_image") or ""
+    if hood_raw:
+        hp = Path(hood_raw)
+        if not hp.is_absolute():
+            hp = series_dir / hp.name
+        resolved["hood_image_path"] = str(hp) if hp.exists() else ""
+    else:
+        resolved["hood_image_path"] = ""
+
+    resolved["items"] = normalize_items_list(series_dir, raw_items, models_info, resolved["model_code"])
+    resolved["layout_preset"] = pick_best_layout_preset(
+        resolved["template_type"],
+        len(resolved["items"]),
+        resolved.get("layout_preset"),
+    )
+
+    # Sayfa numaraları: Şablon A = 2 sayfa, Şablon B/C/D = 1 sayfa
     page_left = int(resolved["page_start_number"])
-    if page_left % 2 != 0:
-        page_left += 1
     resolved["page_left_number"] = page_left
-    resolved["page_right_number"] = page_left + 1
+    resolved["page_right_number"] = page_left + 1 if resolved["template_type"] == "A" else page_left
 
     # Seçilen mutfak şablonunu çözümle
     chosen_room = next((r for r in rooms if r["name"] == resolved["room_template"]), None)
@@ -158,14 +361,17 @@ def resolve_series_metadata(
 
 
 def scan_input_series(input_dir: Path) -> list[Path]:
-    """input_series/ altındaki .stl/.glb içeren tüm seri klasörlerini sıralı listeler."""
+    """input_series/ altındaki .stl/.glb içeren veya meta.json + görsel tanımlı seri klasörlerini sıralı listeler."""
     if not input_dir.exists():
         return []
     dirs = []
     for entry in sorted(input_dir.iterdir(), key=lambda x: x.name.lower()):
         if not entry.is_dir() or entry.name.startswith(".") or entry.name.startswith("_"):
             continue
-        has_model = any(f.is_file() and f.suffix.lower() in MODEL_EXTENSIONS for f in entry.iterdir())
+        has_model = any(
+            f.is_file() and (f.suffix.lower() in MODEL_EXTENSIONS or f.name == "meta.json")
+            for f in entry.iterdir()
+        )
         if has_model:
             dirs.append(entry)
     return dirs
