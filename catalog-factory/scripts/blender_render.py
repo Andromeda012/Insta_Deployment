@@ -110,7 +110,32 @@ def configure_render_engine(scene: bpy.types.Scene, samples: int = 64, prefer_cy
         except Exception as exc:
             print(f"[Blender] Cycles başlatılamadı ({exc}), EEVEE deneniyor.")
 
-    scene.render.engine = "BLENDER_EEVEE_NEXT" if bpy.app.version >= (4, 2, 0) else "BLENDER_EEVEE"
+    if (4, 2, 0) <= bpy.app.version < (5, 0, 0):
+        scene.render.engine = "BLENDER_EEVEE_NEXT"
+    else:
+        scene.render.engine = "BLENDER_EEVEE"
+
+
+def ensure_node_tree(datablock) -> bpy.types.NodeTree:
+    """Blender 3.x/4.x/5.x uyumlu node_tree erişimi (Blender 5.0+ use_nodes uyarısını önler)."""
+    if bpy.app.version < (5, 0, 0) and hasattr(datablock, "use_nodes"):
+        datablock.use_nodes = True
+    elif getattr(datablock, "node_tree", None) is None and hasattr(datablock, "use_nodes"):
+        datablock.use_nodes = True
+    return datablock.node_tree
+
+
+def render_still_safe(scene: bpy.types.Scene) -> None:
+    """Cycles GPU kernel hatası olursa otomatik CPU fallback ile render tamamlar."""
+    try:
+        bpy.ops.render.render(write_still=True)
+    except RuntimeError as exc:
+        if scene.render.engine == "CYCLES" and scene.cycles.device == "GPU":
+            print(f"[Blender] GPU render hatası ({exc}), otomatik CPU moduna geçiliyor...")
+            scene.cycles.device = "CPU"
+            bpy.ops.render.render(write_still=True)
+        else:
+            raise
 
 
 def set_bsdf_input(bsdf: bpy.types.Node, names: tuple[str, ...], value) -> None:
@@ -256,8 +281,8 @@ def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 35.0) -> None:
 
 def build_glass_material(name: str = "Glazed_Door_Glass") -> bpy.types.Material:
     mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
-    nodes = mat.node_tree.nodes
+    nt = ensure_node_tree(mat)
+    nodes = nt.nodes
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
     set_bsdf_input(bsdf, ("Base Color",), (0.86, 0.91, 0.93, 1.0))
     set_bsdf_input(bsdf, ("Roughness",), 0.08)
@@ -282,7 +307,8 @@ def cut_glass_window_and_insert_pane(door_obj: bpy.types.Object, target_w: float
 
     bool_mod = door_obj.modifiers.new(name="CutGlazedOpening", type="BOOLEAN")
     bool_mod.operation = "DIFFERENCE"
-    bool_mod.solver = "EXACT" if hasattr(bool_mod, "solver") else "FAST"
+    if hasattr(bool_mod, "solver"):
+        bool_mod.solver = "EXACT"
     bool_mod.object = cutter
 
     bpy.ops.object.select_all(action="DESELECT")
@@ -291,9 +317,14 @@ def cut_glass_window_and_insert_pane(door_obj: bpy.types.Object, target_w: float
     try:
         bpy.ops.object.modifier_apply(modifier=bool_mod.name)
     except Exception:
-        # Fallback fast solver
-        bool_mod.solver = "FAST"
-        bpy.ops.object.modifier_apply(modifier=bool_mod.name)
+        # Blender 5.0+ ('FLOAT') ve 4.x ('FAST') fallback çözücüleri
+        for fallback_solver in ("FLOAT", "FAST"):
+            try:
+                bool_mod.solver = fallback_solver
+                bpy.ops.object.modifier_apply(modifier=bool_mod.name)
+                break
+            except Exception:
+                continue
     bpy.data.objects.remove(cutter, do_unlink=True)
 
     # İç cam levhası
@@ -344,11 +375,11 @@ def clone_and_resize_door(
     bm.to_mesh(new_obj.data)
     bm.free()
 
-    set_smooth_sharp(new_obj)
     extras: list[bpy.types.Object] = []
     if make_glazed:
         pane = cut_glass_window_and_insert_pane(new_obj, target_w, target_h, target_d)
         extras.append(pane)
+    set_smooth_sharp(new_obj)
     return new_obj, extras
 
 
@@ -361,8 +392,7 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
 
     base_rgba = hex_to_linear_rgba(meta.get("color_hex", "#D8DCE0"))
     mat = bpy.data.materials.new(name=f"DoorFinish_{meta.get('model_code', 'GKM')}")
-    mat.use_nodes = True
-    nt = mat.node_tree
+    nt = ensure_node_tree(mat)
     nodes = nt.nodes
     links = nt.links
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
@@ -508,17 +538,29 @@ def render_studio_doors(
     """Output A: Bembeyaz stüdyo fonda 4'lü teknik kapak sunumu (studio_doors.png + layout_coords.json)."""
     configure_render_engine(scene, samples=samples, prefer_cycles=True)
 
-    # Arka plan ve renk yönetimi: Saf beyaz (#FFFFFF) arka plan garantisi
+    # Arka plan ve renk yönetimi: Saf beyaz (#FFFFFF) kamera fonu + 0.22 kontrollü ortam dolgu ışığı (Compositor gerektirmez)
     world = bpy.data.worlds.new("StudioWhiteWorld")
-    world.use_nodes = True
-    bg = world.node_tree.nodes.get("Background")
-    if bg:
-        bg.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-        bg.inputs[1].default_value = 0.85
+    wnt = ensure_node_tree(world)
+    wnt.nodes.clear()
+    lp = wnt.nodes.new("ShaderNodeLightPath")
+    bg_light = wnt.nodes.new("ShaderNodeBackground")
+    bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
+    bg_light.inputs[1].default_value = 0.18
+    bg_cam = wnt.nodes.new("ShaderNodeBackground")
+    bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
+    bg_cam.inputs[1].default_value = 1.0
+    mix_sh = wnt.nodes.new("ShaderNodeMixShader")
+    w_out = wnt.nodes.new("ShaderNodeOutputWorld")
+    wnt.links.new(lp.outputs["Is Camera Ray"], mix_sh.inputs["Fac"])
+    wnt.links.new(bg_light.outputs["Background"], mix_sh.inputs[1])
+    wnt.links.new(bg_cam.outputs["Background"], mix_sh.inputs[2])
+    wnt.links.new(mix_sh.outputs["Shader"], w_out.inputs["Surface"])
     scene.world = world
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
-    scene.render.film_transparent = True
+    scene.render.film_transparent = False
+    scene.render.use_freestyle = False
+    scene.render.use_compositing = False
 
     # Kapak yerleşimi: Sol tarafta Boy Kapak (2.10m), sağ tarafta üstten alta Camlı, Çekmece, Standart Kapak
     boy_w = DOOR_SPECS["boy_kapak"]["width_mm"] / 1000.0
@@ -549,9 +591,9 @@ def render_studio_doors(
         lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
         bpy.context.collection.objects.link(lobj)
 
-    add_area_light("Softbox_Key_Left", (-2.2, -2.6, 2.2), (66, 0, -38), 280.0, 2.2, (1.0, 0.99, 0.97))
-    add_area_light("Softbox_Fill_Right", (2.4, -2.5, 1.0), (84, 0, 42), 115.0, 2.6, (0.96, 0.98, 1.0))
-    add_area_light("Softbox_Top_Rim", (0.0, -1.3, 3.6), (34, 0, 0), 150.0, 2.4, (1.0, 1.0, 1.0))
+    add_area_light("Softbox_Key_Left", (-2.8, -2.2, 2.0), (70, 0, -52), 62.0, 1.4, (1.0, 0.99, 0.97))
+    add_area_light("Softbox_Fill_Right", (2.8, -2.6, 1.0), (84, 0, 44), 26.0, 2.4, (0.96, 0.98, 1.0))
+    add_area_light("Softbox_Top_Rim", (0.0, -1.2, 3.6), (26, 0, 0), 28.0, 2.0, (1.0, 1.0, 1.0))
 
     # Ortografik stüdyo kamera: Perspektif bozulması olmadan teknik netlik
     cam_data = bpy.data.cameras.new("StudioOrthoCam")
@@ -563,25 +605,14 @@ def render_studio_doors(
     bpy.context.collection.objects.link(cam_obj)
     scene.camera = cam_obj
 
-    # Compositor: Alpha Over pure #FFFFFF
-    scene.use_nodes = True
-    nt = scene.node_tree
-    nt.nodes.clear()
-    rl = nt.nodes.new("CompositorNodeRLayers")
-    alpha_over = nt.nodes.new("CompositorNodeAlphaOver")
-    alpha_over.inputs[1].default_value = (1.0, 1.0, 1.0, 1.0)
-    comp = nt.nodes.new("CompositorNodeComposite")
-    nt.links.new(rl.outputs["Image"], alpha_over.inputs[2])
-    nt.links.new(alpha_over.outputs["Image"], comp.inputs["Image"])
-
     out_png = out_dir / "studio_doors.png"
     scene.render.resolution_x = res_w
     scene.render.resolution_y = res_h
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
-    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.image_settings.color_mode = "RGB"
     scene.render.filepath = str(out_png)
-    bpy.ops.render.render(write_still=True)
+    render_still_safe(scene)
 
     coords = {"image_width": res_w, "image_height": res_h, "pieces": {}}
     for key, (obj, _extras) in doors.items():
@@ -698,7 +729,7 @@ def build_template_door_meshes(
 
         target_w = float(sl["w"]) * aspect
         target_h = float(sl["h"])
-        target_d = min(0.018, target_h * 0.06)
+        target_d = 0.018
 
         cx = (float(sl["x"]) + float(sl["w"]) * 0.5 - 0.5) * aspect
         cz_bottom = 0.5 - (float(sl["y"]) + float(sl["h"]))
@@ -761,57 +792,65 @@ def render_controlnet_maps(
     scene.render.film_transparent = False
 
     world = bpy.data.worlds.new("BlackMapWorld")
-    world.use_nodes = True
-    bg = world.node_tree.nodes.get("Background")
-    if bg:
-        bg.inputs[0].default_value = (0.0, 0.0, 0.0, 1.0)
-        bg.inputs[1].default_value = 0.0
+    bw_nt = ensure_node_tree(world)
+    bw_nt.nodes.clear()
+    bg = bw_nt.nodes.new("ShaderNodeBackground")
+    bg.inputs[0].default_value = (0.0, 0.0, 0.0, 1.0)
+    bg.inputs[1].default_value = 0.0
+    bw_out = bw_nt.nodes.new("ShaderNodeOutputWorld")
+    bw_nt.links.new(bg.outputs[0], bw_out.inputs[0])
     scene.world = world
 
     # ── 1. Z-DEPTH HARİTASI (depth_map.png) ──────────────────────────────────
+    # Blender 4.x ve 5.x+ compositor farklarından tamamen bağımsız, pürüzsüz Shader Z-Depth render
     configure_render_engine(scene, samples=8, prefer_cycles=True)
-    bpy.context.view_layer.use_pass_z = True
+    scene.render.use_freestyle = False
+    scene.render.use_compositing = False
     bpy.context.view_layer.use_freestyle = False
 
     bmin_all = [world_bounds(p)[0].y for p in placed]
     bmax_all = [world_bounds(p)[1].y for p in placed]
     near_y = min(bmin_all) if bmin_all else -0.02
     far_y = max(bmax_all) if bmax_all else 0.0
-    cam_y = cam_obj.location.y
-    near_dist = max(0.05, (near_y - cam_y) - 0.002)
-    far_dist = max(near_dist + 0.005, (far_y - cam_y) + 0.004)
+    if abs(far_y - near_y) < 1e-5:
+        far_y = near_y + 0.01
 
-    scene.use_nodes = True
-    nt = scene.node_tree
-    nt.nodes.clear()
-    rl = nt.nodes.new("CompositorNodeRLayers")
-    map_range = nt.nodes.new("CompositorNodeMapRange")
-    map_range.use_clamp = True
-    map_range.inputs["From Min"].default_value = near_dist
-    map_range.inputs["From Max"].default_value = far_dist
-    map_range.inputs["To Min"].default_value = 1.0
-    map_range.inputs["To Max"].default_value = 0.25
+    depth_mat = bpy.data.materials.new("ControlNetDepthShader")
+    dnt = ensure_node_tree(depth_mat)
+    dnt.nodes.clear()
+    geom = dnt.nodes.new("ShaderNodeNewGeometry")
+    sep = dnt.nodes.new("ShaderNodeSeparateXYZ")
+    mr = dnt.nodes.new("ShaderNodeMapRange")
+    mr.clamp = True
+    mr.inputs["From Min"].default_value = near_y - 0.001
+    mr.inputs["From Max"].default_value = far_y + 0.002
+    mr.inputs["To Min"].default_value = 1.0
+    mr.inputs["To Max"].default_value = 0.25
+    em_d = dnt.nodes.new("ShaderNodeEmission")
+    em_d.inputs["Strength"].default_value = 1.0
+    out_d = dnt.nodes.new("ShaderNodeOutputMaterial")
 
-    mult = nt.nodes.new("CompositorNodeMath")
-    mult.operation = "MULTIPLY"
-    comp = nt.nodes.new("CompositorNodeComposite")
+    dnt.links.new(geom.outputs["Position"], sep.inputs["Vector"])
+    dnt.links.new(sep.outputs["Y"], mr.inputs["Value"])
+    dnt.links.new(mr.outputs["Result"], em_d.inputs["Color"])
+    dnt.links.new(em_d.outputs["Emission"], out_d.inputs["Surface"])
 
-    nt.links.new(rl.outputs["Depth"], map_range.inputs["Value"])
-    nt.links.new(map_range.outputs["Value"], mult.inputs[0])
-    nt.links.new(rl.outputs["Alpha"], mult.inputs[1])
-    nt.links.new(mult.outputs["Value"], comp.inputs["Image"])
+    for p in placed:
+        p.data.materials.clear()
+        p.data.materials.append(depth_mat)
 
+    scene.view_settings.view_transform = "Raw"
+    scene.view_settings.look = "None"
     depth_path = out_dir / "depth_map.png"
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGB"
     scene.render.filepath = str(depth_path)
-    bpy.ops.render.render(write_still=True)
+    render_still_safe(scene)
     print(f"[Blender] Output B1 (Depth) kaydedildi: {depth_path}")
 
     # ── 2. FREESTYLE / CANNY KENAR HARİTASI (canny_map.png) ──────────────────
     black_mat = bpy.data.materials.new("PureBlackHoldout")
-    black_mat.use_nodes = True
-    black_nt = black_mat.node_tree
+    black_nt = ensure_node_tree(black_mat)
     black_nt.nodes.clear()
     em = black_nt.nodes.new("ShaderNodeEmission")
     em.inputs[0].default_value = (0.0, 0.0, 0.0, 1.0)
@@ -823,15 +862,16 @@ def render_controlnet_maps(
         p.data.materials.clear()
         p.data.materials.append(black_mat)
 
-    nt.nodes.clear()
-    rl2 = nt.nodes.new("CompositorNodeRLayers")
-    comp2 = nt.nodes.new("CompositorNodeComposite")
-    nt.links.new(rl2.outputs["Image"], comp2.inputs["Image"])
-
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.render.use_compositing = False
+    scene.render.use_freestyle = True
     view_layer = bpy.context.view_layer
     view_layer.use_freestyle = True
     fs = view_layer.freestyle_settings
     fs.crease_angle = math.radians(138.0)
+    while len(fs.linesets) > 0:
+        fs.linesets.remove(fs.linesets[0])
     ls = fs.linesets.new("CatalogCannyLines")
     ls.select_silhouette = True
     ls.select_border = True
@@ -844,7 +884,7 @@ def render_controlnet_maps(
 
     canny_path = out_dir / "canny_map.png"
     scene.render.filepath = str(canny_path)
-    bpy.ops.render.render(write_still=True)
+    render_still_safe(scene)
     print(f"[Blender] Output B2 (Canny) kaydedildi: {canny_path}")
 
 
