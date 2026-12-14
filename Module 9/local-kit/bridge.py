@@ -1009,12 +1009,13 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
     def rel_url(fname: str):
         f = out_dir / fname
         if f.exists() and f.is_file():
-            q = urllib.parse.urlencode({"action": "catalog-file", "path": f"{slug}/{fname}"})
+            q = urllib.parse.urlencode({"action": "catalog-file", "path": f"{slug}/{fname}", "t": str(int(f.stat().st_mtime))})
             return f"/api/module9?{q}"
         return ""
     return {
         "slug": slug,
         "studio_url": rel_url("studio_doors.png"),
+        "precomp_url": rel_url("kitchen_precomp.png"),
         "kitchen_url": rel_url("kitchen_scene.png"),
         "depth_url": rel_url("depth_map.png"),
         "canny_url": rel_url("canny_map.png"),
@@ -1022,6 +1023,35 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
         "right_png_url": rel_url("page_right.png"),
         "series_pdf_url": rel_url(f"{slug}.pdf"),
     }
+
+
+def list_catalog_room_templates(factory_dir: Path | None) -> list[dict]:
+    if not factory_dir:
+        return []
+    rooms_dir = factory_dir / "templates" / "rooms"
+    if not rooms_dir.exists():
+        return []
+    rooms = []
+    for img_path in sorted(rooms_dir.iterdir(), key=lambda p: p.name.lower()):
+        if not img_path.is_file() or img_path.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+            continue
+        if img_path.stem.endswith("_mask"):
+            continue
+        stem = img_path.stem
+        layout_path = rooms_dir / f"{stem}_layout.json"
+        layout_data = {"image_width": 864, "image_height": 1152, "slots": []}
+        if layout_path.exists():
+            try:
+                layout_data = json.loads(layout_path.read_text(encoding="utf-8-sig"))
+            except Exception:
+                pass
+        rooms.append({
+            "name": stem,
+            "label": stem.replace("_", " ").replace("-", " ").title(),
+            "image_url": f"/catalog-factory/templates/rooms/{urllib.parse.quote(img_path.name)}?t={int(img_path.stat().st_mtime)}",
+            "layout": layout_data,
+        })
+    return rooms
 
 
 def build_catalog_status():
@@ -1037,6 +1067,7 @@ def build_catalog_status():
             "python_exe": find_catalog_python(None),
             **flux_info,
             "existing_series": [],
+            "room_templates": [],
             "merged_pdf_url": "",
         }
 
@@ -1070,6 +1101,7 @@ def build_catalog_status():
         "python_exe": py_exe,
         **flux_info,
         "existing_series": existing,
+        "room_templates": list_catalog_room_templates(factory_dir),
         "merged_pdf_url": merged_url,
     }
 
@@ -1597,6 +1629,100 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 })
                 return
 
+            if action == "catalog-save-room":
+                import io
+                from PIL import Image, ImageDraw
+
+                factory_dir = find_catalog_factory_dir()
+                if not factory_dir:
+                    self.send_json(400, {"ok": False, "error": "Kapak Katalog Fabrikası klasörü bulunamadı."})
+                    return
+
+                raw_name = str(body.get("roomName") or "").strip()
+                safe_name = _series_slug_fold(raw_name)
+                if not safe_name:
+                    self.send_json(400, {"ok": False, "error": "Geçerli bir mutfak şablon adı girin."})
+                    return
+
+                rooms_dir = factory_dir / "templates" / "rooms"
+                rooms_dir.mkdir(parents=True, exist_ok=True)
+                img_b64 = str(body.get("imageBase64") or "").strip()
+                existing_img = next(
+                    (rooms_dir / f"{safe_name}{ext}" for ext in (".jpg", ".jpeg", ".png", ".webp") if (rooms_dir / f"{safe_name}{ext}").exists()),
+                    None,
+                )
+
+                img_w = int(body.get("imageWidth") or 0)
+                img_h = int(body.get("imageHeight") or 0)
+                if img_b64:
+                    _, raw_bytes = strip_data_url(img_b64)
+                    if not raw_bytes:
+                        self.send_json(400, {"ok": False, "error": "Mutfak görseli çözümlenemedi."})
+                        return
+                    im = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+                    img_w, img_h = im.size
+                    out_jpg = rooms_dir / f"{safe_name}.jpg"
+                    im.save(out_jpg, format="JPEG", quality=94)
+                elif existing_img:
+                    im = Image.open(existing_img)
+                    img_w, img_h = im.size
+                else:
+                    self.send_json(400, {"ok": False, "error": "Yeni mutfak şablonu için görsel yükleyin."})
+                    return
+
+                raw_slots = body.get("slots") if isinstance(body.get("slots"), list) else []
+                clean_slots = []
+                valid_pieces = {"boy_kapak", "standart_kapak", "camli_kapak", "cekmece"}
+                for s in raw_slots:
+                    if not isinstance(s, dict):
+                        continue
+                    try:
+                        sx = max(0.0, min(1.0, float(s.get("x", 0))))
+                        sy = max(0.0, min(1.0, float(s.get("y", 0))))
+                        sw = max(0.01, min(1.0 - sx, float(s.get("w", 0))))
+                        sh = max(0.01, min(1.0 - sy, float(s.get("h", 0))))
+                    except Exception:
+                        continue
+                    piece = str(s.get("piece") or "standart_kapak").strip()
+                    if piece not in valid_pieces:
+                        piece = "standart_kapak"
+                    clean_slots.append({
+                        "x": round(sx, 4),
+                        "y": round(sy, 4),
+                        "w": round(sw, 4),
+                        "h": round(sh, 4),
+                        "piece": piece,
+                    })
+
+                if not clean_slots:
+                    self.send_json(400, {"ok": False, "error": "En az 1 adet dolap kapağı konumu işaretleyin."})
+                    return
+
+                layout_obj = {"image_width": img_w, "image_height": img_h, "slots": clean_slots}
+                (rooms_dir / f"{safe_name}_layout.json").write_text(
+                    json.dumps(layout_obj, indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+
+                # Otomatik uyumlu siyah-beyaz maske PNG üret
+                mask_im = Image.new("L", (img_w, img_h), 0)
+                draw = ImageDraw.Draw(mask_im)
+                for sl in clean_slots:
+                    x1 = int(round(sl["x"] * img_w))
+                    y1 = int(round(sl["y"] * img_h))
+                    x2 = int(round((sl["x"] + sl["w"]) * img_w))
+                    y2 = int(round((sl["y"] + sl["h"]) * img_h))
+                    draw.rectangle([x1, y1, x2, y2], fill=255)
+                mask_im.save(rooms_dir / f"{safe_name}_mask.png", format="PNG")
+
+                self.send_json(200, {
+                    "ok": True,
+                    "room_name": safe_name,
+                    "slot_count": len(clean_slots),
+                    "room_templates": list_catalog_room_templates(factory_dir),
+                })
+                return
+
             if action == "catalog-start":
                 factory_dir = find_catalog_factory_dir()
                 if not factory_dir:
@@ -1628,11 +1754,22 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     series_dir = factory_dir / "input_series" / folder_name
                     series_dir.mkdir(parents=True, exist_ok=True)
 
+                    canonical_slots = {"boy_kapak", "standart_kapak", "camli_kapak", "cekmece"}
                     if models_in:
+                        # Yeni 4'lü parça yüklemesinde eski çakışan aynı slot dosyalarını temizle
                         for fitem in models_in:
-                            fname = Path(str(fitem.get("filename") or "")).name
-                            if not re.search(r"\.(stl|glb)$", fname, flags=re.IGNORECASE):
+                            raw_fname = Path(str(fitem.get("filename") or "")).name
+                            ext_match = re.search(r"\.(stl|glb)$", raw_fname, flags=re.IGNORECASE)
+                            if not ext_match:
                                 continue
+                            ext = ext_match.group(0).lower()
+                            slot_key = str(fitem.get("slot") or "").strip().lower()
+                            fname = f"{slot_key}{ext}" if slot_key in canonical_slots else raw_fname
+                            if slot_key in canonical_slots:
+                                for old_ext in (".stl", ".glb"):
+                                    old_f = series_dir / f"{slot_key}{old_ext}"
+                                    if old_f.exists() and old_f.name != fname:
+                                        old_f.unlink(missing_ok=True)
                             _, raw_bytes = strip_data_url(fitem.get("base64") or "")
                             if raw_bytes:
                                 (series_dir / fname).write_bytes(raw_bytes)
@@ -1642,14 +1779,17 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         self.send_json(400, {"ok": False, "error": f"'{folder_name}' klasörü için geçerli bir .stl veya .glb 3D model yükleyin."})
                         return
 
-                    # Opsiyonel görünüm tercihleri varsa meta.json olarak kaydet
+                    # Görünüm, parça yönleri ve kulp tercihlerini meta.json olarak kaydet
                     meta_override = {
                         "model_code": model_code,
                         "series_name": series_name_raw or model_code,
                         "color_name": str(body.get("colorName") or "soft gri").strip(),
                         "color_hex": str(body.get("colorHex") or "#D8DCE0").strip(),
                         "finishes": body.get("finishes") if isinstance(body.get("finishes"), dict) else {"parlak": False, "soft_touch": True, "hareli": False},
+                        "handle_style": str(body.get("handleStyle") or "none").strip(),
                     }
+                    if isinstance(body.get("pieceTransforms"), dict) and body.get("pieceTransforms"):
+                        meta_override["piece_transforms"] = body["pieceTransforms"]
                     room_tpl = str(body.get("roomTemplate") or "").strip()
                     if room_tpl and room_tpl != "auto":
                         meta_override["room_template"] = room_tpl

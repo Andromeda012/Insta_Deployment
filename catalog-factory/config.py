@@ -84,6 +84,7 @@ COMFY_CONFIG = {
     "sampler_name": "euler",
     "scheduler": "simple",
     "denoise": 0.86,
+    "precomp_denoise": float(os.environ.get("COMFY_PRECOMP_DENOISE", "0.44")),
     "depth_strength": 0.65,
     "canny_strength": 0.72,
     "mask_blur_px": 3,

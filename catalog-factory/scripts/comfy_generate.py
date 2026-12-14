@@ -92,27 +92,46 @@ def free_vram(server_url: str) -> None:
         print(f"[ComfyUI] VRAM /free uyarısı: {exc}")
 
 
-def build_prompt_text(meta: dict) -> tuple[str, str]:
+def build_prompt_text(meta: dict, use_precomp: bool = True) -> tuple[str, str]:
     color_name = meta.get("color_name", "Soft Gri")
     color_hex = meta.get("color_hex", "#D8DCE0")
     finishes = meta.get("finishes") or {}
+    handle_style = str(meta.get("handle_style") or "none").strip().lower()
     if finishes.get("parlak"):
-        finish_desc = "ultra-smooth high-gloss mirror lacquered finish with subtle crisp reflections"
+        finish_desc = "ultra-smooth high-gloss mirror lacquered finish with subtle crisp showroom reflections"
     elif finishes.get("hareli"):
         finish_desc = "fine vertical woodgrain textured membrane finish with warm organic depth"
     else:
-        finish_desc = "velvety matte soft-touch membrane lacquered finish with refined diffused lighting"
+        finish_desc = "velvety matte soft-touch membrane lacquered finish with refined diffused daylight"
 
-    positive = (
-        f"Photorealistic architectural interior kitchen photograph. Inside the masked cabinet door areas only, "
-        f"precision 3D CNC-routed kitchen cabinet doors in solid {color_name} (exact tone {color_hex}), "
-        f"{finish_desc}, crisp carved perimeter bevel frames and recessed door panels matching exact depth and geometry, "
-        f"natural realistic ambient occlusion and soft showroom shadows seamlessly integrated with existing countertop, walls, and daylight lighting. "
-        f"8k UHD architectural digest photography, sharp edges, zero distortions."
-    )
+    if handle_style == "minimal_bar":
+        handle_desc = "with ultra-slim minimalist brushed satin handles placed neatly on door edges"
+    elif handle_style == "classic_knob":
+        handle_desc = "with subtle refined satin brass cabinet knobs"
+    else:
+        handle_desc = "completely handleless clean architectural fronts with zero protruding hardware"
+
+    if use_precomp:
+        positive = (
+            f"Photorealistic architectural interior kitchen photograph. Preserve the EXACT placed 3D CNC-routed "
+            f"cabinet doors, exact carved grooves, exact frame proportions, and exact {color_name} ({color_hex}) "
+            f"tone already visible inside the masked areas; seamlessly harmonize only the natural showroom daylight, "
+            f"soft ambient occlusion shadows along door seams and recessed bevels, and realistic {finish_desc} "
+            f"material response ({handle_desc}). Keep countertop, backsplash, walls, ceiling, chandelier, floor, "
+            f"and glass cabinet interiors 100% unchanged. 8k architectural photography, sharp crisp edges."
+        )
+    else:
+        positive = (
+            f"Photorealistic architectural interior kitchen photograph. Inside the masked cabinet door areas only, "
+            f"precision 3D CNC-routed kitchen cabinet doors in solid {color_name} (exact tone {color_hex}), "
+            f"{finish_desc} ({handle_desc}), crisp carved perimeter bevel frames and recessed door panels matching exact depth and geometry, "
+            f"natural realistic ambient occlusion and soft showroom shadows seamlessly integrated with existing countertop, walls, and daylight lighting. "
+            f"8k UHD architectural digest photography, sharp edges, zero distortions."
+        )
     negative = (
         "text, watermark, logo, distorted cabinet geometry, warped straight lines, mismatched colors, "
-        "changing walls, changing countertop, changing chandelier, blurry grooves, low resolution, artifacts"
+        "changing walls, changing countertop, changing chandelier, extra handles, double moldings, "
+        "blurry grooves, low resolution, artifacts"
     )
     return positive, negative
 
@@ -125,9 +144,10 @@ def build_flux_controlnet_inpaint_workflow(
     meta: dict,
     object_info: dict,
     seed: int = 202601,
+    use_precomp: bool = True,
 ) -> dict:
     """ComfyUI'daki kurulu Flux.1 Dev (FP8) ve ControlNet modellerine göre dinamik API grafiğini kurar."""
-    positive_prompt, negative_prompt = build_prompt_text(meta)
+    positive_prompt, negative_prompt = build_prompt_text(meta, use_precomp=use_precomp)
 
     unets = extract_node_choices(object_info, "UNETLoader", "unet_name")
     ckpts = extract_node_choices(object_info, "CheckpointLoaderSimple", "ckpt_name")
@@ -271,6 +291,7 @@ def build_flux_controlnet_inpaint_workflow(
     else:
         print("[ComfyUI UYARI] ControlNet ağırlığı bulunamadı, yalnızca maskeli inpaint ile devam ediliyor.")
 
+    effective_denoise = float(COMFY_CONFIG.get("precomp_denoise", 0.44)) if use_precomp else float(COMFY_CONFIG["denoise"])
     wf["40"] = {
         "class_type": "KSampler",
         "inputs": {
@@ -279,7 +300,7 @@ def build_flux_controlnet_inpaint_workflow(
             "cfg": COMFY_CONFIG["cfg"],
             "sampler_name": COMFY_CONFIG["sampler_name"],
             "scheduler": COMFY_CONFIG["scheduler"],
-            "denoise": COMFY_CONFIG["denoise"],
+            "denoise": effective_denoise,
             "model": model_ref,
             "positive": pos_cond_ref,
             "negative": neg_cond_ref,
@@ -374,13 +395,19 @@ def run_comfy_scene_generation(series_json_path: Path, out_dir: Path, server_url
     meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
     room = meta.get("room_assets") or {}
     room_path = Path(room.get("image_path", ""))
-    mask_path = Path(room.get("mask_path", ""))
+    template_mask_path = Path(room.get("mask_path", ""))
+    precomp_path = out_dir / "kitchen_precomp.png"
+    door_mask_path = out_dir / "door_mask.png"
     depth_path = out_dir / "depth_map.png"
     canny_path = out_dir / "canny_map.png"
     out_kitchen = out_dir / "kitchen_scene.png"
 
-    if not room_path.exists() or not mask_path.exists():
-        raise FileNotFoundError(f"Mutfak şablonu veya maske eksik: {room_path} / {mask_path}")
+    use_precomp = precomp_path.exists()
+    input_room_path = precomp_path if use_precomp else room_path
+    active_mask_path = door_mask_path if door_mask_path.exists() else template_mask_path
+
+    if not room_path.exists() or not active_mask_path.exists():
+        raise FileNotFoundError(f"Mutfak şablonu veya maske eksik: {room_path} / {active_mask_path}")
     if not depth_path.exists() or not canny_path.exists():
         raise FileNotFoundError(f"Blender ControlNet haritaları eksik: {depth_path} / {canny_path}")
 
@@ -390,8 +417,8 @@ def run_comfy_scene_generation(series_json_path: Path, out_dir: Path, server_url
 
     prefix = f"kcf_{meta.get('series_slug', 'seri')}_"
     try:
-        room_up = upload_image(url, room_path, f"{prefix}room{room_path.suffix}")
-        mask_up = upload_image(url, mask_path, f"{prefix}mask.png")
+        room_up = upload_image(url, input_room_path, f"{prefix}room{input_room_path.suffix}")
+        mask_up = upload_image(url, active_mask_path, f"{prefix}mask.png")
         depth_up = upload_image(url, depth_path, f"{prefix}depth.png")
         canny_up = upload_image(url, canny_path, f"{prefix}canny.png")
 
@@ -402,10 +429,13 @@ def run_comfy_scene_generation(series_json_path: Path, out_dir: Path, server_url
             canny_img_name=canny_up,
             meta=meta,
             object_info=object_info,
+            seed=202601 + int(meta.get("page_left_number", 6)),
+            use_precomp=use_precomp,
         )
-        print(f"[ComfyUI] {meta['model_code']} için Flux.1 Dev (FP8) + ControlNet üretimi başlatıldı...")
+        mode_note = "3B Ön-Giydirme + Düşük Denoise Işık Kaynaştırma" if use_precomp else "Klasik Maskeli Inpaint"
+        print(f"[ComfyUI] {meta['model_code']} için Flux.1 Dev (FP8) + ControlNet başlatıldı ({mode_note})...")
         raw_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
-        composite_masked_pixels(room_path, mask_path, raw_bytes, out_kitchen)
+        composite_masked_pixels(room_path, active_mask_path, raw_bytes, out_kitchen)
         print(f"[ComfyUI] Sanal mutfak sahnesi kaydedildi: {out_kitchen}")
         return out_kitchen
     finally:

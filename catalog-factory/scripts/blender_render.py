@@ -187,6 +187,55 @@ def world_bounds(obj: bpy.types.Object) -> tuple[Vector, Vector]:
     return Vector((min(xs), min(ys), min(zs))), Vector((max(xs), max(ys), max(zs)))
 
 
+def local_bounds(obj: bpy.types.Object) -> tuple[Vector, Vector]:
+    """Objeye ait mesh köşe sınırlarını dünya konumundan (location) bağımsız olarak yerel uzayda hesaplar."""
+    verts = obj.data.vertices
+    if not verts:
+        return Vector((0.0, 0.0, 0.0)), Vector((0.0, 0.0, 0.0))
+    xs = [v.co.x for v in verts]
+    ys = [v.co.y for v in verts]
+    zs = [v.co.z for v in verts]
+    return Vector((min(xs), min(ys), min(zs))), Vector((max(xs), max(ys), max(zs)))
+
+
+def apply_piece_manual_transform(obj: bpy.types.Object, tf: dict | None) -> None:
+    """Kullanıcının arayüzden verdiği opsiyonel 90° döndürme / ön-arka çevirme ayarlarını uygular."""
+    if not isinstance(tf, dict):
+        return
+    rot_deg = int(tf.get("rotate_deg") or 0) % 360
+    flip_front = bool(tf.get("flip_front"))
+    if rot_deg:
+        obj.rotation_euler = (0.0, math.radians(float(rot_deg)), 0.0)
+        apply_transforms(obj, rotation=True)
+    if flip_front:
+        obj.rotation_euler = (0.0, 0.0, math.radians(180.0))
+        apply_transforms(obj, rotation=True)
+    if rot_deg or flip_front:
+        bmin, bmax = world_bounds(obj)
+        obj.location.x -= (bmin.x + bmax.x) * 0.5
+        obj.location.y -= bmax.y
+        obj.location.z -= bmin.z
+        apply_transforms(obj, location=True, rotation=False, scale=False)
+
+
+def mesh_has_hollow_center(obj: bpy.types.Object) -> bool:
+    """Yüklenen camli_kapak.stl dosyasının ortası zaten açık (boşluklu) mu kontrol eder."""
+    bmin, bmax = local_bounds(obj)
+    cx = (bmin.x + bmax.x) * 0.5
+    cz = (bmin.z + bmax.z) * 0.5
+    w = max(1e-6, bmax.x - bmin.x)
+    h = max(1e-6, bmax.z - bmin.z)
+    rx = w * 0.16
+    rz = h * 0.16
+    # Merkez bölgedeki yüzey merkezlerini say: gerçek camlı çerçevede orta pencere boştur
+    center_faces = 0
+    for poly in obj.data.polygons:
+        c = poly.center
+        if abs(c.x - cx) < rx and abs(c.z - cz) < rz:
+            center_faces += 1
+    return center_faces == 0
+
+
 def apply_transforms(obj: bpy.types.Object, location=False, rotation=True, scale=True) -> None:
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
@@ -348,12 +397,13 @@ def clone_and_resize_door(
     preserve_frame_9slice: bool = True,
     make_glazed: bool = False,
 ) -> tuple[bpy.types.Object, list[bpy.types.Object]]:
-    """Ana kapak modelinden yeni kapak üretir (CNC çerçeve oranlarını 9-slice ile korur)."""
+    """Ana kapak modelinden yeni kapak üretir (yerel mesh sınırlarını kullanır; konum kayması yapmaz)."""
     mesh_copy = src_obj.data.copy()
     new_obj = bpy.data.objects.new(new_name, mesh_copy)
     bpy.context.collection.objects.link(new_obj)
 
-    bmin, bmax = world_bounds(src_obj)
+    # KRİTİK: Daima local_bounds kullan (src_obj stüdyoda taşınmış olsa bile yerel orijin bozulmaz)
+    bmin, bmax = local_bounds(src_obj)
     w0 = max(1e-6, bmax.x - bmin.x)
     d0 = max(1e-6, bmax.y - bmin.y)
     h0 = max(1e-6, bmax.z - bmin.z)
@@ -377,8 +427,24 @@ def clone_and_resize_door(
 
     extras: list[bpy.types.Object] = []
     if make_glazed:
-        pane = cut_glass_window_and_insert_pane(new_obj, target_w, target_h, target_d)
-        extras.append(pane)
+        if mesh_has_hollow_center(new_obj):
+            # Gerçek camli_kapak.stl zaten ortası açık geldiyse kesme, yalnızca iç cam levhası ekle
+            rail_x = min(target_w * 0.21, 0.082)
+            rail_z = min(target_h * 0.16, 0.082)
+            win_w = max(0.08, target_w - 2.0 * rail_x)
+            win_h = max(0.08, target_h - 2.0 * rail_z)
+            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.45, target_h * 0.5))
+            pane = bpy.context.active_object
+            pane.name = f"GlassPane_{new_obj.name}"
+            pane.scale = (win_w + 0.008, 0.004, win_h + 0.008)
+            apply_transforms(pane, scale=True)
+            pane.data.materials.append(build_glass_material())
+            pane.parent = new_obj
+            pane.matrix_parent_inverse = new_obj.matrix_world.inverted()
+            extras.append(pane)
+        else:
+            pane = cut_glass_window_and_insert_pane(new_obj, target_w, target_h, target_d)
+            extras.append(pane)
     set_smooth_sharp(new_obj)
     return new_obj, extras
 
@@ -462,17 +528,27 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
 
 
 def prepare_four_door_masters(meta: dict) -> dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]]:
-    """Klasördeki 4 parçayı yükler veya tek master kapaktan CNC çerçeve korumalı 4'lü set üretir."""
+    """4 ayrı parça (boy/camli/cekmece/standart), hibrit veya tek master STL üzerinden 4'lü set üretir."""
     models_info = meta["models"]
-    mode = models_info.get("mode", "single_master_auto_slice")
+    explicit_pieces = dict(models_info.get("pieces") or {})
+    piece_transforms = dict(meta.get("piece_transforms") or {})
     door_mat = build_door_pbr_material(meta)
     result: dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]] = {}
 
-    if mode == "four_pieces":
-        for key, spec in DOOR_SPECS.items():
-            filepath = models_info["pieces"][key]
-            raw = import_3d_model(filepath, f"Raw_{key}")
+    master_raw: bpy.types.Object | None = None
+    missing_keys = [k for k in DOOR_SPECS if not explicit_pieces.get(k)]
+    if missing_keys:
+        master_path = models_info["master_model"]
+        master_raw = import_3d_model(master_path, "MasterDoorRaw")
+        normalize_door_orientation(master_raw, expect_wide_drawer=False)
+        apply_piece_manual_transform(master_raw, piece_transforms.get("standart_kapak"))
+
+    for key, spec in DOOR_SPECS.items():
+        explicit_path = explicit_pieces.get(key)
+        if explicit_path and Path(explicit_path).exists():
+            raw = import_3d_model(explicit_path, f"Raw_{key}")
             normalize_door_orientation(raw, expect_wide_drawer=(key == "cekmece"))
+            apply_piece_manual_transform(raw, piece_transforms.get(key))
             obj, extras = clone_and_resize_door(
                 raw,
                 spec["width_mm"] / 1000.0,
@@ -480,16 +556,11 @@ def prepare_four_door_masters(meta: dict) -> dict[str, tuple[bpy.types.Object, l
                 spec["depth_mm"] / 1000.0,
                 f"Door_{key}",
                 preserve_frame_9slice=False,
-                make_glazed=False,
+                make_glazed=(key == "camli_kapak"),
             )
             bpy.data.objects.remove(raw, do_unlink=True)
-            obj.data.materials.append(door_mat)
-            result[key] = (obj, extras)
-    else:
-        master_path = models_info["master_model"]
-        master_raw = import_3d_model(master_path, "MasterDoorRaw")
-        normalize_door_orientation(master_raw, expect_wide_drawer=False)
-        for key, spec in DOOR_SPECS.items():
+            print(f"[Blender] Parça yüklendi ({key}): {Path(explicit_path).name}")
+        else:
             obj, extras = clone_and_resize_door(
                 master_raw,
                 spec["width_mm"] / 1000.0,
@@ -499,8 +570,13 @@ def prepare_four_door_masters(meta: dict) -> dict[str, tuple[bpy.types.Object, l
                 preserve_frame_9slice=True,
                 make_glazed=(key == "camli_kapak"),
             )
-            obj.data.materials.append(door_mat)
-            result[key] = (obj, extras)
+            print(f"[Blender] Parça ana modelden 9-slice üretildi ({key})")
+
+        obj.data.materials.clear()
+        obj.data.materials.append(door_mat)
+        result[key] = (obj, extras)
+
+    if master_raw is not None:
         bpy.data.objects.remove(master_raw, do_unlink=True)
 
     return result
@@ -753,8 +829,10 @@ def render_controlnet_maps(
     doors: dict[str, tuple[bpy.types.Object, list[bpy.types.Object]]],
     meta: dict,
     out_dir: Path,
+    samples: int = 32,
 ) -> None:
-    """Output B: Mutfak yerleşimi için ControlNet Z-Depth (depth_map.png) ve Freestyle Canny (canny_map.png) üretir."""
+    """Output B: Mutfak şablonuna milimetrik hizalı 3B kapak katmanı (kitchen_doors_rgba.png),
+    ControlNet Z-Depth (depth_map.png) ve Freestyle Canny (canny_map.png) üretir."""
     room_assets = meta.get("room_assets") or {}
 
     # Mevcut stüdyo ışıklarını ve kameraları temizle, kapak şablonlarını koru
@@ -774,8 +852,6 @@ def render_controlnet_maps(
 
     cam_data = bpy.data.cameras.new("ControlNetOrthoCam")
     cam_data.type = "ORTHO"
-    cam_data.ortho_scale = max(aspect, 1.0) if aspect < 1.0 else aspect
-    # Blender ORTHO sensor_fit='HORIZONTAL' varsayılanında ortho_scale tam genişliği (aspect) temsil eder
     cam_data.sensor_fit = "HORIZONTAL"
     cam_data.ortho_scale = aspect
     cam_obj = bpy.data.objects.new("ControlNetOrthoCam", cam_data)
@@ -787,10 +863,53 @@ def render_controlnet_maps(
     scene.render.resolution_x = map_w
     scene.render.resolution_y = map_h
     scene.render.resolution_percentage = 100
+    scene.render.use_compositing = False
+    scene.render.use_freestyle = False
+    bpy.context.view_layer.use_freestyle = False
+
+    # ── 0. 3B ÖN-GİYDİRME KATMANI (kitchen_doors_rgba.png) ───────────────────
+    # Gerçek renk/yüzey PBR materyali + doğal showroom ışığı ile şeffaf PNG (cam içi açık kalır!)
+    configure_render_engine(scene, samples=max(16, min(32, int(samples))), prefer_cycles=True)
+    room_world = bpy.data.worlds.new("ShowroomDoorWorld")
+    rw_nt = ensure_node_tree(room_world)
+    rw_nt.nodes.clear()
+    rw_bg = rw_nt.nodes.new("ShaderNodeBackground")
+    rw_bg.inputs[0].default_value = (0.98, 0.97, 0.95, 1.0)
+    rw_bg.inputs[1].default_value = 0.24
+    rw_out = rw_nt.nodes.new("ShaderNodeOutputWorld")
+    rw_nt.links.new(rw_bg.outputs[0], rw_out.inputs[0])
+    scene.world = room_world
+
+    def add_room_light(name: str, loc: tuple, rot_deg: tuple, energy: float, size: float, color=(1, 1, 1)):
+        ldata = bpy.data.lights.new(name=name, type="AREA")
+        ldata.energy = energy
+        ldata.size = size
+        ldata.color = color
+        lobj = bpy.data.objects.new(name, ldata)
+        lobj.location = loc
+        lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+        bpy.context.collection.objects.link(lobj)
+
+    add_room_light("Room_Key_RightWindow", (1.6, -1.6, 0.65), (72, 0, 44), 38.0, 1.3, (1.0, 0.99, 0.97))
+    add_room_light("Room_Fill_Left", (-1.8, -1.8, 0.15), (84, 0, -42), 18.0, 1.8, (0.96, 0.98, 1.0))
+    add_room_light("Room_Top_Ceiling", (0.0, -0.9, 1.8), (30, 0, 0), 16.0, 1.6, (1.0, 0.98, 0.95))
+
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
-    scene.render.film_transparent = False
+    scene.render.film_transparent = True
+    doors_rgba_path = out_dir / "kitchen_doors_rgba.png"
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.filepath = str(doors_rgba_path)
+    render_still_safe(scene)
+    print(f"[Blender] Output B0 (3D Mutfak Kapak Katmanı) kaydedildi: {doors_rgba_path}")
 
+    # B0 ışıklarını kaldır, Depth ve Canny için saf siyah dünya kur
+    for obj in list(bpy.data.objects):
+        if obj.type == "LIGHT":
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+    scene.render.film_transparent = False
     world = bpy.data.worlds.new("BlackMapWorld")
     bw_nt = ensure_node_tree(world)
     bw_nt.nodes.clear()
@@ -897,7 +1016,7 @@ def main() -> None:
     scene = reset_scene("StudioScene")
     doors = prepare_four_door_masters(meta)
     render_studio_doors(scene, doors, out_dir, args.width, args.height, args.samples)
-    render_controlnet_maps(doors, meta, out_dir)
+    render_controlnet_maps(doors, meta, out_dir, samples=args.samples)
 
 
 if __name__ == "__main__":

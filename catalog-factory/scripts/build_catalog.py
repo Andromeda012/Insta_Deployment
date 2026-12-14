@@ -104,9 +104,15 @@ def build_callout_svg(coords: dict) -> str:
 def render_catalog_html(meta: dict, out_dir: Path) -> str:
     kitchen_path = out_dir / "kitchen_scene.png"
     if not kitchen_path.exists():
-        # ComfyUI atlandıysa ham şablon görseline güvenli geçiş (layout testleri için)
+        # ComfyUI atlandıysa önce Blender 3B ön-giydirme sahnesini, o yoksa ham şablonu kullan
+        precomp = out_dir / "kitchen_precomp.png"
         fallback_room = Path((meta.get("room_assets") or {}).get("image_path", ""))
-        kitchen_path = fallback_room if fallback_room.exists() else out_dir / "studio_doors.png"
+        if precomp.exists():
+            kitchen_path = precomp
+        elif fallback_room.exists():
+            kitchen_path = fallback_room
+        else:
+            kitchen_path = out_dir / "studio_doors.png"
 
     studio_path = out_dir / "studio_doors.png"
     coords_path = out_dir / "layout_coords.json"

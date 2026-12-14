@@ -76,23 +76,21 @@ def discover_3d_models(series_dir: Path) -> dict:
                     break
 
     unique_files = {str(p) for p in all_models}
-    has_all_four = len(pieces) == 4 and len(set(pieces.values())) >= 3
-    if has_all_four:
-        return {
-            "mode": "four_pieces",
-            "master_model": pieces["standart_kapak"],
-            "pieces": pieces,
-            "all_models": [str(p) for p in all_models],
-        }
-
-    # Tek model modu: boy/standart/kapak adını taşıyan veya ilk bulunan STL/GLB ana modeldir
+    distinct_matched = len(set(pieces.values()))
     preferred = (
         pieces.get("standart_kapak")
         or pieces.get("boy_kapak")
         or str(all_models[0])
     )
+    if len(pieces) == 4 and distinct_matched >= 3:
+        mode = "four_pieces"
+    elif distinct_matched >= 2:
+        mode = "hybrid_pieces"
+    else:
+        mode = "single_master_auto_slice"
+
     return {
-        "mode": "single_master_auto_slice",
+        "mode": mode,
         "master_model": preferred,
         "pieces": pieces,
         "all_models": [str(p) for p in all_models],
@@ -120,6 +118,8 @@ def resolve_series_metadata(
         "finishes": dict(DEFAULT_SERIES_CONFIG["finishes"]),
         "room_template": rooms[series_index % len(rooms)]["name"] if rooms else "modern_ada_mutfak",
         "page_start_number": DEFAULT_SERIES_CONFIG["page_start_base"] + (series_index * 2),
+        "piece_transforms": {},
+        "handle_style": "none",
         "models": models_info,
         "has_manual_meta_json": False,
     }
@@ -128,13 +128,15 @@ def resolve_series_metadata(
     if meta_path.exists():
         raw_meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
         resolved["has_manual_meta_json"] = True
-        for k in ("model_code", "series_name", "color_name", "color_hex", "room_template"):
+        for k in ("model_code", "series_name", "color_name", "color_hex", "room_template", "handle_style"):
             if raw_meta.get(k):
                 resolved[k] = str(raw_meta[k]).strip()
         if isinstance(raw_meta.get("finishes"), dict):
             for fk in ("parlak", "soft_touch", "hareli"):
                 if fk in raw_meta["finishes"]:
                     resolved["finishes"][fk] = bool(raw_meta["finishes"][fk])
+        if isinstance(raw_meta.get("piece_transforms"), dict):
+            resolved["piece_transforms"] = raw_meta["piece_transforms"]
         if raw_meta.get("page_start_number") is not None:
             resolved["page_start_number"] = int(raw_meta["page_start_number"])
 

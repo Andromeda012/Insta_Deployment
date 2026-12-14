@@ -18,6 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from PIL import Image, ImageChops, ImageFilter
 from pypdf import PdfWriter
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -90,6 +91,38 @@ def run_blender_stage(blender_exe: str, series_json_path: Path, out_dir: Path, s
     subprocess.run(cmd, check=True)
 
 
+def build_kitchen_precomposite(meta: dict, series_out: Path) -> None:
+    """Blender'ın ürettiği şeffaf 3B kapakları (kitchen_doors_rgba.png) doğrudan mutfak şablonuna
+    yumuşak temas gölgesiyle giydirir (kitchen_precomp.png) ve hassas kapak maskesini (door_mask.png) üretir."""
+    doors_rgba_path = series_out / "kitchen_doors_rgba.png"
+    room_path = Path((meta.get("room_assets") or {}).get("image_path", ""))
+    if not doors_rgba_path.exists() or not room_path.exists():
+        return
+
+    base = Image.open(room_path).convert("RGBA")
+    doors = Image.open(doors_rgba_path).convert("RGBA")
+    if doors.size != base.size:
+        doors = doors.resize(base.size, Image.Resampling.LANCZOS)
+
+    alpha = doors.getchannel("A")
+    # 1. Hassas 3B kapak maskesi (camlı kapakların içi SİYAH kalır -> raflar %100 korunur!)
+    door_mask_path = series_out / "door_mask.png"
+    alpha.convert("L").save(door_mask_path, format="PNG")
+
+    # 2. Doğal temas gölgesi (ambient occlusion / drop shadow) ile ön-giydirme
+    shadow_alpha = alpha.filter(ImageFilter.GaussianBlur(radius=4))
+    shadow_alpha = shadow_alpha.point(lambda v: int(v * 0.34))
+    shadow_layer = Image.new("RGBA", base.size, (18, 16, 14, 0))
+    shifted_shadow = ImageChops.offset(shadow_alpha, 2, 3)
+    shadow_layer.putalpha(shifted_shadow)
+
+    composed = Image.alpha_composite(base, shadow_layer)
+    composed = Image.alpha_composite(composed, doors)
+    precomp_path = series_out / "kitchen_precomp.png"
+    composed.convert("RGB").save(precomp_path, format="PNG", optimize=True)
+    print(f"[PreComp] 3B mutfak ön-giydirme ve maske hazır: {precomp_path.name}, {door_mask_path.name}")
+
+
 def merge_pdfs(pdf_paths: list[Path], merged_path: Path) -> None:
     if not pdf_paths:
         print("[MergePDF] Birleştirilecek seri PDF'i bulunamadı.")
@@ -156,15 +189,20 @@ def main() -> int:
             f"| Sayfa: {meta['page_left_number']}-{meta['page_right_number']} ==="
         )
 
-        # 1. Blender Stüdyo & Haritalar
+        # 1. Blender Stüdyo, 3B Mutfak Kapak Katmanı & ControlNet Haritaları
         studio_png = series_out / "studio_doors.png"
+        doors_rgba_png = series_out / "kitchen_doors_rgba.png"
+        precomp_png = series_out / "kitchen_precomp.png"
         depth_png = series_out / "depth_map.png"
         canny_png = series_out / "canny_map.png"
         if not args.only_pdf:
-            if args.force or not (studio_png.exists() and depth_png.exists() and canny_png.exists()):
+            if args.force or not (studio_png.exists() and doors_rgba_png.exists() and depth_png.exists() and canny_png.exists()):
                 run_blender_stage(blender_exe, series_json, series_out, args.samples)
+                build_kitchen_precomposite(meta, series_out)
             else:
-                print("[Atlandı] Blender stüdyo ve ControlNet haritaları zaten mevcut.")
+                if not precomp_png.exists():
+                    build_kitchen_precomposite(meta, series_out)
+                print("[Atlandı] Blender stüdyo, 3B ön-giydirme ve ControlNet haritaları zaten mevcut.")
 
         # 2. ComfyUI Sanal Mutfak Sahne Giydirme
         kitchen_png = series_out / "kitchen_scene.png"
