@@ -133,7 +133,7 @@ VARIATION_SPECS = {
         "is_glazed": False,
     },
     "cekmece": {
-        "width_mm": 600.0,
+        "width_mm": 400.0,
         "height_mm": 200.0,
         "depth_mm": 18.0,
         "tr_label": "Çekmece",
@@ -143,10 +143,10 @@ VARIATION_SPECS = {
     },
     "dar_cekmece": {
         "width_mm": 400.0,
-        "height_mm": 150.0,
+        "height_mm": 200.0,
         "depth_mm": 18.0,
         "tr_label": "Dar Çekmece",
-        "en_label": "Narrow Drawer",
+        "en_label": "Drawer",
         "room_slot_role": "cekmece",
         "is_glazed": False,
     },

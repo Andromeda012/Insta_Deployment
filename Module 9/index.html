@@ -4504,7 +4504,7 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.15-v10';
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.15-v11';
 const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
 const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
@@ -4613,8 +4613,8 @@ const CF_VARIATION_TYPES = [
   { key: '8karecam', label: '8 Kare Cam', short: '8 Kare Cam', en: '8-Pane Glazed', w: 400, h: 600, d: 18, color: '#06b6d4', fill: 'rgba(6,182,212,0.24)' },
   { key: 'sag', label: 'Sağ Kapak', short: 'Sağ Kapak', en: 'Right Door', w: 400, h: 600, d: 18, color: '#10b981', fill: 'rgba(16,185,129,0.22)' },
   { key: 'sol', label: 'Sol Kapak', short: 'Sol Kapak', en: 'Left Door', w: 400, h: 600, d: 18, color: '#10b981', fill: 'rgba(16,185,129,0.22)' },
-  { key: 'cekmece', label: 'Çekmece', short: 'Çekmece', en: 'Drawer', w: 600, h: 200, d: 18, color: '#f59e0b', fill: 'rgba(245,158,11,0.25)' },
-  { key: 'dar_cekmece', label: 'Dar Çekmece', short: 'Dar Çek.', en: 'Narrow Drawer', w: 400, h: 150, d: 18, color: '#f59e0b', fill: 'rgba(245,158,11,0.25)' },
+  { key: 'cekmece', label: 'Çekmece', short: 'Çekmece', en: 'Drawer', w: 400, h: 200, d: 18, color: '#f59e0b', fill: 'rgba(245,158,11,0.25)' },
+  { key: 'dar_cekmece', label: 'Dar Çekmece', short: 'Dar Çekmece', en: 'Drawer', w: 400, h: 200, d: 18, color: '#f59e0b', fill: 'rgba(245,158,11,0.25)' },
   { key: 'davlumbaz', label: 'Davlumbaz', short: 'Davlumbaz', en: 'Range Hood Cover', w: 900, h: 720, d: 240, color: '#ec4899', fill: 'rgba(236,72,153,0.24)' },
   { key: 'aksesuar', label: 'Detay / Rozet / Kulp', short: 'Detay', en: 'Hardware Detail', w: 160, h: 160, d: 22, color: '#a855f7', fill: 'rgba(168,85,247,0.24)' }
 ];
@@ -4680,9 +4680,12 @@ const cfFontCss = f => {
 };
 
 let cfTemplateType = 'A';
-let cfVarSeq = 1;
+let cfVarSeq = 4;
 let cfVariations = [
-  { id: 'v1', variation_type: 'kapak', code: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '', renderedUrl: '' }
+  { id: 'v1', variation_type: 'boy_kapak', code: '', width_mm: 400, height_mm: 1800, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '', renderedUrl: '' },
+  { id: 'v2', variation_type: 'camli', code: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '', renderedUrl: '' },
+  { id: 'v3', variation_type: 'cekmece', code: '', width_mm: 400, height_mm: 200, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '', renderedUrl: '' },
+  { id: 'v4', variation_type: 'kapak', code: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '', renderedUrl: '' }
 ];
 let cfCustomHoodDataUrl = '';
 let cfCustomHoodName = '';
@@ -4893,20 +4896,14 @@ window.handleCatalogVarFile = async function (idx, file) {
     if (CF_IMAGE_EXT_RE.test(cleanName)) {
       row.renderedUrl = dataUrl;
     } else if (/\.stl$/i.test(cleanName) && !row._customDims) {
-      const isDrawer = CF_DRAWER_KEYS.has(row.variation_type);
-      const stlDims = detectStlDimensionsMm(buf, isDrawer);
-      if (stlDims) {
-        row.width_mm = stlDims.w;
-        row.height_mm = stlDims.h;
-        row.depth_mm = stlDims.d;
-        if (cfTemplateType === 'A' && row.variation_type === 'kapak') {
-          cfVariations.forEach((sib, sIdx) => {
-            if (sIdx !== idx && !sib._customDims && CF_STANDARD_DOOR_KEYS.has(sib.variation_type)) {
-              sib.width_mm = stlDims.w;
-              sib.height_mm = stlDims.h;
-              sib.depth_mm = stlDims.d;
-            }
-          });
+      // Şablon A'da ortak katalog standardı kilitlidir: Kapak/Camlı=400×600, Çekmece=400×200, Boy=400×1800 (yalnız B/C/D için ham STL ölçüsü otomatik alınır)
+      if (cfTemplateType !== 'A') {
+        const isDrawer = CF_DRAWER_KEYS.has(row.variation_type);
+        const stlDims = detectStlDimensionsMm(buf, isDrawer);
+        if (stlDims) {
+          row.width_mm = stlDims.w;
+          row.height_mm = stlDims.h;
+          row.depth_mm = stlDims.d;
         }
       }
     }
@@ -5304,6 +5301,43 @@ function ensureSlotsInLayoutCopy(layoutObj) {
   return copy;
 }
 
+function applySemanticSlotMappingJs(layoutObj, varsList) {
+  if (!layoutObj || !Array.isArray(layoutObj.elements) || !Array.isArray(varsList) || !varsList.length) return;
+  const roleSlots = layoutObj.elements.filter(e => e && e.kind === 'piece_slot' && e.slot_role);
+  if (!roleSlots.length) return;
+  const matchesRole = (v, role) => {
+    const vt = String(v?.variation_type || '').toLowerCase();
+    if (role === 'boy_kapak') return vt === 'boy_kapak';
+    if (role === 'glazed') return vt.includes('cam');
+    if (role === 'drawer') return vt === 'cekmece' || vt === 'dar_cekmece';
+    if (role === 'standard') return vt === 'kapak' || vt === 'standart_kapak' || vt === 'sag' || vt === 'sol';
+    return false;
+  };
+  const used = new Set();
+  const assigned = new Map();
+  roleSlots.forEach(sl => {
+    for (let i = 0; i < varsList.length; i++) {
+      if (!used.has(i) && matchesRole(varsList[i], sl.slot_role)) {
+        assigned.set(sl.id, i);
+        used.add(i);
+        break;
+      }
+    }
+  });
+  roleSlots.forEach(sl => {
+    if (!assigned.has(sl.id)) {
+      for (let i = 0; i < varsList.length; i++) {
+        if (!used.has(i)) {
+          assigned.set(sl.id, i);
+          used.add(i);
+          break;
+        }
+      }
+    }
+    if (assigned.has(sl.id)) sl.slot_index = assigned.get(sl.id);
+  });
+}
+
 function getOrBuildWorkingLayout() {
   if (!cfWorkingCustomLayout || !Array.isArray(cfWorkingCustomLayout.elements)) {
     const presetId = document.getElementById('cfLayoutPreset')?.value || 'a_4lu_standart';
@@ -5311,6 +5345,7 @@ function getOrBuildWorkingLayout() {
       id: 'ozel', name: 'Yeni Alt Şablon', template_type: cfTemplateType, background_style: cfTemplateType === 'D' ? 'technical_grid' : 'clean_white', background_color: '#FFFFFF', elements: []
     };
     cfWorkingCustomLayout = JSON.parse(JSON.stringify(base));
+    applySemanticSlotMappingJs(cfWorkingCustomLayout, cfVariations);
   }
   // Eksik varyasyon slotlarını doğrudan cfWorkingCustomLayout içine kalıcı ekle (klonlayıp atma!)
   cfWorkingCustomLayout = ensureSlotsInLayoutCopy(cfWorkingCustomLayout);

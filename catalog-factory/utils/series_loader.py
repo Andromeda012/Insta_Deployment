@@ -157,7 +157,29 @@ def canonicalize_piece_dimensions(vkey: str, w_mm: float, h_mm: float) -> tuple[
     return w_mm, h_mm, False
 
 
-def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: dict, model_code: str) -> list[dict]:
+def _enforce_template_a_canonical_size(
+    template_type: str,
+    vkey: str,
+    w_mm: float,
+    h_mm: float,
+    raw_dim: str | None,
+) -> tuple[float, float, bool]:
+    """Şablon A için tüm standart/camlı kapakları 400×600 mm, tüm çekmeceleri 400×200 mm ve boy kapağı 400×1800 mm sabitler."""
+    if str(template_type or "A").upper() != "A":
+        return w_mm, h_mm, False
+    if vkey in {"kapak", "standart_kapak", "camli", "camli_kapak", "4karecam", "6karecam", "8karecam", "sag", "sol"}:
+        if (round(w_mm), round(h_mm)) != (400, 600):
+            return 400.0, 600.0, True
+    elif vkey in DRAWER_DOOR_FAMILY:
+        if (round(w_mm), round(h_mm)) != (400, 200):
+            return 400.0, 200.0, True
+    elif vkey == "boy_kapak":
+        if (round(w_mm), round(h_mm)) != (400, 1800):
+            return 400.0, 1800.0, True
+    return w_mm, h_mm, False
+
+
+def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: dict, model_code: str, template_type: str = "A") -> list[dict]:
     """Katalogda sergilenecek varyasyon/parça listesini (items) standart hale getirir."""
     normalized: list[dict] = []
 
@@ -194,6 +216,11 @@ def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: 
                 if swapped:
                     print(f"[Yön Düzeltme] {spec['tr_label']} ölçüsü otomatik düzeltildi: {int(round(w_mm))}x{int(round(h_mm))} -> {int(round(new_w))}x{int(round(new_h))} mm")
                     w_mm, h_mm = new_w, new_h
+                a_w, a_h, a_locked = _enforce_template_a_canonical_size(template_type, vkey, w_mm, h_mm, it.get("dimensions"))
+                if a_locked:
+                    print(f"[Şablon A Sabit Ölçü] {spec['tr_label']}: {int(round(w_mm))}x{int(round(h_mm))} -> {int(round(a_w))}x{int(round(a_h))} mm")
+                    w_mm, h_mm = a_w, a_h
+                    swapped = True
             model_file = resolve_local_file(str(it.get("file") or ""))
             png_file = resolve_local_file(str(it.get("png_file") or it.get("image") or ""))
             had_own_file = bool(model_file or png_file)
@@ -282,8 +309,11 @@ def pick_best_layout_preset(
         return "a_2li_klasik"
     if item_count <= 3 and "boy_kapak" not in vtypes and "a_2li_klasik" in avail_ids:
         return "a_2li_klasik"
-    if item_count == 4 and "a_4lu_varyasyon_yan_yana" in avail_ids and "boy_kapak" not in vtypes and "cekmece" not in vtypes:
-        return "a_4lu_varyasyon_yan_yana"
+    if item_count == 4 and "a_4lu_standart" in avail_ids:
+        if "boy_kapak" in vtypes or "cekmece" in vtypes or "dar_cekmece" in vtypes:
+            return "a_4lu_standart"
+        if "a_4lu_varyasyon_yan_yana" in avail_ids:
+            return "a_4lu_varyasyon_yan_yana"
     if item_count >= 6 and "a_6li_varyasyon_grup" in avail_ids:
         return "a_6li_varyasyon_grup"
     if item_count >= 5 and "a_5li_genis" in avail_ids:
@@ -382,7 +412,13 @@ def resolve_series_metadata(
     else:
         resolved["hood_image_path"] = ""
 
-    resolved["items"] = normalize_items_list(series_dir, raw_items, models_info, resolved["model_code"])
+    resolved["items"] = normalize_items_list(
+        series_dir,
+        raw_items,
+        models_info,
+        resolved["model_code"],
+        template_type=resolved["template_type"],
+    )
     resolved["layout_preset"] = pick_best_layout_preset(
         resolved["template_type"],
         len(resolved["items"]),

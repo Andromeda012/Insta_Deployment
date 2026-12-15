@@ -61,14 +61,61 @@ def font_css(name: str | None) -> str:
     return SAFE_FONT_STACKS.get(clean, SAFE_FONT_STACKS["Segoe UI"])
 
 
+def resolve_semantic_slot_indices(layout: dict, items: list[dict], custom_override: bool = False) -> dict:
+    """a_4lu_standart gibi rol tanımlı alt şablonlarda kullanıcının eklediği satır sırasından bağımsız olarak
+    Boy Kapak -> Boy yuvaya, Camlı -> Camlı yuvaya, Çekmece -> Çekmece yuvasına, Standart -> Kapak yuvasına eşlenir."""
+    if custom_override or not items:
+        return layout
+    elements = list(layout.get("elements") or [])
+    role_slots = [e for e in elements if isinstance(e, dict) and e.get("kind") == "piece_slot" and e.get("slot_role")]
+    if not role_slots:
+        return layout
+
+    def _matches_role(it: dict, role: str) -> bool:
+        vt = str(it.get("variation_type") or "").lower()
+        if role == "boy_kapak":
+            return vt == "boy_kapak"
+        if role == "glazed":
+            return "cam" in vt or bool(it.get("is_glazed"))
+        if role == "drawer":
+            return vt in {"cekmece", "dar_cekmece"}
+        if role == "standard":
+            return vt in {"kapak", "standart_kapak", "sag", "sol"}
+        return False
+
+    used: set[int] = set()
+    assigned: dict[str, int] = {}
+    for sl in role_slots:
+        role = str(sl.get("slot_role") or "")
+        for idx, it in enumerate(items):
+            if idx not in used and _matches_role(it, role):
+                assigned[str(sl.get("id"))] = idx
+                used.add(idx)
+                break
+    for sl in role_slots:
+        sid = str(sl.get("id"))
+        if sid not in assigned:
+            for idx in range(len(items)):
+                if idx not in used:
+                    assigned[sid] = idx
+                    used.add(idx)
+                    break
+    for sl in role_slots:
+        sid = str(sl.get("id"))
+        if sid in assigned:
+            sl["slot_index"] = assigned[sid]
+    layout["elements"] = elements
+    return layout
+
+
 def load_active_layout(meta: dict) -> dict:
     """Önce meta.custom_layout, yoksa layout_preset JSON, o da yoksa gömülü güvenli varsayılanı yükler."""
-    if isinstance(meta.get("custom_layout"), dict) and meta["custom_layout"].get("elements"):
+    is_custom = isinstance(meta.get("custom_layout"), dict) and bool(meta["custom_layout"].get("elements"))
+    if is_custom:
         return json.loads(json.dumps(meta["custom_layout"]))
     preset_id = str(meta.get("layout_preset") or "a_4lu_standart").strip()
     cand = TEMPLATES_LAYOUTS_DIR / f"{preset_id}.json"
     if not cand.exists():
-        # Şablon türüne göre en yakın mevcut preset
         t = str(meta.get("template_type") or "A").upper()
         fallback_name = {
             "A": "a_4lu_standart.json",
@@ -78,7 +125,8 @@ def load_active_layout(meta: dict) -> dict:
         }.get(t, "a_4lu_standart.json")
         cand = TEMPLATES_LAYOUTS_DIR / fallback_name
     if cand.exists():
-        return json.loads(cand.read_text(encoding="utf-8-sig"))
+        loaded = json.loads(cand.read_text(encoding="utf-8-sig"))
+        return resolve_semantic_slot_indices(loaded, list(meta.get("items") or []), custom_override=False)
     return {"id": "fallback", "template_type": "A", "background_style": "clean_white", "elements": []}
 
 
@@ -629,57 +677,55 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
       text-align: center;
     }}
     .co-left {{
-      top: 2%;
-      bottom: 2%;
-      right: calc(100% + 1.8mm);
+      top: 4%;
+      bottom: 4%;
+      right: calc(100% + 2.2mm);
       display: flex;
       align-items: center;
       justify-content: flex-end;
     }}
     .co-left .co-bracket-v {{
-      width: 1.8mm;
+      width: 0;
       height: 100%;
-      border-right: 0.38mm solid #1E293B;
-      border-top: 0.38mm solid #1E293B;
-      border-bottom: 0.38mm solid #1E293B;
+      border-right: 0.28mm solid #94A3B8;
       order: 3;
     }}
     .co-left .co-dot {{
-      width: 1.4mm;
-      height: 1.4mm;
+      width: 1.55mm;
+      height: 1.55mm;
       border-radius: 50%;
-      background: #1E293B;
+      background: #475569;
       order: 2;
-      margin-right: -0.9mm;
+      margin-right: -0.92mm;
+      z-index: 2;
     }}
     .co-left .co-label {{
       order: 1;
       text-align: center;
-      margin-right: 1.5mm;
+      margin-right: 2.0mm;
     }}
     .co-right {{
-      top: 2%;
-      bottom: 2%;
-      left: calc(100% + 1.8mm);
+      top: 4%;
+      bottom: 4%;
+      left: calc(100% + 2.4mm);
       display: flex;
       align-items: center;
       justify-content: flex-start;
     }}
     .co-right .co-bracket-v {{
-      width: 1.8mm;
+      width: 0;
       height: 100%;
-      border-left: 0.38mm solid #1E293B;
-      border-top: 0.38mm solid #1E293B;
-      border-bottom: 0.38mm solid #1E293B;
+      border-left: 0.28mm solid #94A3B8;
       order: 1;
     }}
     .co-right .co-dot {{
-      width: 1.4mm;
-      height: 1.4mm;
+      width: 1.55mm;
+      height: 1.55mm;
       border-radius: 50%;
-      background: #1E293B;
+      background: #475569;
       order: 2;
-      margin-left: -0.9mm;
+      margin-left: -0.92mm;
+      z-index: 2;
     }}
     .co-right .co-label {{
       order: 3;
@@ -772,7 +818,7 @@ def _resolve_active_layout_dict(meta: dict) -> dict:
         try:
             loaded = json.loads(Path(picked["path"]).read_text(encoding="utf-8-sig"))
             if isinstance(loaded, dict) and isinstance(loaded.get("elements"), list):
-                return loaded
+                return resolve_semantic_slot_indices(loaded, list(meta.get("items") or []), custom_override=False)
         except Exception:
             pass
     # Tüm preset JSON'ları okuyarak şablon tipi (A/B/C/D) eşleşen ilk şablonu bul

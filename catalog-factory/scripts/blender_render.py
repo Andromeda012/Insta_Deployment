@@ -243,33 +243,23 @@ def apply_piece_manual_transform(obj: bpy.types.Object, tf: dict | None) -> None
 
 
 def mesh_has_hollow_center(obj: bpy.types.Object) -> bool:
-    """Yüklenen camlı kapağın iç penceresi zaten açık mı (kayıt çıtalı 4/6/8 cam dahil) kontrol eder."""
+    """Yüklenen camlı kapağın iç penceresi zaten açık mı (kayıt çıtalı 4/6/8 cam dahil) alan oranıyla kontrol eder."""
     bmin, bmax = local_bounds(obj)
     cx = (bmin.x + bmax.x) * 0.5
     cz = (bmin.z + bmax.z) * 0.5
     w = max(1e-6, bmax.x - bmin.x)
     h = max(1e-6, bmax.z - bmin.z)
-    rx = w * 0.085
-    rz = h * 0.085
-    # 5 iç bölgenin (merkez + 4 cam gözü) en az 2'sinde yüzey yoksa gerçek cam boşluğu zaten vardır
-    probes = (
-        (cx, cz),
-        (cx - w * 0.17, cz + h * 0.17),
-        (cx + w * 0.17, cz + h * 0.17),
-        (cx - w * 0.17, cz - h * 0.17),
-        (cx + w * 0.17, cz - h * 0.17),
-    )
-    empty_zones = 0
-    for px, pz in probes:
-        hit = False
-        for poly in obj.data.polygons:
+    # Orta %58 x %62 bölgede ön bakan yüzey alanını topla; açık camlı kapakta yalnızca ince kayıt çıtaları kalır (<%45 dolu)
+    rx = w * 0.29
+    rz = h * 0.31
+    center_area = (2.0 * rx) * (2.0 * rz)
+    solid_front_area = 0.0
+    for poly in obj.data.polygons:
+        if poly.normal.y < -0.5:
             c = poly.center
-            if abs(c.x - px) < rx and abs(c.z - pz) < rz:
-                hit = True
-                break
-        if not hit:
-            empty_zones += 1
-    return empty_zones >= 2
+            if abs(c.x - cx) < rx and abs(c.z - cz) < rz:
+                solid_front_area += float(poly.area)
+    return solid_front_area < (center_area * 0.48)
 
 
 def mesh_has_cad_recess_detail(obj: bpy.types.Object) -> bool:
@@ -543,17 +533,17 @@ def build_glass_material(name: str = "Glazed_Door_Glass", flush_tint: bool = Fal
     nodes = nt.nodes
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
     if flush_tint:
-        # Düz ön düzlemde doğrudan stüdyo ışığını kıran tok saten mavi-gri mimari cam (Camlı Kapak ile birebir aynı görsel ton)
-        set_bsdf_input(bsdf, ("Base Color",), (0.28, 0.44, 0.56, 1.0))
-        set_bsdf_input(bsdf, ("Metallic",), 0.06)
-        set_bsdf_input(bsdf, ("Roughness",), 0.34)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.25)
-        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.18)
-        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.12)
+        # Düz ön düzlemde doğrudan stüdyo ışığını kıran parlak-saten mavi-gri mimari cam (Camlı Kapak ile uyumlu ton)
+        set_bsdf_input(bsdf, ("Base Color",), (0.37, 0.52, 0.63, 1.0))
+        set_bsdf_input(bsdf, ("Metallic",), 0.05)
+        set_bsdf_input(bsdf, ("Roughness",), 0.26)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.34)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.24)
+        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.08)
     else:
         # Oyuk içindeki cam panel: derinlik gölgesi ile doğal saten mavi-gri yansıma
         set_bsdf_input(bsdf, ("Base Color",), (0.52, 0.67, 0.77, 1.0))
-        set_bsdf_input(bsdf, ("Metallic",), 0.18)
+        set_bsdf_input(bsdf, ("Metallic",), 0.16)
         set_bsdf_input(bsdf, ("Roughness",), 0.14)
         set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.70)
         set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.04)
@@ -740,14 +730,15 @@ def clone_and_resize_door(
     if make_glazed:
         if mesh_has_hollow_center(new_obj):
             if insert_pane:
-                rail_x = min(target_w * 0.21, 0.082)
-                rail_z = min(target_h * 0.16, 0.082)
+                # İnce kayıt/çerçeveli açık camlı kapaklarda cam tabakasını dış çerçeve içine oturt (beyaz kenar boşluğu kalmaz)
+                rail_x = target_w * 0.075
+                rail_z = target_h * 0.055
                 win_w = max(0.08, target_w - 2.0 * rail_x)
                 win_h = max(0.08, target_h - 2.0 * rail_z)
                 bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.42, target_h * 0.5))
                 pane = bpy.context.active_object
                 pane.name = f"GlassPane_{new_obj.name}"
-                pane.scale = (max(0.04, win_w - 0.002), 0.0028, max(0.04, win_h - 0.002))
+                pane.scale = (max(0.04, win_w), 0.0028, max(0.04, win_h))
                 apply_transforms(pane, scale=True)
                 pane.data.materials.append(build_glass_material())
                 pane.parent = new_obj
@@ -776,6 +767,48 @@ def clone_and_resize_door(
     return new_obj, extras
 
 
+def _attach_crevice_ao(nodes, links, color_socket_or_rgba, bsdf, factor: float = 0.30, distance: float = 0.015) -> None:
+    """Düz yüzlerin rengini hiç bozmadan yalnız ince CNC basamak/oyuk köşelerine temiz mikro derinlik gölgesi ekler."""
+    ao = nodes.new("ShaderNodeAmbientOcclusion")
+    ao.samples = 6
+    ao.only_local = True
+    ao.inputs["Distance"].default_value = distance
+    if hasattr(color_socket_or_rgba, "type"):
+        links.new(color_socket_or_rgba, ao.inputs["Color"])
+    else:
+        ao.inputs["Color"].default_value = color_socket_or_rgba
+
+    ramp = nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.35
+    ramp.color_ramp.elements[0].color = (0.58, 0.58, 0.58, 1.0)
+    ramp.color_ramp.elements[1].position = 0.98
+    ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+    links.new(ao.outputs["AO"], ramp.inputs["Fac"])
+
+    # Mix node: Blender 4.x+ ("ShaderNodeMix" RGBA MULTIPLY) veya geriye dönük ShaderNodeMixRGB
+    try:
+        mix_node = nodes.new("ShaderNodeMix")
+        mix_node.data_type = "RGBA"
+        mix_node.blend_type = "MULTIPLY"
+        mix_node.inputs[0].default_value = factor
+        if hasattr(color_socket_or_rgba, "type"):
+            links.new(color_socket_or_rgba, mix_node.inputs[6])
+        else:
+            mix_node.inputs[6].default_value = color_socket_or_rgba
+        links.new(ramp.outputs["Color"], mix_node.inputs[7])
+        links.new(mix_node.outputs[2], bsdf.inputs["Base Color"])
+    except Exception:
+        mix_rgb = nodes.new("ShaderNodeMixRGB")
+        mix_rgb.blend_type = "MULTIPLY"
+        mix_rgb.inputs["Fac"].default_value = factor
+        if hasattr(color_socket_or_rgba, "type"):
+            links.new(color_socket_or_rgba, mix_rgb.inputs["Color1"])
+        else:
+            mix_rgb.inputs["Color1"].default_value = color_socket_or_rgba
+        links.new(ramp.outputs["Color"], mix_rgb.inputs["Color2"])
+        links.new(mix_rgb.outputs["Color"], bsdf.inputs["Base Color"])
+
+
 def build_door_pbr_material(meta: dict) -> bpy.types.Material:
     """meta.json içindeki renk (color_hex) ve yüzey bitişlerine göre gerçekçi PBR lake/membran materyal üretir."""
     finishes = meta.get("finishes") or {}
@@ -792,16 +825,18 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
 
     if is_parlak:
         set_bsdf_input(bsdf, ("Roughness",), 0.06)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.62)
-        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.90)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.65)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.92)
         set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.03)
     elif is_soft:
-        set_bsdf_input(bsdf, ("Roughness",), 0.68)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.34)
-        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.0)
+        # Heykelsi ipek-mat yüzey: pah/çıkıntılarda net stüdyo rölyef geçişi sağlar
+        set_bsdf_input(bsdf, ("Roughness",), 0.46)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.48)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.12)
+        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.28)
     else:
-        set_bsdf_input(bsdf, ("Roughness",), 0.42)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.45)
+        set_bsdf_input(bsdf, ("Roughness",), 0.36)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.50)
 
     tex_coord = nodes.new("ShaderNodeTexCoord")
     if is_hareli:
@@ -835,18 +870,18 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
         links.new(tex_coord.outputs["Object"], mapping.inputs["Vector"])
         links.new(mapping.outputs["Vector"], wave.inputs["Vector"])
         links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
-        links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+        _attach_crevice_ao(nodes, links, ramp.outputs["Color"], bsdf, factor=0.26, distance=0.015)
         links.new(wave.outputs["Fac"], bump.inputs["Height"])
         links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     else:
-        set_bsdf_input(bsdf, ("Base Color",), base_rgba)
+        _attach_crevice_ao(nodes, links, base_rgba, bsdf, factor=0.30, distance=0.015)
         if is_soft:
             noise = nodes.new("ShaderNodeTexNoise")
-            noise.inputs["Scale"].default_value = 260.0
-            noise.inputs["Detail"].default_value = 6.0
+            noise.inputs["Scale"].default_value = 280.0
+            noise.inputs["Detail"].default_value = 5.0
             bump = nodes.new("ShaderNodeBump")
-            bump.inputs["Strength"].default_value = 0.014
-            bump.inputs["Distance"].default_value = 0.001
+            bump.inputs["Strength"].default_value = 0.0045
+            bump.inputs["Distance"].default_value = 0.0008
             links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
             links.new(noise.outputs["Fac"], bump.inputs["Height"])
             links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
@@ -855,7 +890,7 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
 
 
 def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transparent_bg: bool = True) -> None:
-    """Tüm varyasyon ve stüdyo render'larında tutarlı, pürüzsüz softbox ışık ve kamera fonu kurar."""
+    """Boyuttan bağımsız homojen SUN stüdyo ışığı: 1800mm Boy Kapak ile 200mm Çekmece aynı renk ve keskin 3 kademe rölyefine sahip olur."""
     configure_render_engine(scene, samples=samples, prefer_cycles=True)
     world = bpy.data.worlds.new("StudioWhiteWorld")
     wnt = ensure_node_tree(world)
@@ -863,7 +898,7 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
     lp = wnt.nodes.new("ShaderNodeLightPath")
     bg_light = wnt.nodes.new("ShaderNodeBackground")
     bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_light.inputs[1].default_value = 0.34
+    bg_light.inputs[1].default_value = 0.56
     bg_cam = wnt.nodes.new("ShaderNodeBackground")
     bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
     bg_cam.inputs[1].default_value = 1.0
@@ -880,19 +915,22 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
 
-    def add_area_light(name: str, loc: tuple, rot_deg: tuple, energy: float, size: float, color=(1, 1, 1)):
-        ldata = bpy.data.lights.new(name=name, type="AREA")
+    def add_sun_light(name: str, ray_dir: tuple[float, float, float], energy: float, angle_deg: float, color=(1, 1, 1)):
+        ldata = bpy.data.lights.new(name=name, type="SUN")
         ldata.energy = energy
-        ldata.size = size
+        ldata.angle = math.radians(angle_deg)
         ldata.color = color
         lobj = bpy.data.objects.new(name, ldata)
-        lobj.location = loc
-        lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+        dvec = Vector(ray_dir).normalized()
+        lobj.rotation_euler = dvec.to_track_quat("-Z", "Y").to_euler()
         bpy.context.collection.objects.link(lobj)
 
-    add_area_light("Softbox_Key_Left", (-2.6, -2.5, 1.9), (74, 0, -45), 60.0, 1.8, (1.0, 0.99, 0.98))
-    add_area_light("Softbox_Fill_Right", (2.6, -2.6, 1.1), (82, 0, 42), 38.0, 2.6, (0.98, 0.99, 1.0))
-    add_area_light("Softbox_Top_Rim", (0.0, -1.6, 3.4), (30, 0, 0), 26.0, 2.2, (1.0, 1.0, 1.0))
+    # Sol-üstten 42° açılı ana sıyırma güneşi (Soft Gri #D8DCE0 yüzeyi gerçek tonunda + 3 CNC kademesini jilet netliğinde aydınlatır)
+    add_sun_light("Sun_Key_UpperLeft", (0.64, 0.56, -0.52), 1.62, 9.5, (1.0, 0.996, 0.99))
+    # Sağ-alttan geniş yumuşak dolgu (karşı kademe yüzeylerini temiz inci grisi dengede tutar)
+    add_sun_light("Sun_Fill_RightBottom", (-0.55, 0.65, 0.35), 0.60, 38.0, (0.985, 0.995, 1.0))
+    # Üstten hafif yalayıp geçen kademe çizgisi vurgusu
+    add_sun_light("Sun_Top_Graze", (0.12, 0.30, -0.94), 0.34, 15.0, (1.0, 1.0, 1.0))
 
 
 def _clear_lights_and_cameras() -> None:
@@ -1001,7 +1039,7 @@ def prepare_and_render_variation_items(
     scene.camera = cam_obj
 
     manifest_items: list[dict] = []
-    max_px = 1280  # Kare katalog (210mm x 210mm) baskısı için 300+ DPI fazlasıyla yeterli
+    max_px = 1400  # Kare katalog (210mm x 210mm) baskısı için 300+ DPI + Boy Kapak yüksek çözünürlük
 
     for idx, it, obj, extras in built_items:
         item_id = str(it.get("id") or f"v{idx + 1}")
@@ -1022,9 +1060,9 @@ def prepare_and_render_variation_items(
         bmin, bmax = world_bounds(obj)
         bw = max(0.02, float(bmax.x - bmin.x))
         bh = max(0.02, float(bmax.z - bmin.z))
-        # Küçük kenar tamponu (%3) ki dış kenar anti-aliasing kesilmesin
-        pad_x = bw * 0.03
-        pad_z = bh * 0.03
+        # Sıkı temiz kenar payı (%1.2) -> yan ölçü çizgileri doğrudan kapağa hizalanır
+        pad_x = bw * 0.012
+        pad_z = bh * 0.012
         view_w = bw + 2.0 * pad_x
         view_h = bh + 2.0 * pad_z
 

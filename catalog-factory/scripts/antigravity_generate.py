@@ -322,14 +322,20 @@ def build_antigravity_scene_prompt(
             else "Coordinate upper wall cabinets, base doors, and a balanced island."
         )
         drawer_rule = (
-            "Include horizontal wide drawer fronts (e.g. 600x200mm) matching the Page 1 Çekmece carving profile."
+            "Include horizontal drawer fronts (400x200 mm) matching the EXACT horizontal concentric CNC ridge/step count and bevel profile of Çekmece in Page 1."
             if has_drawer
             else ""
         )
+        fidelity_law = (
+            "MANDATORY 100% CNC GEOMETRY & TIER FIDELITY (ZERO SIMPLIFICATION): "
+            "Carefully inspect and COUNT every concentric stepped frame ridge/protrusion, outer bevel, tier, inner groove, and fluted/tarama line in the Page 1 and 3D Studio close-up renders. "
+            "For example, if the door has 3 concentric stepped bevel ridges/tiers around its perimeter, EVERY cabinet door, tall pantry door, drawer, and island front in your kitchen MUST clearly show ALL 3 exact stepped ridges/tiers — "
+            "NEVER reduce 3 ridges into 2 ridges, 1 ridge, or a simple Shaker flat border! Keep exact edge spacing, exact moulding tier count, exact fluting, color {color_name} ({color_hex}), and {finish_desc} 100% identical to the model."
+        ).format(color_name=color_name, color_hex=color_hex, finish_desc=finish_desc)
         scene_goal = (
             f"Generate ONE brand-new 1:1 square ultra-photorealistic luxury European kitchen showroom photograph COMPLETELY FROM SCRATCH. "
             f"Layout & lighting mood: {mood_desc} "
-            f"Reproduce the EXACT CNC bevels, grooves/fluting, color {color_name} ({color_hex}), and {finish_desc} shown in Page 1. "
+            f"{fidelity_law} "
             f"{glazed_rule} {tall_rule} {drawer_rule} Handles: {handle_desc}."
         )
         aspect_hint = "exact 1:1 square aspect ratio (>=1024x1024)"
@@ -364,6 +370,7 @@ Reply ONLY with JSON: {{"status": "ok", "output_file": "{target_fwd}"}}
         f"2) Series {model_code} ({series_name}, {series_group}), Color {color_name} ({color_hex}), {finish_desc}, {handle_desc}. "
         f"Pieces: {', '.join(compact_specs)}. {('Notes: ' + notes + '. ') if notes else ''}"
         f"3) {_single_line(scene_goal)} Framing: {aspect_hint}, ZERO text/logos/watermarks. "
+        f"CRITICAL RULE: 100% exact CNC step/ridge count fidelity (e.g. if 3 stepped ridges/tiers appear in reference, render ALL 3 ridges/tiers — NEVER drop from 3 ridges to 2!). "
         f"4) Call generate_image immediately with those visual cues and save the resulting PNG directly to {target_fwd}. "
         f"Do not create extra docs or run tests. Finally reply ONLY JSON status=ok and output_file={target_fwd}."
     )
