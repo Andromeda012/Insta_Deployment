@@ -1157,7 +1157,46 @@ def list_catalog_room_templates(factory_dir: Path | None) -> list[dict]:
     return rooms
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.14-v8"
+def inspect_agy_cli_local() -> dict:
+    cands = [
+        os.environ.get("AGY_EXE", "").strip(),
+        shutil.which("agy.exe"),
+        shutil.which("agy.cmd"),
+        shutil.which("agy"),
+    ]
+    home = Path.home()
+    local_app = Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
+    roaming_app = Path(os.environ.get("APPDATA", home / "AppData" / "Roaming"))
+    cands.extend([
+        str(home / ".antigravity" / "bin" / "agy.exe"),
+        str(home / ".antigravity" / "bin" / "agy.cmd"),
+        str(home / ".local" / "bin" / "agy.exe"),
+        str(local_app / "Programs" / "antigravity" / "agy.exe"),
+        str(local_app / "Programs" / "Antigravity" / "agy.exe"),
+        str(local_app / "antigravity-cli" / "agy.exe"),
+        str(local_app / "antigravity" / "agy.exe"),
+        str(roaming_app / "npm" / "agy.cmd"),
+    ])
+    found_exe = ""
+    for raw in cands:
+        if not raw:
+            continue
+        p = Path(raw)
+        if p.exists() and p.is_file():
+            found_exe = str(p)
+            break
+    if not found_exe:
+        return {"agy_ready": False, "agy_installed": False, "agy_exe": "", "agy_version": ""}
+    ver = ""
+    try:
+        res = subprocess.run([found_exe, "--version"], capture_output=True, text=True, timeout=4, encoding="utf-8", errors="replace")
+        ver = (res.stdout or res.stderr or "").strip().splitlines()[0][:80] if (res.stdout or res.stderr) else ""
+    except Exception:
+        ver = ""
+    return {"agy_ready": True, "agy_installed": True, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
+
+
+CATALOG_BRIDGE_VERSION = "2026.12.15-v9"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -1166,12 +1205,13 @@ def build_catalog_status(req_gemini_key: str = ""):
     factory_dir = find_catalog_factory_dir()
     blender_exe = find_blender_exe_local()
     flux_info = inspect_flux_comfy_status()
+    agy_info = inspect_agy_cli_local()
     effective_gkey = (req_gemini_key or "").strip() or load_saved_gemini_key() or os.environ.get("GEMINI_API_KEY", "").strip()
     gemini_info = {
         "bridge_version": CATALOG_BRIDGE_VERSION,
         "gemini_ready": len(effective_gkey) > 10,
         "gemini_model": "gemini-3.1-flash-image-preview",
-        "ai_engine_default": "comfy",
+        "ai_engine_default": "antigravity",
     }
     if not factory_dir:
         return {
@@ -1181,6 +1221,7 @@ def build_catalog_status(req_gemini_key: str = ""):
             "blender_exe": blender_exe,
             "python_exe": find_catalog_python(None),
             **flux_info,
+            **agy_info,
             **gemini_info,
             "existing_series": [],
             "room_templates": [],
@@ -1217,6 +1258,7 @@ def build_catalog_status(req_gemini_key: str = ""):
         "blender_exe": blender_exe,
         "python_exe": py_exe,
         **flux_info,
+        **agy_info,
         **gemini_info,
         "existing_series": existing,
         "room_templates": list_catalog_room_templates(factory_dir),
@@ -1232,7 +1274,7 @@ def start_catalog_job(
     skip_comfy: bool = False,
     only_pdf: bool = False,
     skip_merge: bool = True,
-    ai_engine: str = "comfy",
+    ai_engine: str = "antigravity",
     gemini_api_key: str = "",
 ):
     job_id = f"cf_{uuid.uuid4().hex[:10]}"
@@ -1240,7 +1282,7 @@ def start_catalog_job(
     blender_exe = find_blender_exe_local()
     script_path = factory_dir / "run_catalog_pipeline.py"
 
-    cmd = [py_exe, str(script_path), "--ai-engine", ai_engine or "comfy"]
+    cmd = [py_exe, str(script_path), "--ai-engine", ai_engine or "antigravity"]
     if target_series:
         cmd.extend(["--series", target_series])
     if blender_exe:
@@ -1325,9 +1367,9 @@ def start_catalog_job(
                 job["results"] = st.get("existing_series") or []
                 job["merged_pdf_url"] = st.get("merged_pdf_url") or ""
                 ai_warns = [
-                    ln.replace("[UYARI-COMFY]", "").replace("[UYARI-GEMINI-429]", "").strip()
+                    ln.replace("[UYARI-AGY]", "").replace("[UYARI-COMFY]", "").replace("[UYARI-GEMINI-429]", "").strip()
                     for ln in job.get("logs", [])
-                    if "[UYARI-COMFY]" in ln or "[UYARI-GEMINI-429]" in ln
+                    if "[UYARI-AGY]" in ln or "[UYARI-COMFY]" in ln or "[UYARI-GEMINI-429]" in ln
                 ]
                 job["warning"] = ai_warns[-1] if ai_warns else ""
                 if rc == 0:
@@ -1947,7 +1989,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 force = bool(body.get("force", True))
                 skip_comfy = bool(body.get("skipAi") or body.get("skipComfy"))
                 only_pdf = bool(body.get("onlyPdf"))
-                ai_engine = str(body.get("aiEngine") or "comfy").strip().lower() or "comfy"
+                ai_engine = str(body.get("aiEngine") or "antigravity").strip().lower() or "antigravity"
                 target_series = ""
 
                 if not run_all:
@@ -2033,8 +2075,8 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                                 "label": str(it.get("label") or "").strip(),
                                 "code": str(it.get("code") or model_code).strip(),
                                 "dimensions": str(it.get("dimensions") or "").strip(),
-                                "width_mm": float(it.get("width_mm") or 450),
-                                "height_mm": float(it.get("height_mm") or 720),
+                                "width_mm": float(it.get("width_mm") or 400),
+                                "height_mm": float(it.get("height_mm") or 600),
                                 "depth_mm": float(it.get("depth_mm") or 18),
                                 "rotate_deg": int(it.get("rotate_deg") or 0),
                                 "flip_front": bool(it.get("flip_front")),
@@ -2135,6 +2177,8 @@ _KIT_SYNC_FILES = (
     "utils/series_loader.py",
     "scripts/blender_render.py",
     "scripts/build_catalog.py",
+    "scripts/antigravity_generate.py",
+    "scripts/comfy_generate.py",
     "scripts/gemini_generate.py",
     "templates/layouts/a_2li_klasik.json",
     "templates/layouts/a_4lu_standart.json",

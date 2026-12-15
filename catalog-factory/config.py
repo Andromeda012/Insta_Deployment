@@ -40,10 +40,11 @@ DEFAULT_SERIES_CONFIG = {
 }
 
 # Desteklenen tüm kapak ve parça varyasyonları (Modül 9 seçici + Blender ölçü/etiket standartları)
+# AutoCAD çizim standardı: tüm kapak varyasyonları 400×600 mm, çekmece 600×200 mm, yalnız boy kapak & davlumbaz farklı ölçekte
 VARIATION_SPECS = {
     "kapak": {
-        "width_mm": 450.0,
-        "height_mm": 720.0,
+        "width_mm": 400.0,
+        "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "Kapak",
         "en_label": "Cover",
@@ -51,8 +52,8 @@ VARIATION_SPECS = {
         "is_glazed": False,
     },
     "standart_kapak": {
-        "width_mm": 450.0,
-        "height_mm": 720.0,
+        "width_mm": 400.0,
+        "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "Kapak",
         "en_label": "Cover",
@@ -60,8 +61,8 @@ VARIATION_SPECS = {
         "is_glazed": False,
     },
     "boy_kapak": {
-        "width_mm": 450.0,
-        "height_mm": 2100.0,
+        "width_mm": 400.0,
+        "height_mm": 1800.0,
         "depth_mm": 18.0,
         "tr_label": "Boy Kapak",
         "en_label": "Full Size Cover",
@@ -69,8 +70,8 @@ VARIATION_SPECS = {
         "is_glazed": False,
     },
     "camli": {
-        "width_mm": 450.0,
-        "height_mm": 720.0,
+        "width_mm": 400.0,
+        "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "Camlı Kapak",
         "en_label": "Glazed Cover",
@@ -78,8 +79,8 @@ VARIATION_SPECS = {
         "is_glazed": True,
     },
     "camli_kapak": {
-        "width_mm": 450.0,
-        "height_mm": 720.0,
+        "width_mm": 400.0,
+        "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "Camlı Kapak",
         "en_label": "Glazed Cover",
@@ -87,8 +88,8 @@ VARIATION_SPECS = {
         "is_glazed": True,
     },
     "4karecam": {
-        "width_mm": 450.0,
-        "height_mm": 720.0,
+        "width_mm": 400.0,
+        "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "4 Kare Cam",
         "en_label": "4-Pane Glazed",
@@ -96,8 +97,8 @@ VARIATION_SPECS = {
         "is_glazed": True,
     },
     "6karecam": {
-        "width_mm": 450.0,
-        "height_mm": 900.0,
+        "width_mm": 400.0,
+        "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "6 Kare Cam",
         "en_label": "6-Pane Glazed",
@@ -105,8 +106,8 @@ VARIATION_SPECS = {
         "is_glazed": True,
     },
     "8karecam": {
-        "width_mm": 450.0,
-        "height_mm": 1200.0,
+        "width_mm": 400.0,
+        "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "8 Kare Cam",
         "en_label": "8-Pane Glazed",
@@ -114,8 +115,8 @@ VARIATION_SPECS = {
         "is_glazed": True,
     },
     "sag": {
-        "width_mm": 450.0,
-        "height_mm": 720.0,
+        "width_mm": 400.0,
+        "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "Sağ Kapak",
         "en_label": "Right Door",
@@ -123,8 +124,8 @@ VARIATION_SPECS = {
         "is_glazed": False,
     },
     "sol": {
-        "width_mm": 450.0,
-        "height_mm": 720.0,
+        "width_mm": 400.0,
+        "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "Sol Kapak",
         "en_label": "Left Door",
@@ -132,8 +133,8 @@ VARIATION_SPECS = {
         "is_glazed": False,
     },
     "cekmece": {
-        "width_mm": 540.0,
-        "height_mm": 210.0,
+        "width_mm": 600.0,
+        "height_mm": 200.0,
         "depth_mm": 18.0,
         "tr_label": "Çekmece",
         "en_label": "Drawer",
@@ -141,8 +142,8 @@ VARIATION_SPECS = {
         "is_glazed": False,
     },
     "dar_cekmece": {
-        "width_mm": 450.0,
-        "height_mm": 140.0,
+        "width_mm": 400.0,
+        "height_mm": 150.0,
         "depth_mm": 18.0,
         "tr_label": "Dar Çekmece",
         "en_label": "Narrow Drawer",
@@ -169,6 +170,20 @@ VARIATION_SPECS = {
     },
 }
 
+STANDARD_DOOR_FAMILY = {
+    "kapak",
+    "standart_kapak",
+    "camli",
+    "camli_kapak",
+    "4karecam",
+    "6karecam",
+    "8karecam",
+    "sag",
+    "sol",
+}
+
+MIN_VARIATIONS_FOR_KITCHEN_PAGE = 4
+
 # Geriye dönük uyumluluk için 4'lü klasik kapak seti tanımı
 DOOR_SPECS = {
     "boy_kapak": VARIATION_SPECS["boy_kapak"],
@@ -186,8 +201,16 @@ STUDIO_RENDER_SETTINGS = {
     "engine": os.environ.get("BLENDER_ENGINE", "CYCLES"),
 }
 
-# Varsayılan sahne giydirme motoru ('gemini' | 'comfy') & Gemini Image API ayarları
-AI_ENGINE_DEFAULT = os.environ.get("CATALOG_AI_ENGINE", "comfy").strip().lower() or "comfy"
+# Varsayılan sahne üretim motoru ('antigravity' | 'comfy' | 'gemini')
+AI_ENGINE_DEFAULT = os.environ.get("CATALOG_AI_ENGINE", "antigravity").strip().lower() or "antigravity"
+
+ANTIGRAVITY_CONFIG = {
+    "cli_exe": os.environ.get("AGY_EXE", "").strip(),
+    "model": os.environ.get("AGY_CATALOG_MODEL", "").strip(),
+    "mode": os.environ.get("AGY_CATALOG_MODE", "auto").strip() or "auto",
+    "timeout_sec": int(os.environ.get("AGY_TIMEOUT_SEC", "240")),
+    "min_variations_for_kitchen": MIN_VARIATIONS_FOR_KITCHEN_PAGE,
+}
 
 GEMINI_CONFIG = {
     "base_url": os.environ.get("GEMINI_API_BASE", "https://generativelanguage.googleapis.com/v1beta").rstrip("/"),

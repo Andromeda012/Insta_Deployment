@@ -31,6 +31,7 @@ from config import (
     CATALOG_PAGE_MM,
     FOOTER_DISCLAIMER,
     LOGO_PATH,
+    MIN_VARIATIONS_FOR_KITCHEN_PAGE,
     TEMPLATES_LAYOUTS_DIR,
     VARIATION_SPECS,
 )
@@ -147,7 +148,7 @@ def resolve_piece_items_with_uris(meta: dict, out_dir: Path) -> list[dict]:
             "tr_label": str(it.get("label") or spec["tr_label"]),
             "en_label": str(it.get("en_label") or spec["en_label"]),
             "code": str(it.get("code") or meta.get("model_code") or ""),
-            "dimensions": str(it.get("dimensions") or f"{int(it.get('width_mm', 450))} × {int(it.get('height_mm', 720))} mm"),
+            "dimensions": str(it.get("dimensions") or f"{int(it.get('width_mm', 400))} × {int(it.get('height_mm', 600))} mm"),
             "uri": uri,
             "slot_idx": idx,
         })
@@ -428,11 +429,16 @@ def render_kitchen_fullpage_html(
   </section>"""
 
 
-def render_catalog_html(meta: dict, out_dir: Path) -> str:
+def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = False) -> str:
     tpl_type = str(meta.get("template_type") or "A").upper()
     page_order = str(meta.get("page_order") or "variations_first").lower()
     items = resolve_piece_items_with_uris(meta, out_dir)
-    kitchen_uri = encode_image_data_uri(resolve_kitchen_image_path(meta, out_dir))
+    needs_kitchen = (
+        bool(meta.get("needs_kitchen_scene"))
+        if "needs_kitchen_scene" in meta
+        else (tpl_type == "A" and len(items) >= int(MIN_VARIATIONS_FOR_KITCHEN_PAGE))
+    )
+    kitchen_uri = encode_image_data_uri(resolve_kitchen_image_path(meta, out_dir)) if (not force_page1_only and (needs_kitchen or tpl_type == "C")) else ""
     logo_uri = encode_image_data_uri(LOGO_PATH)
 
     layout = load_active_layout(meta)
@@ -442,7 +448,9 @@ def render_catalog_html(meta: dict, out_dir: Path) -> str:
     page_2_no = int(meta.get("page_right_number", page_1_no + 1))
 
     pages_html: list[str] = []
-    if tpl_type == "A":
+    if force_page1_only:
+        pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
+    elif tpl_type == "A" and needs_kitchen:
         if page_order == "kitchen_first":
             pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, logo_uri, page_1_no, "page-left"))
             pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_2_no, "page-right"))
@@ -450,7 +458,7 @@ def render_catalog_html(meta: dict, out_dir: Path) -> str:
             pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
             pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, logo_uri, page_2_no, "page-right"))
     else:
-        # Şablon B, C, D: Tek kare sayfa (210×210 mm)
+        # Şablon A (<4 varyasyon) ve Şablon B, C, D: Tek kare sayfa (210×210 mm)
         pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
 
     pw_mm = float(CATALOG_PAGE_MM["width"])
@@ -932,6 +940,36 @@ def enrich_items_with_slot_proportions(meta: dict) -> dict:
 
     meta["items"] = items
     return meta
+
+
+def render_page1_preview_only(series_json_path: Path, out_dir: Path) -> Path:
+    """Antigravity'nin 1. sayfa ölçü ve görsellerini okuyabilmesi için page_left.png dosyasını önceden üretir."""
+    meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
+    meta = enrich_items_with_slot_proportions(meta)
+    try:
+        html_str = render_catalog_html(meta, out_dir, force_page1_only=True)
+    finally:
+        _ACTIVE_SLOT_PROPORTIONS.clear()
+
+    html_path = out_dir / "catalog_page1_ref.html"
+    left_png = out_dir / "page_left.png"
+    html_path.write_text(html_str, encoding="utf-8")
+    px_sz = int(CATALOG_PAGE_MM["px_at_96dpi"])
+
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(headless=True)
+        except Exception:
+            browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=2)
+            page.goto(html_path.resolve().as_uri(), wait_until="load")
+            page.locator("#page-left").screenshot(path=str(left_png))
+        finally:
+            browser.close()
+
+    print(f"[CatalogPDF] 1. Sayfa referans görseli hazır: {left_png.name}")
+    return left_png
 
 
 def build_series_catalog_pdf(series_json_path: Path, out_dir: Path) -> Path:

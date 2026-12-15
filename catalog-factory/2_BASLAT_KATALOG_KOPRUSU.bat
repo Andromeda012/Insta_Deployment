@@ -33,17 +33,18 @@ if errorlevel 1 (
 
 for /f "delims=" %%B in ('dir /b /s "C:\ComfyUI\blender\blender.exe" 2^>nul') do set "BLENDER_EXE=%%B"
 
-echo [1/3] ComfyUI (RTX 5070 Ti - Flux.1 Dev + ControlNet) kontrol ediliyor...
-curl.exe -s -m 2 http://127.0.0.1:8188/system_stats >nul 2>&1
-if errorlevel 1 (
-  if exist "%COMFY_PY%" (
-    echo       ComfyUI 8188 portunda aciliyor ^(ilk acilista 10-15 sn surebilir^)...
-    start "ComfyUI RTX 5070 Ti" /D "%COMFY_DIR%" cmd /k python_embeded\python.exe -s ComfyUI\main.py --windows-standalone-build --listen 127.0.0.1 --port 8188
-  ) else (
-    echo       UYARI: %COMFY_PY% bulunamadi. ComfyUI kurulu degilse sadece 3B Render calisir.
-  )
+echo [1/3] Antigravity CLI (agy) kontrol ediliyor...
+set "AGY_FOUND="
+where agy >nul 2>&1 && set "AGY_FOUND=agy"
+if not defined AGY_FOUND if exist "%USERPROFILE%\.antigravity\bin\agy.exe" set "AGY_FOUND=%USERPROFILE%\.antigravity\bin\agy.exe"
+if not defined AGY_FOUND if exist "%USERPROFILE%\.local\bin\agy.exe" set "AGY_FOUND=%USERPROFILE%\.local\bin\agy.exe"
+if not defined AGY_FOUND if exist "%LOCALAPPDATA%\Programs\antigravity\agy.exe" set "AGY_FOUND=%LOCALAPPDATA%\Programs\antigravity\agy.exe"
+if not defined AGY_FOUND if exist "%LOCALAPPDATA%\Programs\Antigravity\agy.exe" set "AGY_FOUND=%LOCALAPPDATA%\Programs\Antigravity\agy.exe"
+if defined AGY_FOUND (
+  echo       Antigravity CLI bulundu: "!AGY_FOUND!"
 ) else (
-  echo       ComfyUI zaten 8188 portunda acik.
+  echo       UYARI: Antigravity CLI ^(agy^) bulunamadi. 2. sayfa mutfak uretimi icin PowerShell'de:
+  echo              irm https://antigravity.google/cli/install.ps1 ^| iex
 )
 
 echo [2/3] Son surum Modul 9 Yerel Koprusu (bridge.py) ve katalog betikleri ERP'den esitleniyor...
@@ -66,6 +67,8 @@ if not exist "%FACTORY_DIR%..\.git" (
     "utils\series_loader.py"
     "scripts\blender_render.py"
     "scripts\build_catalog.py"
+    "scripts\antigravity_generate.py"
+    "scripts\comfy_generate.py"
     "scripts\gemini_generate.py"
     "templates\layouts\a_2li_klasik.json"
     "templates\layouts\a_4lu_standart.json"

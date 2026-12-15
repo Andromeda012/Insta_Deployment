@@ -1,5 +1,6 @@
-param(
-  [string]$ComfyRoot = "C:\ComfyUI"
+﻿param(
+  [string]$ComfyRoot = "C:\ComfyUI",
+  [switch]$IncludeComfyFlux
 )
 
 $ErrorActionPreference = "Stop"
@@ -133,10 +134,33 @@ if ($BlenderFound) {
   }
 }
 
-Write-Step "4/5: ComfyUI Flux.1 Dev (FP8) & ControlNet Union Pro modelleri kontrol ediliyor..."
-if (Test-Path $ComfyApp) {
+Write-Step "4/5: Antigravity CLI (agy) ve opsiyonel yerel modeller kontrol ediliyor..."
+$agyCmd = Get-Command "agy" -ErrorAction SilentlyContinue
+if (-not $agyCmd) {
+  $agyCandidates = @(
+    (Join-Path $env:USERPROFILE ".antigravity\bin\agy.exe"),
+    (Join-Path $env:USERPROFILE ".local\bin\agy.exe"),
+    (Join-Path $env:LOCALAPPDATA "Programs\antigravity\agy.exe"),
+    (Join-Path $env:LOCALAPPDATA "Programs\Antigravity\agy.exe")
+  )
+  $foundAgy = $agyCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+  if ($foundAgy) {
+    Write-Host "  [TAMAM] Antigravity CLI bulundu: $foundAgy" -ForegroundColor DarkGreen
+  } else {
+    Write-Host "  [INDIRILIYOR] Resmî Antigravity CLI (agy) kuruluyor..." -ForegroundColor Yellow
+    try {
+      Invoke-RestMethod -Uri "https://antigravity.google/cli/install.ps1" | Invoke-Expression
+    } catch {
+      Write-Warning "Antigravity CLI otomatik kurulamadi. Lutfen PowerShell'de calistirin: irm https://antigravity.google/cli/install.ps1 | iex"
+    }
+  }
+} else {
+  Write-Host "  [TAMAM] Antigravity CLI hazir: $($agyCmd.Source)" -ForegroundColor DarkGreen
+}
+
+if ($IncludeComfyFlux -and (Test-Path $ComfyApp)) {
   $ModelsDir = Join-Path $ComfyApp "models"
-  Write-Host "  Not: Modeller yaklasik 24 GB disk alani gerektirir (HuggingFace acik repolar)." -ForegroundColor Gray
+  Write-Host "  Not: Opsiyonel Flux modelleri (~24 GB) indiriliyor..." -ForegroundColor Gray
 
   Download-WithResume `
     "https://huggingface.co/Comfy-Org/flux1-dev/resolve/main/flux1-dev-fp8.safetensors" `
@@ -162,7 +186,7 @@ if (Test-Path $ComfyApp) {
     3000000000 `
     "FLUX.1-dev ControlNet Union (Depth + Canny, ~6.6 GB)"
 } else {
-  Write-Warning "C:\ComfyUI\ComfyUI_windows_portable bulunamadi. Once Module 9 RTX 5070 Ti kurulum sihirbazini calistirip ComfyUI Portable kurun."
+  Write-Host "  [BILGI] 2. Sayfa uretimi artik Antigravity CLI (agy) ile sifirdan yapildigi icin 24 GB Flux indirmesi atlandi." -ForegroundColor Gray
 }
 
 Write-Step "5/5: Hazirlik dogrulamasi tamamlandi!"

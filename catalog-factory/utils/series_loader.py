@@ -8,6 +8,7 @@ from pathlib import Path
 
 from config import (
     DEFAULT_SERIES_CONFIG,
+    MIN_VARIATIONS_FOR_KITCHEN_PAGE,
     PIECE_ORDER,
     VARIATION_SPECS,
     discover_layout_presets,
@@ -257,6 +258,8 @@ def pick_best_layout_preset(
     vtypes = {str(it.get("variation_type") or "") for it in (items or [])}
     if item_count <= 2 and "a_2li_klasik" in avail_ids:
         return "a_2li_klasik"
+    if item_count <= 3 and "boy_kapak" not in vtypes and "a_2li_klasik" in avail_ids:
+        return "a_2li_klasik"
     if item_count == 4 and "a_4lu_varyasyon_yan_yana" in avail_ids and "boy_kapak" not in vtypes and "cekmece" not in vtypes:
         return "a_4lu_varyasyon_yan_yana"
     if item_count >= 6 and "a_6li_varyasyon_grup" in avail_ids:
@@ -365,10 +368,19 @@ def resolve_series_metadata(
         items=resolved["items"],
     )
 
-    # Sayfa numaraları: Şablon A = 2 sayfa, Şablon B/C/D = 1 sayfa
+    # Şablon A için 4 veya daha fazla varyasyon varsa 2. sayfa mutfak üretilir (<4 ise tek sayfa PDF)
+    if resolved["template_type"] == "A":
+        needs_kitchen = len(resolved["items"]) >= int(MIN_VARIATIONS_FOR_KITCHEN_PAGE)
+    elif resolved["template_type"] == "C":
+        needs_kitchen = not bool(resolved["hood_image_path"] and Path(resolved["hood_image_path"]).exists())
+    else:
+        needs_kitchen = False
+    resolved["needs_kitchen_scene"] = needs_kitchen
+
+    # Sayfa numaraları: Şablon A (4+ varyasyon) = 2 sayfa; A (<4), B, C, D = 1 sayfa
     page_left = int(resolved["page_start_number"])
     resolved["page_left_number"] = page_left
-    resolved["page_right_number"] = page_left + 1 if resolved["template_type"] == "A" else page_left
+    resolved["page_right_number"] = (page_left + 1) if (resolved["template_type"] == "A" and needs_kitchen) else page_left
 
     # Seçilen mutfak şablonunu çözümle
     chosen_room = next((r for r in rooms if r["name"] == resolved["room_template"]), None)

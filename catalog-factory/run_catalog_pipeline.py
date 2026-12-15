@@ -27,6 +27,7 @@ from config import (
     BLENDER_SEARCH_PATHS,
     INPUT_DIR,
     MERGED_PDF_NAME,
+    MIN_VARIATIONS_FOR_KITCHEN_PAGE,
     OUTPUT_DIR,
     SCRIPTS_DIR,
     STUDIO_RENDER_SETTINGS,
@@ -91,6 +92,7 @@ def run_blender_stage(
     out_dir: Path,
     samples: int,
     only_doors_rgba: bool = False,
+    skip_kitchen_maps: bool = False,
 ) -> None:
     script = SCRIPTS_DIR / "blender_render.py"
     cmd = [
@@ -110,6 +112,8 @@ def run_blender_stage(
     ]
     if only_doors_rgba:
         cmd.append("--only-doors-rgba")
+    if skip_kitchen_maps:
+        cmd.append("--skip-kitchen-maps")
     print(f"[Blender] Çalıştırılıyor: {' '.join(cmd)}")
     subprocess.run(cmd, check=True)
 
@@ -199,13 +203,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", default=str(OUTPUT_DIR))
     parser.add_argument("--series", default=None, help="Sadece belirli bir seri klasör adını işle")
     parser.add_argument("--blender-path", default=None, help="blender.exe yolu")
-    parser.add_argument("--ai-engine", default=AI_ENGINE_DEFAULT, choices=["gemini", "comfy", "none"], help="Sahne giydirme motoru (varsayılan: gemini)")
+    parser.add_argument("--ai-engine", default=AI_ENGINE_DEFAULT, choices=["antigravity", "comfy", "gemini", "none"], help="Sahne üretim motoru (varsayılan: antigravity)")
+    parser.add_argument("--agy-exe", default=None, help="Antigravity CLI (agy) çalıştırıcı yolu (opsiyonel)")
     parser.add_argument("--gemini-key", default=None, help="Gemini API Key (opsiyonel)")
     parser.add_argument("--comfy-url", default=None, help="ComfyUI API adresi (varsayılan http://127.0.0.1:8188)")
     parser.add_argument("--samples", type=int, default=STUDIO_RENDER_SETTINGS["samples"])
     parser.add_argument("--force", action="store_true", help="Mevcut çıktıları silmeden baştan üret")
-    parser.add_argument("--skip-ai", action="store_true", help="AI sahne giydirmeyi atla (yalnızca Blender + PDF)")
-    parser.add_argument("--skip-comfy", action="store_true", help="Geriye dönük: AI sahne giydirmeyi atla")
+    parser.add_argument("--skip-ai", action="store_true", help="AI sahne üretimini atla (yalnızca Blender + PDF)")
+    parser.add_argument("--skip-comfy", action="store_true", help="Geriye dönük: AI sahne üretimini atla")
     parser.add_argument("--only-pdf", action="store_true", help="Sadece HTML-to-PDF aşamasını ve sayfa önizlemelerini çalıştır")
     parser.add_argument("--skip-merge", action="store_true", help="Birleşik PDF oluşturma (yalnızca tekli model PDF'leri çıkar)")
     return parser.parse_args()
@@ -214,7 +219,8 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     ensure_runtime_packages(need_merge=not bool(args.skip_merge))
-    from scripts.build_catalog import build_series_catalog_pdf
+    from scripts.antigravity_generate import AntigravityUnavailableError, run_antigravity_scene_generation
+    from scripts.build_catalog import build_series_catalog_pdf, render_page1_preview_only
     from scripts.gemini_generate import GeminiQuotaError, run_gemini_scene_generation
 
     in_dir = Path(args.input_dir).resolve()
@@ -235,8 +241,8 @@ def main() -> int:
     blender_exe = None
     if not args.only_pdf:
         blender_exe = find_blender_executable(args.blender_path)
-        print(f"[Sistem] Blender: {blender_exe} | AI Motoru: {'Atlandı (3B Ön-Giydirme)' if skip_ai else ai_engine.upper()}")
-        print(f"[Sistem] Mutfak Şablonları: {[r['name'] for r in rooms]}")
+        print(f"[Sistem] Blender: {blender_exe} | AI Motoru: {'Atlandı (Yalnız 3B + PDF)' if skip_ai else ai_engine.upper()}")
+        print(f"[Sistem] Mutfak Stilleri: {[r['name'] for r in rooms]}")
 
     series_pdfs: list[Path] = []
     manifest: list[dict] = []
@@ -250,28 +256,38 @@ def main() -> int:
         series_json.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
         tpl_type = str(meta.get("template_type") or "A").upper()
+        item_cnt = len(meta.get("items") or [])
         has_ready_hood = bool(meta.get("hood_image_path") and Path(meta["hood_image_path"]).exists())
-        needs_kitchen = (tpl_type == "A") or (tpl_type == "C" and not has_ready_hood)
+        needs_kitchen = (
+            bool(meta.get("needs_kitchen_scene"))
+            if "needs_kitchen_scene" in meta
+            else ((tpl_type == "A" and item_cnt >= int(MIN_VARIATIONS_FOR_KITCHEN_PAGE)) or (tpl_type == "C" and not has_ready_hood))
+        )
 
         print(
             f"\n=== [{idx + 1}/{len(series_dirs)}] {meta['model_code']} | Şablon {tpl_type} ({meta['layout_preset']}) "
-            f"| {len(meta['items'])} parça | Sayfa: {meta['page_left_number']}"
-            f"{('-' + str(meta['page_right_number'])) if tpl_type == 'A' else ''} ==="
+            f"| {item_cnt} parça | Sayfa: {meta['page_left_number']}"
+            f"{('-' + str(meta['page_right_number'])) if (tpl_type == 'A' and needs_kitchen) else ''} ==="
         )
+        if tpl_type == "A" and not needs_kitchen:
+            print(f"[Bilgi] Şablon A'da 4'ten az varyasyon ({item_cnt} adet) bulunduğu için 2. sayfa mutfak üretilmeyecek (1 Kare Sayfa).")
 
-        # 1. Blender Stüdyo Parça Render'ları & (gerekiyorsa) 3B Mutfak Katmanı (+ Comfy modundaysa Depth/Canny)
+        # 1. Blender Stüdyo Parça Render'ları (ve yalnız Comfy/Gemini gerekiyorsa eski mutfak katmanı)
         manifest_pieces = series_out / "pieces_manifest.json"
         doors_rgba_png = series_out / "kitchen_doors_rgba.png"
         precomp_png = series_out / "kitchen_precomp.png"
         depth_png = series_out / "depth_map.png"
         canny_png = series_out / "canny_map.png"
-        only_doors_rgba = ai_engine != "comfy"
+        skip_kitchen_maps = (ai_engine == "antigravity") or skip_ai or (not needs_kitchen)
+        only_doors_rgba = (ai_engine != "comfy")
 
         if not args.only_pdf:
-            has_maps = True if only_doors_rgba else (depth_png.exists() and canny_png.exists())
-            has_blender_done = manifest_pieces.exists() and (
-                not needs_kitchen or (doors_rgba_png.exists() and has_maps)
-            )
+            if skip_kitchen_maps:
+                has_blender_done = manifest_pieces.exists()
+            else:
+                has_maps = True if only_doors_rgba else (depth_png.exists() and canny_png.exists())
+                has_blender_done = manifest_pieces.exists() and (not needs_kitchen or (doors_rgba_png.exists() and has_maps))
+
             if args.force or not has_blender_done:
                 run_blender_stage(
                     blender_exe,
@@ -279,19 +295,32 @@ def main() -> int:
                     series_out,
                     args.samples,
                     only_doors_rgba=only_doors_rgba,
+                    skip_kitchen_maps=skip_kitchen_maps,
                 )
-                if needs_kitchen:
+                if needs_kitchen and not skip_kitchen_maps:
                     build_kitchen_precomposite(meta, series_out)
             else:
-                if needs_kitchen and not precomp_png.exists():
+                if needs_kitchen and not skip_kitchen_maps and not precomp_png.exists():
                     build_kitchen_precomposite(meta, series_out)
-                print("[Atlandı] Blender parça render'ları ve mutfak katmanı zaten mevcut.")
+                print("[Atlandı] Blender parça render'ları zaten mevcut.")
 
-        # 2. ComfyUI (Varsayılan RTX 5070 Ti Flux.1 Dev + ControlNet) veya opsiyonel Gemini API sahne giydirme
+        # 2. Sayfa 2 Mutfak Sahnesi (Varsayılan: Antigravity CLI ile Sayfa 1'den sıfırdan mutfak üretimi)
         kitchen_png = series_out / "kitchen_scene.png"
         if needs_kitchen and not args.only_pdf and not skip_ai:
             if args.force or not kitchen_png.exists():
-                if ai_engine == "gemini":
+                if ai_engine == "antigravity":
+                    render_page1_preview_only(series_json, series_out)
+                    try:
+                        run_antigravity_scene_generation(
+                            series_json,
+                            series_out,
+                            agy_exe_override=args.agy_exe,
+                            force=bool(args.force),
+                        )
+                    except (AntigravityUnavailableError, Exception) as aexc:
+                        print(f"[UYARI-AGY] {aexc}")
+                        print("[Yedek] Antigravity CLI görseli oluşturulamadı; yedek arka plan ile Kare PDF derleniyor.")
+                elif ai_engine == "gemini":
                     try:
                         run_gemini_scene_generation(series_json, series_out, api_key_override=args.gemini_key, force=bool(args.force))
                     except GeminiQuotaError as qexc:

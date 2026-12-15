@@ -49,6 +49,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--width", type=int, default=STUDIO_RENDER_SETTINGS["width"])
     parser.add_argument("--height", type=int, default=STUDIO_RENDER_SETTINGS["height"])
     parser.add_argument("--only-doors-rgba", action="store_true", help="Yalnızca kitchen_doors_rgba.png üret (Depth/Canny atla)")
+    parser.add_argument("--skip-kitchen-maps", action="store_true", help="Mutfak ön-giydirme ve haritaları atla (yalnızca stüdyo parça renderları üret)")
     return parser.parse_args(argv)
 
 
@@ -265,21 +266,97 @@ def mesh_has_hollow_center(obj: bpy.types.Object) -> bool:
 
 
 def mesh_has_cad_recess_detail(obj: bpy.types.Object) -> bool:
-    """Özel yüklenen camlı/kare camlı STL'nin içinde CAD tarafından hazırlanmış oyuk/kayıt kabartması var mı kontrol eder."""
+    """Özel yüklenen camlı/kare camlı STL'nin içinde gerçek derin cam cebi/oyuğu var mı alan-ağırlıklı kontrol eder."""
     bmin, bmax = local_bounds(obj)
     w = max(1e-6, bmax.x - bmin.x)
     h = max(1e-6, bmax.z - bmin.z)
     cx = (bmin.x + bmax.x) * 0.5
     cz = (bmin.z + bmax.z) * 0.5
-    inner_ys = [
-        round(float(poly.center.y), 4)
-        for poly in obj.data.polygons
-        if abs(poly.center.x - cx) < w * 0.28 and abs(poly.center.z - cz) < h * 0.32 and poly.normal.y < -0.5
-    ]
-    # Ön bakan yüzeyler içinde en az 2 belirgin Y derinliği (> 1.5 mm fark) varsa CAD oyma/kayıt zaten mevcuttur
-    if len(inner_ys) >= 2 and (max(inner_ys) - min(inner_ys)) > 0.0015:
-        return True
-    return False
+    front_y = float(bmin.y)
+    flush_area = 0.0
+    recessed_area = 0.0
+    for poly in obj.data.polygons:
+        if poly.normal.y >= -0.5:
+            continue
+        pc = poly.center
+        if abs(pc.x - cx) < w * 0.30 and abs(pc.z - cz) < h * 0.32:
+            if float(pc.y) >= front_y + 0.0020:
+                recessed_area += float(poly.area)
+            elif float(pc.y) <= front_y + 0.0012:
+                flush_area += float(poly.area)
+    center_area = (w * 0.60) * (h * 0.64)
+    # Ön düzlemde geniş cam bölgeleri gerçekten açık/boş (ince kayıtlar < %42) ve geniş iç taban >= 2mm gerideyse derin cep kabul edilir
+    return recessed_area > (w * h * 0.08) and flush_area < (center_area * 0.42) and recessed_area > (flush_area * 1.6)
+
+
+def assign_glass_material_to_cad_islands(
+    door_obj: bpy.types.Object,
+    target_w: float,
+    target_h: float,
+) -> bool:
+    """Düz ön yüzeyde V-kanal veya pah ile ayrılmış CAD cam adalarını (4/6/8 kare vb.) bulup otomatik buzlu cam atar."""
+    bmin, bmax = local_bounds(door_obj)
+    front_y = float(bmin.y)
+
+    bm = bmesh.new()
+    bm.from_mesh(door_obj.data)
+    bm.faces.ensure_lookup_table()
+
+    # Ön düzlemde yer alan yüzleri (kanal dipleri ve pah duvarları hariç) topla
+    front_faces = {
+        f
+        for f in bm.faces
+        if f.normal.y < -0.65 and abs(float(f.calc_center_median().y) - front_y) <= 0.00025
+    }
+    if not front_faces:
+        bm.free()
+        return False
+
+    visited: set = set()
+    island_face_indices: list[int] = []
+    min_island_area = target_w * target_h * 0.006
+
+    for seed in front_faces:
+        if seed in visited:
+            continue
+        comp = []
+        q = deque([seed])
+        visited.add(seed)
+        touches_border = False
+        comp_area = 0.0
+        while q:
+            cf = q.popleft()
+            comp.append(cf)
+            comp_area += float(cf.calc_area())
+            for v in cf.verts:
+                if (
+                    abs(float(v.co.x)) > target_w * 0.445
+                    or float(v.co.z) < target_h * 0.05
+                    or float(v.co.z) > target_h * 0.95
+                ):
+                    touches_border = True
+            for e in cf.edges:
+                for nf in e.link_faces:
+                    if nf in front_faces and nf not in visited:
+                        visited.add(nf)
+                        q.append(nf)
+
+        if (not touches_border) and comp_area >= min_island_area:
+            island_face_indices.extend(f.index for f in comp)
+
+    bm.free()
+    if not island_face_indices:
+        return False
+
+    glass_mat = build_glass_material("Glazed_Door_Glass_CAD", flush_tint=True)
+    door_obj.data.materials.append(glass_mat)
+    glass_slot_idx = len(door_obj.data.materials) - 1
+    for p in door_obj.data.polygons:
+        p.material_index = 0
+    for f_idx in island_face_indices:
+        if 0 <= f_idx < len(door_obj.data.polygons):
+            door_obj.data.polygons[f_idx].material_index = glass_slot_idx
+    return True
 
 
 def insert_recessed_cad_glass_overlay(door_obj: bpy.types.Object, target_w: float, target_h: float, target_d: float) -> bpy.types.Object:
@@ -414,18 +491,27 @@ def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 22.0) -> None:
         mod.use_edge_angle = True
 
 
-def build_glass_material(name: str = "Glazed_Door_Glass") -> bpy.types.Material:
+def build_glass_material(name: str = "Glazed_Door_Glass", flush_tint: bool = False) -> bpy.types.Material:
     mat = bpy.data.materials.new(name=name)
     nt = ensure_node_tree(mat)
     nodes = nt.nodes
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
-    # Net seçilebilir saten füme/buzlu mimari mavi-gri cam (Soft Gri lake #D8DCE0'dan açıkça ayrılır)
-    set_bsdf_input(bsdf, ("Base Color",), (0.56, 0.70, 0.79, 1.0))
-    set_bsdf_input(bsdf, ("Metallic",), 0.24)
-    set_bsdf_input(bsdf, ("Roughness",), 0.08)
+    if flush_tint:
+        # Düz ön düzlemde doğrudan stüdyo ışığını kıran tok saten mavi-gri mimari cam (Camlı Kapak ile birebir aynı görsel ton)
+        set_bsdf_input(bsdf, ("Base Color",), (0.28, 0.44, 0.56, 1.0))
+        set_bsdf_input(bsdf, ("Metallic",), 0.06)
+        set_bsdf_input(bsdf, ("Roughness",), 0.34)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.25)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.18)
+        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.12)
+    else:
+        # Oyuk içindeki cam panel: derinlik gölgesi ile doğal saten mavi-gri yansıma
+        set_bsdf_input(bsdf, ("Base Color",), (0.52, 0.67, 0.77, 1.0))
+        set_bsdf_input(bsdf, ("Metallic",), 0.18)
+        set_bsdf_input(bsdf, ("Roughness",), 0.14)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.70)
+        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.04)
     set_bsdf_input(bsdf, ("IOR",), 1.52)
-    set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 1.0)
-    set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.025)
     set_bsdf_input(bsdf, ("Transmission Weight", "Transmission"), 0.0)
     set_bsdf_input(bsdf, ("Alpha",), 1.0)
     return mat
@@ -600,6 +686,10 @@ def clone_and_resize_door(
     bm.to_mesh(new_obj.data)
     bm.free()
 
+    new_obj.data.materials.clear()
+    if door_mat is not None:
+        new_obj.data.materials.append(door_mat)
+
     extras: list[bpy.types.Object] = []
     if make_glazed:
         if mesh_has_hollow_center(new_obj):
@@ -617,9 +707,13 @@ def clone_and_resize_door(
                 pane.parent = new_obj
                 pane.matrix_parent_inverse = new_obj.matrix_world.inverted()
                 extras.append(pane)
-        elif (not preserve_frame_9slice) and insert_pane and mesh_has_cad_recess_detail(new_obj):
-            # Kullanıcının yüklediği gerçek 4/6 kare veya camlı CAD modelinin oyma/kayıtlarını kesme -> yalnızca cam tabanı ekle
-            extras.append(insert_recessed_cad_glass_overlay(new_obj, target_w, target_h, target_d))
+        elif (not preserve_frame_9slice) and mesh_has_cad_recess_detail(new_obj):
+            # Kullanıcının yüklediği derin cepli CAD camlı modelin oyma/kayıtlarını kesme -> yalnızca cam tabanı ekle
+            if insert_pane:
+                extras.append(insert_recessed_cad_glass_overlay(new_obj, target_w, target_h, target_d))
+        elif (not preserve_frame_9slice) and insert_pane and assign_glass_material_to_cad_islands(new_obj, target_w, target_h):
+            # Düz ön yüzde V-kanalla ayrılmış 4/6/8 kare cam adalarını doğrudan saten cam materyaline çevir
+            pass
         else:
             extras.extend(
                 cut_glass_window_and_insert_pane(
@@ -813,7 +907,11 @@ def prepare_and_render_variation_items(
         apply_piece_manual_transform(raw, tf)
 
         is_derived = bool(it.get("derived_from_master"))
-        make_glazed = bool(it.get("is_glazed"))
+        make_glazed = bool(
+            it.get("is_glazed")
+            or VARIATION_SPECS.get(vtype, {}).get("is_glazed")
+            or ("cam" in vtype.lower())
+        )
         obj, extras = clone_and_resize_door(
             raw,
             w_mm / 1000.0,
@@ -826,8 +924,10 @@ def prepare_and_render_variation_items(
             door_mat=door_mat,
         )
         bpy.data.objects.remove(raw, do_unlink=True)
-        obj.data.materials.clear()
-        obj.data.materials.append(door_mat)
+        if len(obj.data.materials) == 0:
+            obj.data.materials.append(door_mat)
+        else:
+            obj.data.materials[0] = door_mat
         obj.location = (0.0, 0.0, 0.0)
         obj.hide_render = True
         for ex in extras:
@@ -1451,12 +1551,14 @@ def main() -> None:
     _manifest_items, by_type = prepare_and_render_variation_items(scene, meta, out_dir, args.samples)
 
     tpl_type = str(meta.get("template_type") or "A").upper()
+    items = list(meta.get("items") or [])
     has_ready_hood = bool(meta.get("hood_image_path") and Path(meta["hood_image_path"]).exists())
-    needs_kitchen = (tpl_type == "A") or (tpl_type == "C" and not has_ready_hood)
-    if needs_kitchen and by_type:
+    default_needs = (tpl_type == "A" and len(items) >= 4) or (tpl_type == "C" and not has_ready_hood)
+    needs_kitchen = bool(meta.get("needs_kitchen_scene")) if "needs_kitchen_scene" in meta else default_needs
+    if needs_kitchen and by_type and not bool(args.skip_kitchen_maps):
         render_controlnet_maps(by_type, meta, out_dir, samples=args.samples, only_doors_rgba=bool(args.only_doors_rgba))
     else:
-        print(f"[Blender] Şablon {tpl_type}: Yalnızca parça stüdyo render'ları üretildi (mutfak aşaması gerekli değil).")
+        print(f"[Blender] Şablon {tpl_type} ({len(items)} parça): Yalnızca stüdyo parça render'ları üretildi.")
 
 
 if __name__ == "__main__":
