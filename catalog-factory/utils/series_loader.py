@@ -195,6 +195,21 @@ def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: 
         return ""
 
     if isinstance(raw_items, list) and len(raw_items) > 0:
+        resolved_by_role: dict[str, str] = {}
+        for it in raw_items:
+            if not isinstance(it, dict):
+                continue
+            rk = canonical_variation_key(it.get("variation_type") or it.get("type") or "kapak")
+            rf = resolve_local_file(str(it.get("file") or ""))
+            if rf and rk not in resolved_by_role:
+                resolved_by_role[rk] = rf
+        item_master = ""
+        for pkey in ("kapak", "standart_kapak", "sag", "sol", "boy_kapak", "boy", "cekmece"):
+            if resolved_by_role.get(pkey):
+                item_master = resolved_by_role[pkey]
+                break
+        if not item_master:
+            item_master = models_info.get("master_model") or ""
         for idx, it in enumerate(raw_items):
             if not isinstance(it, dict):
                 continue
@@ -225,7 +240,7 @@ def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: 
             png_file = resolve_local_file(str(it.get("png_file") or it.get("image") or ""))
             had_own_file = bool(model_file or png_file)
             if not model_file and not png_file:
-                model_file = models_info.get("master_model") or ""
+                model_file = item_master
             dim_text = (
                 f"{int(round(w_mm))} × {int(round(h_mm))} mm"
                 if (swapped or not str(it.get("dimensions") or "").strip())

@@ -296,30 +296,69 @@ def build_antigravity_scene_prompt(
             compact_specs.append(f"{lbl}={w_mm}x{h_mm}mm")
 
     mood_desc = _ROOM_MOOD_DESCRIPTIONS.get(room_key, _ROOM_MOOD_DESCRIPTIONS["mutfak_05_simetrik_galeri"])
+    raw_items = list(meta.get("items") or [])
+    if not raw_items and piece_refs:
+        raw_items = [pit for pit, _ in piece_refs]
+
     has_glazed = any(
         "cam" in str(it.get("variation_type") or "").lower() or bool(it.get("is_glazed"))
-        for it in (meta.get("items") or [])
+        for it in raw_items
     )
-    has_tall = any(str(it.get("variation_type") or "") == "boy_kapak" for it in (meta.get("items") or []))
-    has_drawer = any("cekmece" in str(it.get("variation_type") or "") for it in (meta.get("items") or []))
+    has_tall = any(str(it.get("variation_type") or "").lower() in {"boy_kapak", "boy"} for it in raw_items)
+    has_drawer = any("cekmece" in str(it.get("variation_type") or "").lower() for it in raw_items)
+
+    allowed_list: list[str] = []
+    glazed_locks: list[str] = []
+    for it in raw_items:
+        vt = str(it.get("variation_type") or "kapak").lower()
+        vspec = VARIATION_SPECS.get(vt, VARIATION_SPECS["kapak"])
+        lbl = str(it.get("label") or vspec["tr_label"])
+        w_mm = int(round(float(it.get("width_mm") or vspec["width_mm"])))
+        h_mm = int(round(float(it.get("height_mm") or vspec["height_mm"])))
+        if f"{lbl} ({w_mm}x{h_mm}mm)" not in allowed_list:
+            allowed_list.append(f"{lbl} ({w_mm}x{h_mm}mm)")
+        if vt == "4karecam":
+            glazed_locks.append(f"{lbl} MUST stay a single {w_mm}x{h_mm}mm frame divided into 2x2 = 4 square panes (NEVER split into 1x2)")
+        elif vt == "6karecam":
+            glazed_locks.append(f"{lbl} MUST stay a single {w_mm}x{h_mm}mm frame divided into 2x3 = 6 rectangular panes (NEVER split vertically)")
+        elif vt == "8karecam":
+            glazed_locks.append(f"{lbl} MUST stay a single {w_mm}x{h_mm}mm frame divided into 2x4 = 8 panes (NEVER split vertically)")
+        elif "cam" in vt or bool(it.get("is_glazed")):
+            glazed_locks.append(f"{lbl} ({w_mm}x{h_mm}mm) MUST preserve the EXACT mullion/pane grid seen in Page 1 without splitting or altering pane counts")
+
+    allowed_summary = ", ".join(allowed_list) if allowed_list else "Standart Kapak (400x600mm)"
+    forbidden_parts: list[str] = []
+    if not has_tall:
+        forbidden_parts.append("NO full-height Boy Kapak tall pantry/tower doors")
+    if not has_drawer:
+        forbidden_parts.append("NO horizontal drawer fronts")
+    if not has_glazed:
+        forbidden_parts.append("NO glass vitrine doors")
+    forbidden_clause = ("; ".join(forbidden_parts) + "; ") if forbidden_parts else ""
 
     if tpl_type == "C":
+        strict_inventory_law = (
+            f"ALLOWED CABINET INVENTORY ({model_code}): Showcase the hood canopy cleanly without inventing odd small doors above it."
+        )
         scene_goal = (
             f"Create ONE photorealistic architectural close-up kitchen range-hood focal photograph FROM SCRATCH showcasing "
             f"the exact 3D carved hood canopy ({model_code} - {series_name}) seen in the reference image(s), "
-            f"mounted over a sleek cooktop and marble backsplash with harmonized cabinetry ({compatible_doors or series_name})."
+            f"mounted over a sleek cooktop and marble backsplash with harmonized cabinetry ({compatible_doors or series_name}). "
+            f"{strict_inventory_law}"
         )
         aspect_hint = "3:4 portrait or crisp vertical architectural framing (>=1024px wide)"
     else:
         glazed_rule = (
-            "Include realistic backlit upper vitrine glass doors matching the exact pane muntin grid visible in the Page 1 glazed door(s)."
+            "Glazed vitrine upper cabinet doors MUST repeat ONLY complete units with the EXACT pane muntin grid visible on Page 1: "
+            + " | ".join(glazed_locks)
+            + ". NEVER slice a 2-column glazed frame in half into narrow 1-column doors!"
             if has_glazed
-            else "All cabinet doors should use solid carved panels matching Standart Kapak (no glass panes)."
+            else "All cabinet doors must use solid carved panels matching Standart Kapak (ZERO glass panes)."
         )
         tall_rule = (
-            "Include tall pantry/oven tower doors matching Boy Kapak."
+            "Include full-height pantry/appliance tower door(s) matching Boy Kapak proportions from Page 1."
             if has_tall
-            else "Coordinate upper wall cabinets, base doors, and a balanced island."
+            else "Design ONLY upper wall cabinets and lower base/island cabinets using the allowed Page 1 modules (ZERO tall pantry towers)."
         )
         drawer_rule = (
             "Include horizontal drawer fronts (400x200 mm) matching the EXACT horizontal concentric CNC ridge/step count and bevel profile of Çekmece in Page 1."
@@ -332,9 +371,18 @@ def build_antigravity_scene_prompt(
             "For example, if the door has 3 concentric stepped bevel ridges/tiers around its perimeter, EVERY cabinet door, tall pantry door, drawer, and island front in your kitchen MUST clearly show ALL 3 exact stepped ridges/tiers — "
             "NEVER reduce 3 ridges into 2 ridges, 1 ridge, or a simple Shaker flat border! Keep exact edge spacing, exact moulding tier count, exact fluting, color {color_name} ({color_hex}), and {finish_desc} 100% identical to the model."
         ).format(color_name=color_name, color_hex=color_hex, finish_desc=finish_desc)
+        strict_inventory_law = (
+            f"STRICT ALLOWED CABINET INVENTORY ONLY (ZERO OFF-CATALOG DOOR SIZES): "
+            f"Every visible cabinet door and drawer in the kitchen MUST belong EXCLUSIVELY to this Page 1 variation list: [{allowed_summary}]. "
+            f"{forbidden_clause}"
+            f"NEVER invent squashed short square half-height doors above ovens/cooktops/range hoods/fridges, NEVER invent thin narrow pull-out/filler doors, and NEVER fabricate horizontal flip-up upper cabinets or uncatalogued aspect ratios! "
+            f"Leave areas above range hoods or ovens as clean sculptural backsplash/wall or open chimney hood instead of adding off-size short doors. "
+            f"Re-verify before finalizing: every door aspect ratio and glazed pane grid in the kitchen matches Page 1 verbatim."
+        )
         scene_goal = (
             f"Generate ONE brand-new 1:1 square ultra-photorealistic luxury European kitchen showroom photograph COMPLETELY FROM SCRATCH. "
             f"Layout & lighting mood: {mood_desc} "
+            f"{strict_inventory_law} "
             f"{fidelity_law} "
             f"{glazed_rule} {tall_rule} {drawer_rule} Handles: {handle_desc}."
         )
@@ -349,12 +397,14 @@ TASK (be fast and direct; do NOT create markdown reports or extra files):
 
 2. Specs for {model_code} ({series_name} | {series_group}):
 - Color & Finish: {color_name} ({color_hex}), {finish_desc}, {handle_desc}
+- STRICT ALLOWED INVENTORY: {allowed_summary}
 {('- Notes: ' + notes + chr(10)) if notes else ''}- Variations (mm):
 {chr(10).join(spec_lines)}
 
 3. Requirements:
 {scene_goal}
 - Photographic Quality: Architectural Digest daylight realism, natural ambient occlusion shadows, natural stone marble/travertine counters, realistic floor.
+- Visual Self-Audit before Delivery: Verify 100% match with Page 1 CNC ridge count, allowed cabinet aspect ratios ONLY (zero squashed hood/over-oven doors or slim filler doors), and intact glazed pane grid (never split across two doors).
 - Framing & Cleanliness: {aspect_hint}. ZERO text, ZERO numbers, ZERO watermarks, ZERO logos anywhere in the generated image.
 
 4. Delivery:
@@ -368,9 +418,10 @@ Reply ONLY with JSON: {{"status": "ok", "output_file": "{target_fwd}"}}
     compact_prompt = _single_line(
         f"FAST HEADLESS TASK: 1) Call read_file in parallel ONCE on these reference images: [{ref_list_inline}]. "
         f"2) Series {model_code} ({series_name}, {series_group}), Color {color_name} ({color_hex}), {finish_desc}, {handle_desc}. "
-        f"Pieces: {', '.join(compact_specs)}. {('Notes: ' + notes + '. ') if notes else ''}"
+        f"STRICT ALLOWED INVENTORY: [{allowed_summary}]. Pieces: {', '.join(compact_specs)}. {('Notes: ' + notes + '. ') if notes else ''}"
         f"3) {_single_line(scene_goal)} Framing: {aspect_hint}, ZERO text/logos/watermarks. "
-        f"CRITICAL RULE: 100% exact CNC step/ridge count fidelity (e.g. if 3 stepped ridges/tiers appear in reference, render ALL 3 ridges/tiers — NEVER drop from 3 ridges to 2!). "
+        f"CRITICAL RULE: (A) 100% exact CNC step/ridge count fidelity (e.g. if 3 stepped ridges/tiers appear in reference, render ALL 3 ridges/tiers — NEVER drop from 3 to 2!). "
+        f"(B) ZERO invented off-catalog cabinet sizes (NO short square over-hood doors, NO slim filler doors, NO splitting multi-column glazed doors). "
         f"4) Call generate_image immediately with those visual cues and save the resulting PNG directly to {target_fwd}. "
         f"Do not create extra docs or run tests. Finally reply ONLY JSON status=ok and output_file={target_fwd}."
     )

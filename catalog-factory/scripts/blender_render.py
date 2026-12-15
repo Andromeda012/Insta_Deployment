@@ -286,13 +286,17 @@ def mesh_has_cad_recess_detail(obj: bpy.types.Object) -> bool:
     return recessed_area > (w * h * 0.08) and flush_area < (center_area * 0.42) and recessed_area > (flush_area * 1.6)
 
 
-def assign_glass_material_to_cad_islands(
+def carve_cad_islands_hollow(
     door_obj: bpy.types.Object,
     target_w: float,
     target_h: float,
+    target_d: float,
     variation_type: str = "camli",
-) -> bool:
-    """Düz ön yüzeyde V-kanal veya pah ile ayrılmış gerçek CAD cam adalarını (1/4/6/8 kare) bulup buzlu cam atar; ince ara çıta şeritlerini dışlar."""
+    door_mat: bpy.types.Material | None = None,
+    recessed_only: bool = False,
+) -> tuple[bool, list[bpy.types.Object]]:
+    """Düz V-kanallı veya derin cepli CAD camlı/kare camlı STL iç adalarını (1/4/6/8 kare)
+    arka yüzle birlikte oyup içi boş çerçeve (mavi dolgusuz boşluklu sunum) haline getirir."""
     bmin, bmax = local_bounds(door_obj)
     front_y = float(bmin.y)
 
@@ -300,27 +304,32 @@ def assign_glass_material_to_cad_islands(
     bm.from_mesh(door_obj.data)
     bm.faces.ensure_lookup_table()
 
-    # Ön düzlemde yer alan yüzleri (kanal dipleri ve pah duvarları hariç) topla
-    front_faces = {
-        f
-        for f in bm.faces
-        if f.normal.y < -0.65 and abs(float(f.calc_center_median().y) - front_y) <= 0.00025
-    }
+    if recessed_only:
+        front_faces = {
+            f
+            for f in bm.faces
+            if f.normal.y < -0.55 and float(f.calc_center_median().y) >= (front_y + 0.0016)
+        }
+    else:
+        front_faces = {
+            f
+            for f in bm.faces
+            if f.normal.y < -0.65 and abs(float(f.calc_center_median().y) - front_y) <= 0.00025
+        }
     if not front_faces:
         bm.free()
-        return False
+        return False, []
 
     visited: set = set()
-    valid_components: list[tuple[float, list[int]]] = []
+    valid_components: list[tuple[float, float, float, float, float]] = []
     door_area = max(1e-6, target_w * target_h)
-    min_island_area = door_area * 0.018
+    min_island_area = door_area * 0.015
     border_margin_x = max(0.020, target_w * 0.062)
     border_margin_z = max(0.020, target_h * 0.062)
 
     for seed in front_faces:
         if seed in visited:
             continue
-        comp = []
         q = deque([seed])
         visited.add(seed)
         touches_border = False
@@ -331,7 +340,6 @@ def assign_glass_material_to_cad_islands(
         max_z = float("-inf")
         while q:
             cf = q.popleft()
-            comp.append(cf)
             comp_area += float(cf.calc_area())
             for v in cf.verts:
                 vx = float(v.co.x)
@@ -366,11 +374,15 @@ def assign_glass_material_to_cad_islands(
         aspect = max(iw / max(1e-6, ih), ih / max(1e-6, iw))
         if aspect > 4.0:
             continue
-        valid_components.append((comp_area, [f.index for f in comp]))
+        # Çevresel ince oyma kanalı bileşenlerini dışla (pencere içi doluluk >= %45)
+        fill_ratio = comp_area / max(1e-6, iw * ih)
+        if fill_ratio < 0.45:
+            continue
+        valid_components.append((comp_area, min_x, max_x, min_z, max_z))
 
-    bm.free()
     if not valid_components:
-        return False
+        bm.free()
+        return False, []
 
     valid_components.sort(key=lambda item: item[0], reverse=True)
     max_area = valid_components[0][0]
@@ -380,19 +392,92 @@ def assign_glass_material_to_cad_islands(
     else:
         valid_components = [c for c in valid_components if c[0] >= max_area * 0.38]
 
-    island_face_indices = [idx for _, idxs in valid_components for idx in idxs]
-    if not island_face_indices:
-        return False
+    carve_boxes: list[tuple[float, float, float, float]] = []
+    inset = 0.0004
+    for _, bx0, bx1, bz0, bz1 in valid_components:
+        x0 = bx0 + inset
+        x1 = bx1 - inset
+        z0 = bz0 + inset
+        z1 = bz1 - inset
+        if (x1 - x0) < 0.015 or (z1 - z0) < 0.015:
+            continue
+        carve_boxes.append((x0, x1, z0, z1))
+        for p_co, p_no in (
+            (Vector((x0, 0.0, 0.0)), Vector((1.0, 0.0, 0.0))),
+            (Vector((x1, 0.0, 0.0)), Vector((1.0, 0.0, 0.0))),
+            (Vector((0.0, 0.0, z0)), Vector((0.0, 0.0, 1.0))),
+            (Vector((0.0, 0.0, z1)), Vector((0.0, 0.0, 1.0))),
+        ):
+            geom = list(bm.verts) + list(bm.edges) + list(bm.faces)
+            bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=p_co, plane_no=p_no, clear_inner=False, clear_outer=False)
 
-    glass_mat = build_glass_material("Glazed_Door_Glass_CAD", flush_tint=True)
-    door_obj.data.materials.append(glass_mat)
-    glass_slot_idx = len(door_obj.data.materials) - 1
-    for p in door_obj.data.polygons:
-        p.material_index = 0
-    for f_idx in island_face_indices:
-        if 0 <= f_idx < len(door_obj.data.polygons):
-            door_obj.data.polygons[f_idx].material_index = glass_slot_idx
-    return True
+    if not carve_boxes:
+        bm.free()
+        return False, []
+
+    tol = 1e-4
+    del_faces = []
+    for f in bm.faces:
+        c = f.calc_center_median()
+        if any((x0 + tol) < c.x < (x1 - tol) and (z0 + tol) < c.z < (z1 - tol) for (x0, x1, z0, z1) in carve_boxes):
+            del_faces.append(f)
+    if del_faces:
+        bmesh.ops.delete(bm, geom=del_faces, context="FACES")
+    loose_edges = [e for e in bm.edges if not e.link_faces]
+    if loose_edges:
+        bmesh.ops.delete(bm, geom=loose_edges, context="EDGES")
+    loose_verts = [v for v in bm.verts if not v.link_faces]
+    if loose_verts:
+        bmesh.ops.delete(bm, geom=loose_verts, context="VERTS")
+
+    bm.normal_update()
+    bm.to_mesh(door_obj.data)
+    bm.free()
+
+    created_jambs: list[bpy.types.Object] = []
+    recess_y = -target_d * 0.5
+    bezel_t = 0.0022
+    bezel_d = max(0.006, target_d * 0.96)
+    for b_idx, (x0, x1, z0, z1) in enumerate(carve_boxes):
+        bw = x1 - x0
+        bh = z1 - z0
+        cx = (x0 + x1) * 0.5
+        cz = (z0 + z1) * 0.5
+        bars = [
+            ("L", (x0 + bezel_t * 0.25, recess_y, cz), (bezel_t, bezel_d, bh + 0.0008)),
+            ("R", (x1 - bezel_t * 0.25, recess_y, cz), (bezel_t, bezel_d, bh + 0.0008)),
+            ("B", (cx, recess_y, z0 + bezel_t * 0.25), (bw + 0.0008, bezel_d, bezel_t)),
+            ("T", (cx, recess_y, z1 - bezel_t * 0.25), (bw + 0.0008, bezel_d, bezel_t)),
+        ]
+        for suffix, loc, sc in bars:
+            bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+            jb = bpy.context.active_object
+            jb.name = f"FrameBezel_{door_obj.name}_CAD{b_idx}_{suffix}"
+            jb.scale = sc
+            apply_transforms(jb, scale=True)
+            if door_mat is not None:
+                jb.data.materials.append(door_mat)
+            jb.parent = door_obj
+            jb.matrix_parent_inverse = door_obj.matrix_world.inverted()
+            created_jambs.append(jb)
+
+    return True, created_jambs
+
+
+def assign_glass_material_to_cad_islands(
+    door_obj: bpy.types.Object,
+    target_w: float,
+    target_h: float,
+    variation_type: str = "camli",
+) -> bool:
+    """Geriye dönük uyumluluk sarmalayıcısı: artık mavi cam atamak yerine adaları boşluklu oyar."""
+    bmin, bmax = local_bounds(door_obj)
+    target_d = max(0.012, float(bmax.y - bmin.y))
+    mat = door_obj.data.materials[0] if door_obj.data.materials else None
+    ok, _ = carve_cad_islands_hollow(
+        door_obj, target_w, target_h, target_d, variation_type=variation_type, door_mat=mat, recessed_only=False
+    )
+    return ok
 
 
 def insert_recessed_cad_glass_overlay(door_obj: bpy.types.Object, target_w: float, target_h: float, target_d: float) -> bpy.types.Object:
@@ -603,7 +688,7 @@ def cut_glass_window_and_insert_pane(
     target_d: float,
     variation_type: str = "camli",
     door_mat: bpy.types.Material | None = None,
-    insert_pane: bool = True,
+    insert_pane: bool = False,
 ) -> list[bpy.types.Object]:
     """Camlı kapak için iç göbeği 4 düzlem bmesh kesimiyle CNC serenini hiç bozmadan oyar."""
     rail_x = min(target_w * 0.21, 0.082)
@@ -692,7 +777,7 @@ def clone_and_resize_door(
     make_glazed: bool = False,
     variation_type: str = "kapak",
     door_mat: bpy.types.Material | None = None,
-    insert_pane: bool = True,
+    insert_pane: bool = False,
 ) -> tuple[bpy.types.Object, list[bpy.types.Object]]:
     """Ana kapak modelinden yeni kapak üretir (yerel mesh sınırlarını kullanır; konum kayması yapmaz)."""
     mesh_copy = src_obj.data.copy()
@@ -745,12 +830,57 @@ def clone_and_resize_door(
                 pane.matrix_parent_inverse = new_obj.matrix_world.inverted()
                 extras.append(pane)
         elif (not preserve_frame_9slice) and mesh_has_cad_recess_detail(new_obj):
-            # Kullanıcının yüklediği derin cepli CAD camlı modelin oyma/kayıtlarını kesme -> yalnızca cam tabanı ekle
-            if insert_pane:
+            # Derin cepli CAD camlı modelde mavi cam atma -> iç oyuk ceplerini temizce oyup boşluklu çerçeve sun
+            ok_recess, jambs_recess = carve_cad_islands_hollow(
+                new_obj,
+                target_w,
+                target_h,
+                target_d,
+                variation_type=variation_type,
+                door_mat=door_mat,
+                recessed_only=True,
+            )
+            if ok_recess:
+                extras.extend(jambs_recess)
+            elif insert_pane:
                 extras.append(insert_recessed_cad_glass_overlay(new_obj, target_w, target_h, target_d))
-        elif (not preserve_frame_9slice) and insert_pane and assign_glass_material_to_cad_islands(new_obj, target_w, target_h, variation_type=variation_type):
-            # Düz ön yüzde V-kanalla ayrılmış 4/6/8 kare cam adalarını doğrudan saten cam materyaline çevir
-            pass
+            else:
+                extras.extend(
+                    cut_glass_window_and_insert_pane(
+                        new_obj,
+                        target_w,
+                        target_h,
+                        target_d,
+                        variation_type=variation_type,
+                        door_mat=door_mat,
+                        insert_pane=False,
+                    )
+                )
+        elif not preserve_frame_9slice:
+            # Düz ön yüzde V-kanalla ayrılmış 4/6/8 kare cam adalarını oyup mavi dolgusuz boşluklu çerçeve oluştur
+            ok_flush, jambs_flush = carve_cad_islands_hollow(
+                new_obj,
+                target_w,
+                target_h,
+                target_d,
+                variation_type=variation_type,
+                door_mat=door_mat,
+                recessed_only=False,
+            )
+            if ok_flush:
+                extras.extend(jambs_flush)
+            else:
+                extras.extend(
+                    cut_glass_window_and_insert_pane(
+                        new_obj,
+                        target_w,
+                        target_h,
+                        target_d,
+                        variation_type=variation_type,
+                        door_mat=door_mat,
+                        insert_pane=insert_pane,
+                    )
+                )
         else:
             extras.extend(
                 cut_glass_window_and_insert_pane(
@@ -779,9 +909,9 @@ def _attach_crevice_ao(nodes, links, color_socket_or_rgba, bsdf, factor: float =
         ao.inputs["Color"].default_value = color_socket_or_rgba
 
     ramp = nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.35
-    ramp.color_ramp.elements[0].color = (0.58, 0.58, 0.58, 1.0)
-    ramp.color_ramp.elements[1].position = 0.98
+    ramp.color_ramp.elements[0].position = 0.42
+    ramp.color_ramp.elements[0].color = (0.45, 0.45, 0.45, 1.0)
+    ramp.color_ramp.elements[1].position = 0.96
     ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
     links.new(ao.outputs["AO"], ramp.inputs["Fac"])
 
@@ -830,10 +960,10 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
         set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.03)
     elif is_soft:
         # Heykelsi ipek-mat yüzey: pah/çıkıntılarda net stüdyo rölyef geçişi sağlar
-        set_bsdf_input(bsdf, ("Roughness",), 0.46)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.48)
-        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.12)
-        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.28)
+        set_bsdf_input(bsdf, ("Roughness",), 0.38)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.54)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.16)
+        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.22)
     else:
         set_bsdf_input(bsdf, ("Roughness",), 0.36)
         set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.50)
@@ -870,21 +1000,31 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
         links.new(tex_coord.outputs["Object"], mapping.inputs["Vector"])
         links.new(mapping.outputs["Vector"], wave.inputs["Vector"])
         links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
-        _attach_crevice_ao(nodes, links, ramp.outputs["Color"], bsdf, factor=0.26, distance=0.015)
+        _attach_crevice_ao(nodes, links, ramp.outputs["Color"], bsdf, factor=0.36, distance=0.012)
+        bevel = nodes.new("ShaderNodeBevel")
+        bevel.samples = 8
+        bevel.inputs["Radius"].default_value = 0.0016
+        links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
         links.new(wave.outputs["Fac"], bump.inputs["Height"])
         links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     else:
-        _attach_crevice_ao(nodes, links, base_rgba, bsdf, factor=0.30, distance=0.015)
+        _attach_crevice_ao(nodes, links, base_rgba, bsdf, factor=0.38, distance=0.012)
+        bevel = nodes.new("ShaderNodeBevel")
+        bevel.samples = 8
+        bevel.inputs["Radius"].default_value = 0.0016
         if is_soft:
             noise = nodes.new("ShaderNodeTexNoise")
             noise.inputs["Scale"].default_value = 280.0
             noise.inputs["Detail"].default_value = 5.0
             bump = nodes.new("ShaderNodeBump")
-            bump.inputs["Strength"].default_value = 0.0045
+            bump.inputs["Strength"].default_value = 0.0030
             bump.inputs["Distance"].default_value = 0.0008
             links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
             links.new(noise.outputs["Fac"], bump.inputs["Height"])
+            links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
             links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+        else:
+            links.new(bevel.outputs["Normal"], bsdf.inputs["Normal"])
 
     return mat
 
@@ -898,7 +1038,7 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
     lp = wnt.nodes.new("ShaderNodeLightPath")
     bg_light = wnt.nodes.new("ShaderNodeBackground")
     bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_light.inputs[1].default_value = 0.56
+    bg_light.inputs[1].default_value = 0.20
     bg_cam = wnt.nodes.new("ShaderNodeBackground")
     bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
     bg_cam.inputs[1].default_value = 1.0
@@ -909,8 +1049,16 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
     wnt.links.new(bg_cam.outputs["Background"], mix_sh.inputs[2])
     wnt.links.new(mix_sh.outputs["Shader"], w_out.inputs["Surface"])
     scene.world = world
-    scene.view_settings.view_transform = "Standard"
-    scene.view_settings.look = "None"
+    try:
+        scene.view_settings.view_transform = "AgX"
+        try:
+            scene.view_settings.look = "AgX - Medium High Contrast"
+        except Exception:
+            scene.view_settings.look = "None"
+    except Exception:
+        scene.view_settings.view_transform = "Standard"
+        scene.view_settings.look = "None"
+    scene.view_settings.exposure = 0.58
     scene.render.film_transparent = bool(transparent_bg)
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
@@ -925,12 +1073,12 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
         lobj.rotation_euler = dvec.to_track_quat("-Z", "Y").to_euler()
         bpy.context.collection.objects.link(lobj)
 
-    # Sol-üstten 42° açılı ana sıyırma güneşi (Soft Gri #D8DCE0 yüzeyi gerçek tonunda + 3 CNC kademesini jilet netliğinde aydınlatır)
-    add_sun_light("Sun_Key_UpperLeft", (0.64, 0.56, -0.52), 1.62, 9.5, (1.0, 0.996, 0.99))
-    # Sağ-alttan geniş yumuşak dolgu (karşı kademe yüzeylerini temiz inci grisi dengede tutar)
-    add_sun_light("Sun_Fill_RightBottom", (-0.55, 0.65, 0.35), 0.60, 38.0, (0.985, 0.995, 1.0))
-    # Üstten hafif yalayıp geçen kademe çizgisi vurgusu
-    add_sun_light("Sun_Top_Graze", (0.12, 0.30, -0.94), 0.34, 15.0, (1.0, 1.0, 1.0))
+    # Sol-üstten 74° eğimli sıyırma (raking) ana güneşi: CNC freze kademelerini ve pah çizgilerini derin gölge-vurgula çizer
+    add_sun_light("Sun_Key_UpperLeft", (0.78, 0.28, -0.56), 3.60, 7.0, (1.0, 0.996, 0.99))
+    # Keskin eğik jilet kontur ışığı: 1.6mm Bevel pahlarında net parlama çizgisi yakalar
+    add_sun_light("Sun_Strip_Rim", (0.58, 0.14, -0.80), 1.85, 3.5, (1.0, 1.0, 1.0))
+    # Sağ-alttan kontrollü dolgu: sol gölge cebini ezmeden karşı kademe yüzeylerini okunur gri tonda tutar
+    add_sun_light("Sun_Fill_RightBottom", (-0.60, 0.68, 0.42), 0.80, 42.0, (0.985, 0.995, 1.0))
 
 
 def _clear_lights_and_cameras() -> None:
@@ -1012,6 +1160,7 @@ def prepare_and_render_variation_items(
             make_glazed=make_glazed,
             variation_type=vtype,
             door_mat=door_mat,
+            insert_pane=False,
         )
         bpy.data.objects.remove(raw, do_unlink=True)
         if len(obj.data.materials) == 0:
@@ -1157,8 +1306,16 @@ def render_studio_doors(
     wnt.links.new(bg_cam.outputs["Background"], mix_sh.inputs[2])
     wnt.links.new(mix_sh.outputs["Shader"], w_out.inputs["Surface"])
     scene.world = world
-    scene.view_settings.view_transform = "Standard"
-    scene.view_settings.look = "None"
+    try:
+        scene.view_settings.view_transform = "AgX"
+        try:
+            scene.view_settings.look = "AgX - Medium High Contrast"
+        except Exception:
+            scene.view_settings.look = "None"
+    except Exception:
+        scene.view_settings.view_transform = "Standard"
+        scene.view_settings.look = "None"
+    scene.view_settings.exposure = 0.58
     scene.render.film_transparent = False
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
@@ -1514,8 +1671,16 @@ def render_controlnet_maps(
     add_room_light("Room_Fill_Left", (-1.8, -1.8, 0.15), (84, 0, -42), 18.0, 1.8, (0.96, 0.98, 1.0))
     add_room_light("Room_Top_Ceiling", (0.0, -0.9, 1.8), (30, 0, 0), 16.0, 1.6, (1.0, 0.98, 0.95))
 
-    scene.view_settings.view_transform = "Standard"
-    scene.view_settings.look = "None"
+    try:
+        scene.view_settings.view_transform = "AgX"
+        try:
+            scene.view_settings.look = "AgX - Medium High Contrast"
+        except Exception:
+            scene.view_settings.look = "None"
+    except Exception:
+        scene.view_settings.view_transform = "Standard"
+        scene.view_settings.look = "None"
+    scene.view_settings.exposure = 0.58
     scene.render.film_transparent = True
     doors_rgba_path = out_dir / "kitchen_doors_rgba.png"
     scene.render.image_settings.file_format = "PNG"
@@ -1605,8 +1770,16 @@ def render_controlnet_maps(
         p.data.materials.clear()
         p.data.materials.append(black_mat)
 
-    scene.view_settings.view_transform = "Standard"
-    scene.view_settings.look = "None"
+    try:
+        scene.view_settings.view_transform = "AgX"
+        try:
+            scene.view_settings.look = "AgX - Medium High Contrast"
+        except Exception:
+            scene.view_settings.look = "None"
+    except Exception:
+        scene.view_settings.view_transform = "Standard"
+        scene.view_settings.look = "None"
+    scene.view_settings.exposure = 0.58
     scene.render.use_compositing = False
     scene.render.use_freestyle = True
     view_layer = bpy.context.view_layer
