@@ -462,9 +462,9 @@ def insert_recessed_cad_glass_overlay(door_obj: bpy.types.Object, target_w: floa
         for poly in door_obj.data.polygons
         if abs(poly.center.x - cx) < target_w * 0.24 and abs(poly.center.z - cz) < target_h * 0.28 and poly.normal.y < -0.5
     ]
-    # En gerideki ön bakan taban Y düzlemini bul (kayıt çıtaları bunun önünde kalır)
+    # En gerideki ön bakan taban Y düzlemini bul; cam paneli kanal içine 1.5mm güvenli boşlukla yerleştir
     floor_y = max(inner_front_ys) if inner_front_ys else (-target_d * 0.42)
-    pane_y = min(-0.001, floor_y - 0.0007)
+    pane_y = min(-0.0020, floor_y - 0.0021)
 
     rail_x = min(target_w * 0.19, 0.078)
     rail_z = min(target_h * 0.15, 0.078)
@@ -476,6 +476,7 @@ def insert_recessed_cad_glass_overlay(door_obj: bpy.types.Object, target_w: floa
     pane.name = f"GlassPane_{door_obj.name}"
     pane.scale = (win_w, 0.0012, win_h)
     apply_transforms(pane, scale=True)
+    pane.visible_shadow = False
     pane.data.materials.append(build_glass_material())
     pane.parent = door_obj
     pane.matrix_parent_inverse = door_obj.matrix_world.inverted()
@@ -595,9 +596,22 @@ def build_glass_material(name: str = "Glazed_Door_Glass", flush_tint: bool = Fal
         set_bsdf_input(bsdf, ("Roughness",), 0.14)
         set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.70)
         set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.04)
-    set_bsdf_input(bsdf, ("IOR",), 1.52)
+    set_bsdf_input(bsdf, ("IOR",), 1.45)
     set_bsdf_input(bsdf, ("Transmission Weight", "Transmission"), 0.0)
     set_bsdf_input(bsdf, ("Alpha",), 1.0)
+    if hasattr(mat, "shadow_method"):
+        mat.shadow_method = "NONE"
+    # Cycles gölge ışınlarını camdan tamamen geçir (Shadow Mode: None eşleniği)
+    out_node = next((n for n in nodes if n.type == "OUTPUT_MATERIAL"), None)
+    if out_node is not None and bsdf.outputs.get("BSDF") is not None:
+        lp = nodes.new("ShaderNodeLightPath")
+        transp = nodes.new("ShaderNodeBsdfTransparent")
+        mix_sh = nodes.new("ShaderNodeMixShader")
+        links = nt.links
+        links.new(lp.outputs["Is Shadow Ray"], mix_sh.inputs["Fac"])
+        links.new(bsdf.outputs["BSDF"], mix_sh.inputs[1])
+        links.new(transp.outputs["BSDF"], mix_sh.inputs[2])
+        links.new(mix_sh.outputs["Shader"], out_node.inputs["Surface"])
     return mat
 
 
@@ -694,11 +708,12 @@ def cut_glass_window_and_insert_pane(
     created: list[bpy.types.Object] = []
 
     if insert_pane:
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.42, target_h * 0.5))
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.42 - 0.0015, target_h * 0.5))
         pane = bpy.context.active_object
         pane.name = f"GlassPane_{door_obj.name}"
-        pane.scale = (max(0.04, win_w - 0.002), 0.0028, max(0.04, win_h - 0.002))
+        pane.scale = (max(0.04, win_w - 0.003), 0.0024, max(0.04, win_h - 0.003))
         apply_transforms(pane, scale=True)
+        pane.visible_shadow = False
         pane.data.materials.append(build_glass_material())
         pane.parent = door_obj
         pane.matrix_parent_inverse = door_obj.matrix_world.inverted()
@@ -761,11 +776,12 @@ def clone_and_resize_door(
                 rail_z = target_h * 0.055
                 win_w = max(0.08, target_w - 2.0 * rail_x)
                 win_h = max(0.08, target_h - 2.0 * rail_z)
-                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.42, target_h * 0.5))
+                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.35, target_h * 0.5))
                 pane = bpy.context.active_object
                 pane.name = f"GlassPane_{new_obj.name}"
-                pane.scale = (max(0.04, win_w), 0.0028, max(0.04, win_h))
+                pane.scale = (max(0.04, win_w - 0.003), 0.0024, max(0.04, win_h - 0.003))
                 apply_transforms(pane, scale=True)
+                pane.visible_shadow = False
                 pane.data.materials.append(build_glass_material())
                 pane.parent = new_obj
                 pane.matrix_parent_inverse = new_obj.matrix_world.inverted()
@@ -850,8 +866,8 @@ def _attach_crevice_ao(nodes, links, color_socket_or_rgba, bsdf, factor: float =
         ao.inputs["Color"].default_value = color_socket_or_rgba
 
     ramp = nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.34
-    ramp.color_ramp.elements[0].color = (0.64, 0.64, 0.64, 1.0)
+    ramp.color_ramp.elements[0].position = 0.25
+    ramp.color_ramp.elements[0].color = (0.58, 0.58, 0.58, 1.0)
     ramp.color_ramp.elements[1].position = 0.95
     ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
     links.new(ao.outputs["AO"], ramp.inputs["Fac"])
@@ -900,11 +916,11 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
         set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.92)
         set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.03)
     elif is_soft:
-        # Heykelsi ipek-mat yüzey: pah/çıkıntılarda net stüdyo rölyef geçişi sağlar
-        set_bsdf_input(bsdf, ("Roughness",), 0.38)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.54)
-        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.16)
-        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.22)
+        # Soft-Touch yüzey: pürüzlülük 0.50 (0.45-0.55) ve mikro-pütürlü doku ile CNC detaylarını netleştirir
+        set_bsdf_input(bsdf, ("Roughness",), 0.50)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.48)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.06)
+        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.35)
     else:
         set_bsdf_input(bsdf, ("Roughness",), 0.36)
         set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.50)
@@ -941,25 +957,25 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
         links.new(tex_coord.outputs["Object"], mapping.inputs["Vector"])
         links.new(mapping.outputs["Vector"], wave.inputs["Vector"])
         links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
-        _attach_crevice_ao(nodes, links, ramp.outputs["Color"], bsdf, factor=0.26, distance=0.008)
+        _attach_crevice_ao(nodes, links, ramp.outputs["Color"], bsdf, factor=0.65, distance=0.032)
         bevel = nodes.new("ShaderNodeBevel")
         bevel.samples = 6
-        bevel.inputs["Radius"].default_value = 0.0008
+        bevel.inputs["Radius"].default_value = 0.0007
         links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
         links.new(wave.outputs["Fac"], bump.inputs["Height"])
         links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     else:
-        _attach_crevice_ao(nodes, links, base_rgba, bsdf, factor=0.28, distance=0.008)
+        _attach_crevice_ao(nodes, links, base_rgba, bsdf, factor=0.65, distance=0.032)
         bevel = nodes.new("ShaderNodeBevel")
         bevel.samples = 6
-        bevel.inputs["Radius"].default_value = 0.0008
+        bevel.inputs["Radius"].default_value = 0.0007
         if is_soft:
             noise = nodes.new("ShaderNodeTexNoise")
-            noise.inputs["Scale"].default_value = 280.0
-            noise.inputs["Detail"].default_value = 5.0
+            noise.inputs["Scale"].default_value = 420.0
+            noise.inputs["Detail"].default_value = 6.0
             bump = nodes.new("ShaderNodeBump")
-            bump.inputs["Strength"].default_value = 0.0024
-            bump.inputs["Distance"].default_value = 0.0007
+            bump.inputs["Strength"].default_value = 0.02
+            bump.inputs["Distance"].default_value = 0.0005
             links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
             links.new(noise.outputs["Fac"], bump.inputs["Height"])
             links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
@@ -968,6 +984,46 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
             links.new(bevel.outputs["Normal"], bsdf.inputs["Normal"])
 
     return mat
+
+
+def _ensure_studio_grazing_area_rig(center_z: float = 0.35) -> None:
+    """Önden dik ışığı kaldırır; sol-üst 35-45° yanal Area Softbox + sağ-alt %17 Fill Area ışık kurar."""
+    target = Vector((0.0, 0.0, float(center_z)))
+    specs = (
+        (
+            "Area_Key_Grazing_UpperLeft",
+            Vector((-2.35, -2.15, float(center_z) + 1.55)),
+            3.8,
+            4.2,
+            225.0,
+            (1.0, 0.998, 0.995),
+        ),
+        (
+            "Area_Fill_BottomRight",
+            Vector((2.25, -2.35, float(center_z) - 1.25)),
+            4.2,
+            4.2,
+            38.25,
+            (0.99, 0.996, 1.0),
+        ),
+    )
+    for name, loc, size_x, size_y, energy, color in specs:
+        lobj = bpy.data.objects.get(name)
+        if lobj is None or lobj.type != "LIGHT":
+            ldata = bpy.data.lights.new(name=name, type="AREA")
+            lobj = bpy.data.objects.new(name, ldata)
+            bpy.context.collection.objects.link(lobj)
+        else:
+            ldata = lobj.data
+            ldata.type = "AREA"
+        ldata.shape = "RECTANGLE"
+        ldata.size = size_x
+        ldata.size_y = size_y
+        ldata.energy = energy
+        ldata.color = color
+        lobj.location = loc
+        direction = target - loc
+        lobj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
 
 def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transparent_bg: bool = True) -> None:
@@ -979,7 +1035,7 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
     lp = wnt.nodes.new("ShaderNodeLightPath")
     bg_light = wnt.nodes.new("ShaderNodeBackground")
     bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_light.inputs[1].default_value = 0.44
+    bg_light.inputs[1].default_value = 0.18
     bg_cam = wnt.nodes.new("ShaderNodeBackground")
     bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
     bg_cam.inputs[1].default_value = 1.0
@@ -1014,10 +1070,8 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
         lobj.rotation_euler = dvec.to_track_quat("-Z", "Y").to_euler()
         bpy.context.collection.objects.link(lobj)
 
-    # Dengeli ön-eksenel stüdyo yumuşak ışık kurulumu: köşe/oymada koyu leke yapmadan CNC kademelerini net okutur
-    add_sun_light("Sun_Front_SoftKey", (0.26, 0.78, -0.57), 1.85, 18.0, (1.0, 0.998, 0.995))
-    add_sun_light("Sun_Top_Relief", (0.44, 0.68, -0.58), 0.78, 14.0, (1.0, 1.0, 1.0))
-    add_sun_light("Sun_Fill_Balanced", (-0.38, 0.84, 0.38), 0.72, 36.0, (0.99, 0.996, 1.0))
+    # Önden dik ışığı kaldır: sol-üst 35-45° yanal Area Softbox + sağ-alt %17 Fill Area ışık kur
+    _ensure_studio_grazing_area_rig(0.35)
 
 
 def _clear_lights_and_cameras() -> None:
@@ -1164,6 +1218,7 @@ def prepare_and_render_variation_items(
         # sensor_fit='HORIZONTAL' -> ortho_scale = view_w
         cam_data.sensor_fit = "HORIZONTAL"
         cam_data.ortho_scale = view_w
+        _ensure_studio_grazing_area_rig(bh * 0.5)
         cam_obj.location = (0.0, -3.0, bh * 0.5)
         cam_obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
 
@@ -1234,7 +1289,7 @@ def render_studio_doors(
     lp = wnt.nodes.new("ShaderNodeLightPath")
     bg_light = wnt.nodes.new("ShaderNodeBackground")
     bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_light.inputs[1].default_value = 0.44
+    bg_light.inputs[1].default_value = 0.18
     bg_cam = wnt.nodes.new("ShaderNodeBackground")
     bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
     bg_cam.inputs[1].default_value = 1.0
@@ -1277,21 +1332,8 @@ def render_studio_doors(
     for key, (obj, _extras) in doors.items():
         obj.location = positions[key]
 
-    # Yumuşak stüdyo 3-nokta softbox ışık kurulumu (CNC kanallarını belirginleştirir)
-    def add_area_light(name: str, loc: tuple, rot_deg: tuple, energy: float, size: float, color=(1, 1, 1)):
-        ldata = bpy.data.lights.new(name=name, type="AREA")
-        ldata.energy = energy
-        ldata.size = size
-        ldata.color = color
-        lobj = bpy.data.objects.new(name, ldata)
-        lobj.location = loc
-        lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
-        bpy.context.collection.objects.link(lobj)
-
-    # Yumuşak ön-eksenel stüdyo yumuşak kutu ışıkları (köşe ve oymalarda karanlık gölge yapmaz)
-    add_area_light("Softbox_Front_Key", (0.8, -3.4, 1.8), (64, 0, 12), 82.0, 2.8, (1.0, 0.996, 0.99))
-    add_area_light("Softbox_Fill_Left", (-2.2, -3.0, 0.9), (82, 0, -32), 48.0, 3.0, (0.98, 0.992, 1.0))
-    add_area_light("Softbox_Top_Relief", (0.0, -1.8, 3.4), (32, 0, 0), 36.0, 2.4, (1.0, 1.0, 1.0))
+    # Sol-üst 35-45° yanal Area Softbox + sağ-alt %17 Fill ışık kurulumu (önden dik ışık yok)
+    _ensure_studio_grazing_area_rig(boy_h * 0.5)
 
     # Ortografik stüdyo kamera: Perspektif bozulması olmadan teknik netlik
     cam_data = bpy.data.cameras.new("StudioOrthoCam")
