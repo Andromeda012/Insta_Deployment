@@ -319,7 +319,10 @@ def main() -> int:
                         )
                     except (AntigravityUnavailableError, Exception) as aexc:
                         print(f"[UYARI-AGY] {aexc}")
-                        print("[Yedek] Antigravity CLI görseli oluşturulamadı; yedek arka plan ile Kare PDF derleniyor.")
+                        if kitchen_png.exists() and kitchen_png.stat().st_size > 512:
+                            print("[Bilgi] Önceki sağlam Antigravity mutfak görseli korundu (üzerine yazılmadı).")
+                        else:
+                            print("[Yedek] Antigravity CLI görseli oluşturulamadı; yedek arka plan ile Kare PDF derleniyor.")
                 elif ai_engine == "gemini":
                     try:
                         run_gemini_scene_generation(series_json, series_out, api_key_override=args.gemini_key, force=bool(args.force))

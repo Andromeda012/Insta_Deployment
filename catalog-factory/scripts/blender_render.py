@@ -33,7 +33,14 @@ ROOT_DIR = SCRIPT_DIR.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from config import CONTROL_MAP_SETTINGS, DOOR_SPECS, STUDIO_RENDER_SETTINGS, VARIATION_SPECS
+from config import (
+    CONTROL_MAP_SETTINGS,
+    DOOR_SPECS,
+    DRAWER_DOOR_FAMILY,
+    STUDIO_RENDER_SETTINGS,
+    VARIATION_SPECS,
+    VERTICAL_DOOR_FAMILY,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -293,8 +300,9 @@ def assign_glass_material_to_cad_islands(
     door_obj: bpy.types.Object,
     target_w: float,
     target_h: float,
+    variation_type: str = "camli",
 ) -> bool:
-    """Düz ön yüzeyde V-kanal veya pah ile ayrılmış CAD cam adalarını (4/6/8 kare vb.) bulup otomatik buzlu cam atar."""
+    """Düz ön yüzeyde V-kanal veya pah ile ayrılmış gerçek CAD cam adalarını (1/4/6/8 kare) bulup buzlu cam atar; ince ara çıta şeritlerini dışlar."""
     bmin, bmax = local_bounds(door_obj)
     front_y = float(bmin.y)
 
@@ -313,8 +321,11 @@ def assign_glass_material_to_cad_islands(
         return False
 
     visited: set = set()
-    island_face_indices: list[int] = []
-    min_island_area = target_w * target_h * 0.006
+    valid_components: list[tuple[float, list[int]]] = []
+    door_area = max(1e-6, target_w * target_h)
+    min_island_area = door_area * 0.018
+    border_margin_x = max(0.020, target_w * 0.062)
+    border_margin_z = max(0.020, target_h * 0.062)
 
     for seed in front_faces:
         if seed in visited:
@@ -324,15 +335,30 @@ def assign_glass_material_to_cad_islands(
         visited.add(seed)
         touches_border = False
         comp_area = 0.0
+        min_x = float("inf")
+        max_x = float("-inf")
+        min_z = float("inf")
+        max_z = float("-inf")
         while q:
             cf = q.popleft()
             comp.append(cf)
             comp_area += float(cf.calc_area())
             for v in cf.verts:
+                vx = float(v.co.x)
+                vz = float(v.co.z)
+                if vx < min_x:
+                    min_x = vx
+                if vx > max_x:
+                    max_x = vx
+                if vz < min_z:
+                    min_z = vz
+                if vz > max_z:
+                    max_z = vz
                 if (
-                    abs(float(v.co.x)) > target_w * 0.445
-                    or float(v.co.z) < target_h * 0.05
-                    or float(v.co.z) > target_h * 0.95
+                    vx < (-target_w * 0.5 + border_margin_x)
+                    or vx > (target_w * 0.5 - border_margin_x)
+                    or vz < border_margin_z
+                    or vz > (target_h - border_margin_z)
                 ):
                     touches_border = True
             for e in cf.edges:
@@ -341,10 +367,30 @@ def assign_glass_material_to_cad_islands(
                         visited.add(nf)
                         q.append(nf)
 
-        if (not touches_border) and comp_area >= min_island_area:
-            island_face_indices.extend(f.index for f in comp)
+        if touches_border or comp_area < min_island_area:
+            continue
+        iw = max(0.0, max_x - min_x)
+        ih = max(0.0, max_z - min_z)
+        if iw < target_w * 0.11 or ih < target_h * 0.09:
+            continue
+        aspect = max(iw / max(1e-6, ih), ih / max(1e-6, iw))
+        if aspect > 4.0:
+            continue
+        valid_components.append((comp_area, [f.index for f in comp]))
 
     bm.free()
+    if not valid_components:
+        return False
+
+    valid_components.sort(key=lambda item: item[0], reverse=True)
+    max_area = valid_components[0][0]
+    vt = str(variation_type or "").lower()
+    if vt in {"camli", "camli_kapak"} and max_area >= door_area * 0.14:
+        valid_components = [valid_components[0]]
+    else:
+        valid_components = [c for c in valid_components if c[0] >= max_area * 0.38]
+
+    island_face_indices = [idx for _, idxs in valid_components for idx in idxs]
     if not island_face_indices:
         return False
 
@@ -711,7 +757,7 @@ def clone_and_resize_door(
             # Kullanıcının yüklediği derin cepli CAD camlı modelin oyma/kayıtlarını kesme -> yalnızca cam tabanı ekle
             if insert_pane:
                 extras.append(insert_recessed_cad_glass_overlay(new_obj, target_w, target_h, target_d))
-        elif (not preserve_frame_9slice) and insert_pane and assign_glass_material_to_cad_islands(new_obj, target_w, target_h):
+        elif (not preserve_frame_9slice) and insert_pane and assign_glass_material_to_cad_islands(new_obj, target_w, target_h, variation_type=variation_type):
             # Düz ön yüzde V-kanalla ayrılmış 4/6/8 kare cam adalarını doğrudan saten cam materyaline çevir
             pass
         else:
@@ -882,6 +928,12 @@ def prepare_and_render_variation_items(
         w_mm = float(it.get("width_mm") or VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])["width_mm"])
         h_mm = float(it.get("height_mm") or VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])["height_mm"])
         d_mm = float(it.get("depth_mm") or VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])["depth_mm"])
+        rot_deg_manual = int(it.get("rotate_deg") or 0) % 360
+        if rot_deg_manual % 180 == 0:
+            if vtype in DRAWER_DOOR_FAMILY and h_mm > w_mm * 1.05:
+                w_mm, h_mm = h_mm, w_mm
+            elif vtype in VERTICAL_DOOR_FAMILY and w_mm > h_mm * 1.05:
+                w_mm, h_mm = h_mm, w_mm
 
         model_path = str(it.get("file") or "").strip()
         png_src = str(it.get("png_file") or "").strip()

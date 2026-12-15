@@ -8,9 +8,11 @@ from pathlib import Path
 
 from config import (
     DEFAULT_SERIES_CONFIG,
+    DRAWER_DOOR_FAMILY,
     MIN_VARIATIONS_FOR_KITCHEN_PAGE,
     PIECE_ORDER,
     VARIATION_SPECS,
+    VERTICAL_DOOR_FAMILY,
     discover_layout_presets,
     discover_room_templates,
 )
@@ -146,6 +148,15 @@ def discover_3d_models(series_dir: Path) -> dict:
     }
 
 
+def canonicalize_piece_dimensions(vkey: str, w_mm: float, h_mm: float) -> tuple[float, float, bool]:
+    """Standart dikey kapakları En<=Boy, çekmeceleri En>=Boy yönünde kilitler (GK-507 en/boy karışma koruması)."""
+    if vkey in DRAWER_DOOR_FAMILY and h_mm > w_mm * 1.05:
+        return h_mm, w_mm, True
+    if vkey in VERTICAL_DOOR_FAMILY and w_mm > h_mm * 1.05:
+        return h_mm, w_mm, True
+    return w_mm, h_mm, False
+
+
 def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: dict, model_code: str) -> list[dict]:
     """Katalogda sergilenecek varyasyon/parça listesini (items) standart hale getirir."""
     normalized: list[dict] = []
@@ -176,12 +187,23 @@ def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: 
             w_mm = float(it.get("width_mm") or fw)
             h_mm = float(it.get("height_mm") or fh)
             d_mm = float(it.get("depth_mm") or fd)
+            rot_deg = int(it.get("rotate_deg") or 0) % 360
+            swapped = False
+            if rot_deg % 180 == 0:
+                new_w, new_h, swapped = canonicalize_piece_dimensions(vkey, w_mm, h_mm)
+                if swapped:
+                    print(f"[Yön Düzeltme] {spec['tr_label']} ölçüsü otomatik düzeltildi: {int(round(w_mm))}x{int(round(h_mm))} -> {int(round(new_w))}x{int(round(new_h))} mm")
+                    w_mm, h_mm = new_w, new_h
             model_file = resolve_local_file(str(it.get("file") or ""))
             png_file = resolve_local_file(str(it.get("png_file") or it.get("image") or ""))
             had_own_file = bool(model_file or png_file)
             if not model_file and not png_file:
                 model_file = models_info.get("master_model") or ""
-            dim_text = str(it.get("dimensions") or "").strip() or f"{int(round(w_mm))} × {int(round(h_mm))} mm"
+            dim_text = (
+                f"{int(round(w_mm))} × {int(round(h_mm))} mm"
+                if (swapped or not str(it.get("dimensions") or "").strip())
+                else str(it.get("dimensions") or "").strip()
+            )
             normalized.append({
                 "id": str(it.get("id") or f"v{idx + 1}"),
                 "variation_type": vkey,
@@ -194,7 +216,7 @@ def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: 
                 "depth_mm": d_mm,
                 "file": model_file,
                 "png_file": png_file,
-                "rotate_deg": int(it.get("rotate_deg") or 0) % 360,
+                "rotate_deg": rot_deg,
                 "flip_front": bool(it.get("flip_front")),
                 "notes": str(it.get("notes") or "").strip(),
                 "is_glazed": bool(it.get("is_glazed") if "is_glazed" in it else spec["is_glazed"]),

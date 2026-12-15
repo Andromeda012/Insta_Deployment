@@ -182,6 +182,9 @@ STANDARD_DOOR_FAMILY = {
     "sol",
 }
 
+VERTICAL_DOOR_FAMILY = STANDARD_DOOR_FAMILY | {"boy_kapak"}
+DRAWER_DOOR_FAMILY = {"cekmece", "dar_cekmece"}
+
 MIN_VARIATIONS_FOR_KITCHEN_PAGE = 4
 
 # Geriye dönük uyumluluk için 4'lü klasik kapak seti tanımı
@@ -208,7 +211,8 @@ ANTIGRAVITY_CONFIG = {
     "cli_exe": os.environ.get("AGY_EXE", "").strip(),
     "model": os.environ.get("AGY_CATALOG_MODEL", "").strip(),
     "mode": os.environ.get("AGY_CATALOG_MODE", "auto").strip() or "auto",
-    "timeout_sec": int(os.environ.get("AGY_TIMEOUT_SEC", "240")),
+    "timeout_sec": int(os.environ.get("AGY_TIMEOUT_SEC", "420")),
+    "skip_permissions": os.environ.get("AGY_SKIP_PERMISSIONS", "1").strip() != "0",
     "min_variations_for_kitchen": MIN_VARIATIONS_FOR_KITCHEN_PAGE,
 }
 

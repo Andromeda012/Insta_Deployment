@@ -4504,7 +4504,7 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.15-v9';
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.15-v10';
 const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
 const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
@@ -4619,7 +4619,34 @@ const CF_VARIATION_TYPES = [
   { key: 'aksesuar', label: 'Detay / Rozet / Kulp', short: 'Detay', en: 'Hardware Detail', w: 160, h: 160, d: 22, color: '#a855f7', fill: 'rgba(168,85,247,0.24)' }
 ];
 const CF_STANDARD_DOOR_KEYS = new Set(['kapak', 'camli', '4karecam', '6karecam', '8karecam', 'sag', 'sol']);
+const CF_VERTICAL_DOOR_KEYS = new Set(['kapak', 'boy_kapak', 'camli', '4karecam', '6karecam', '8karecam', 'sag', 'sol']);
+const CF_DRAWER_KEYS = new Set(['cekmece', 'dar_cekmece']);
 const CF_VAR_MAP = Object.fromEntries(CF_VARIATION_TYPES.map(v => [v.key, v]));
+
+function hasCatalogOrientationMismatch(v) {
+  if (!v) return false;
+  if ((Number(v.rotate_deg || 0) % 180) === 90) return false;
+  const w = Number(v.width_mm) || 0;
+  const h = Number(v.height_mm) || 0;
+  if (w <= 0 || h <= 0) return false;
+  if (CF_DRAWER_KEYS.has(v.variation_type) && h > w * 1.05) return true;
+  if (CF_VERTICAL_DOOR_KEYS.has(v.variation_type) && w > h * 1.05) return true;
+  return false;
+}
+
+window.fixCatalogVarOrientation = function (idx, silent) {
+  const row = cfVariations[idx];
+  if (!row || !hasCatalogOrientationMismatch(row)) return false;
+  const w = Number(row.width_mm);
+  const h = Number(row.height_mm);
+  row.width_mm = h;
+  row.height_mm = w;
+  if (!silent) {
+    window.renderCatalogVariationsList();
+    window.refreshLayoutEditorIfOpen();
+  }
+  return true;
+};
 
 // Oda editörü renk eşlemesi (eski key aliasları dahil)
 const CF_ROOM_SLOT_KEYS = ['boy_kapak', 'standart_kapak', 'camli_kapak', 'cekmece', 'davlumbaz', 'sag', 'sol', 'dar_cekmece', '4karecam', '6karecam', '8karecam'];
@@ -4716,9 +4743,11 @@ window.renderCatalogVariationsList = function () {
             ${CF_VARIATION_TYPES.map(t => `<option value="${t.key}" ${v.variation_type === t.key ? 'selected' : ''}>${m7EscapeAttr(t.label)}</option>`).join('')}
           </select>
           ${isCodeMode ? `<input type="text" class="input" style="width:92px;padding:5px 7px;font-size:11.5px;" placeholder="${m7EscapeAttr(mainCode)}" value="${m7EscapeAttr(v.code)}" oninput="updateCatalogVarField(${idx},'code',this.value)">` : ''}
-          <input type="number" class="input" style="width:62px;padding:5px 6px;font-size:11.5px;" title="Genişlik (mm)" value="${Number(v.width_mm) || spec.w}" oninput="updateCatalogVarField(${idx},'width_mm',this.value)">
+          <span style="color:var(--muted);font-size:10px;" title="Kapak veya çekmecenin yatay genişliği">En</span>
+          <input type="number" class="input" style="width:60px;padding:5px 6px;font-size:11.5px;" title="En / Genişlik (mm)" value="${Number(v.width_mm) || spec.w}" oninput="updateCatalogVarField(${idx},'width_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
           <span style="color:var(--muted);font-size:11px;">×</span>
-          <input type="number" class="input" style="width:62px;padding:5px 6px;font-size:11.5px;" title="Yükseklik (mm)" value="${Number(v.height_mm) || spec.h}" oninput="updateCatalogVarField(${idx},'height_mm',this.value)">
+          <span style="color:var(--muted);font-size:10px;" title="Kapak veya çekmecenin dikey yüksekliği">Boy</span>
+          <input type="number" class="input" style="width:60px;padding:5px 6px;font-size:11.5px;" title="Boy / Yükseklik (mm)" value="${Number(v.height_mm) || spec.h}" oninput="updateCatalogVarField(${idx},'height_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
           <span style="color:var(--muted);font-size:10.5px;">mm</span>
         </div>
 
@@ -4727,6 +4756,7 @@ window.renderCatalogVariationsList = function () {
             ${hasFile ? `📐 ${m7EscapeAttr(v.filename)}` : '📐 .STL / .GLB / .OBJ / .PNG Seç'}
           </button>
           <input type="file" id="cfVarFile_${idx}" accept=".stl,.glb,.gltf,.obj,.fbx,.ply,.png,.jpg,.jpeg,.webp,.STL,.GLB,.GLTF,.OBJ,.FBX,.PLY,.PNG" style="display:none;" onchange="handleCatalogVarFile(${idx}, this.files[0])">
+          ${hasCatalogOrientationMismatch(v) ? `<button type="button" class="cf-mini-btn" style="border-color:#f59e0b;color:#fde68a;" title="En/Boy ters girilmiş görünüyor; doğru yöne çevir" onclick="fixCatalogVarOrientation(${idx})">⇄ En×Boy Düzelt</button>` : ''}
           ${hasFile && /\.stl$/i.test(v.filename || '') ? `<button type="button" class="cf-mini-btn" title="Bu STL dosyasından gerçek mm ölçüsünü oku" onclick="readCatalogVarStlDims(${idx})">📏 STL</button>` : ''}
           ${cfTemplateType === 'D' ? `<input type="text" class="input" style="width:120px;padding:3px 6px;font-size:11px;" placeholder="Eksen / Not" value="${m7EscapeAttr(v.notes)}" oninput="updateCatalogVarField(${idx},'notes',this.value)">` : ''}
           <button type="button" class="cf-mini-btn ${v.rotate_deg ? 'active' : ''}" onclick="cycleCatalogVarRot(${idx})">↻ ${v.rotate_deg}°</button>
@@ -4862,14 +4892,14 @@ window.handleCatalogVarFile = async function (idx, file) {
     row._rawBuf = /\.stl$/i.test(cleanName) ? buf : null;
     if (CF_IMAGE_EXT_RE.test(cleanName)) {
       row.renderedUrl = dataUrl;
-    } else if (/\.stl$/i.test(cleanName) && !row._customDims && row.variation_type === 'kapak') {
-      // AutoCAD kapak STL ölçüsünü oku; Şablon A içinde özel ölçü girilmemiş diğer standart kapak varyasyonlarını (Camlı, 4/6/8 Kare Cam) aynı orana eşitle
-      const stlDims = detectStlDimensionsMm(buf, false);
+    } else if (/\.stl$/i.test(cleanName) && !row._customDims) {
+      const isDrawer = CF_DRAWER_KEYS.has(row.variation_type);
+      const stlDims = detectStlDimensionsMm(buf, isDrawer);
       if (stlDims) {
         row.width_mm = stlDims.w;
         row.height_mm = stlDims.h;
         row.depth_mm = stlDims.d;
-        if (cfTemplateType === 'A') {
+        if (cfTemplateType === 'A' && row.variation_type === 'kapak') {
           cfVariations.forEach((sib, sIdx) => {
             if (sIdx !== idx && !sib._customDims && CF_STANDARD_DOOR_KEYS.has(sib.variation_type)) {
               sib.width_mm = stlDims.w;
@@ -6216,6 +6246,9 @@ window.downloadCatalogSeriesInputZip = async function () {
   const hasAnyFile = cfVariations.some(v => Boolean(v.dataUrl));
   if (!form.modelCode) return alert('Lütfen Model Kodu girin (örn: GK-400).');
   if (!hasAnyFile) return alert('Önce en az 1 adet .stl / .glb / .obj / .png dosyası yükleyin.');
+  if (cfVariations.some((_, idx) => fixCatalogVarOrientation(idx, true))) {
+    window.renderCatalogVariationsList();
+  }
 
   const safeCode = form.modelCode.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   const safeSeries = form.seriesName ? m7Slugify(form.seriesName).replace(/-/g, '_') : '';
@@ -6314,9 +6347,11 @@ window.refreshCatalogFactoryStatus = async function () {
     if (envInfo) {
       const fBadge = st.factory_found ? `✅ Klasör: <code>${m7EscapeAttr(st.factory_dir)}</code>` : '❌ <code>catalog-factory</code> bulunamadı';
       const bBadge = st.blender_exe ? `✅ Blender 3B hazır` : '⚠️ Blender bulunamadı';
-      const aBadge = st.agy_ready
-        ? `⚡ Antigravity CLI (<code>agy</code>) hazır (${m7EscapeAttr(st.agy_version || 'kurulu')})`
-        : '⚠️ Antigravity CLI (<code>agy</code>) bulunamadı — PowerShell ile kurup giriş yapın';
+      const aBadge = !st.agy_ready
+        ? '⚠️ Antigravity CLI (<code>agy</code>) bulunamadı — PowerShell ile kurup giriş yapın'
+        : (st.agy_logged_in === false
+          ? '⚠️ Antigravity CLI (<code>agy</code>) oturumu kapalı — PowerShell açıp <code>agy login</code> yapın'
+          : `⚡ Antigravity CLI (<code>agy</code>) hazır (${m7EscapeAttr(st.agy_version || 'kurulu')} • PowerShell kapalı çalışır)`);
       const isBridgeCurrent = st.bridge_version === EXPECTED_CATALOG_BRIDGE_VERSION;
       const vWarn = !isBridgeCurrent
         ? `<div style="margin-top:6px;padding:7px 10px;border-radius:8px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fde68a;font-size:11.5px;">⚠️ Yerel köprü (<code>bridge.py</code>) eski sürümde (${m7EscapeAttr(st.bridge_version || 'eski')}). Güncel 3B model yükleme ve Antigravity entegrasyonu için yerel köprü penceresini kapatıp <strong>2_BASLAT_KATALOG_KOPRUSU.bat</strong> dosyasını yeniden çalıştırın.</div>`
@@ -6451,7 +6486,7 @@ async function pollCatalogJob(jobId) {
       renderCatalogResults(data.results || []);
       if (data.warning) {
         alert(
-          `⚠️ Kare PDF (1. sayfa tamam) üretildi; ancak Antigravity CLI (agy) 2. sayfa mutfak görselini üretemedi:\n\n${data.warning}\n\nNot: Şirket bilgisayarında PowerShell üzerinden 'irm https://antigravity.google/cli/install.ps1 | iex' komutuyla agy kurulumu yapıp kendi Google/Antigravity hesabınızla giriş yapmış olmanız gerekir.`
+          `⚠️ Kare PDF (1. sayfa tamam) derlendi; ancak Antigravity CLI (agy) uyarısı alındı:\n\n${data.warning}\n\nNot: Antigravity oturumu açıksa PowerShell penceresi kapalı kalabilir. Detaylar output_series içindeki agy_last_run.log dosyasına kaydedildi.`
         );
       } else {
         alert('✅ Kare şablon PDF çıktısı başarıyla üretildi! Sayfa önizlemelerini ve PDF dosyasını aşağıdan indirebilirsiniz.');
@@ -6475,6 +6510,10 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
   const hasFile = cfVariations.some(v => Boolean(v.dataUrl || v.filename));
   if (!onlyPdf && !hasFile) {
     return alert('Lütfen eklediğiniz varyasyon satırlarından en az 1 adet .stl, .glb veya .png yükleyin.');
+  }
+  if (cfVariations.some((_, idx) => fixCatalogVarOrientation(idx, true))) {
+    window.renderCatalogVariationsList();
+    window.refreshLayoutEditorIfOpen();
   }
 
   setCatalogActionButtonsDisabled(true);

@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -108,11 +109,11 @@ def find_agy_executable(explicit: str | None = None) -> str:
 
 
 def inspect_agy_status() -> dict:
-    """Köprü UI durum çubuğu için Antigravity CLI hazır bilgisini döndürür."""
+    """Köprü UI durum çubuğu için Antigravity CLI ve oturum bilgisini döndürür."""
     try:
         exe = find_agy_executable()
     except AntigravityUnavailableError:
-        return {"agy_ready": False, "agy_installed": False, "agy_exe": "", "agy_version": ""}
+        return {"agy_ready": False, "agy_installed": False, "agy_logged_in": False, "agy_exe": "", "agy_version": ""}
 
     ver = ""
     try:
@@ -128,9 +129,28 @@ def inspect_agy_status() -> dict:
     except Exception:
         ver = ""
 
+    logged_in = True
+    try:
+        st_res = subprocess.run(
+            [exe, "login", "--status"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            encoding="utf-8",
+            errors="replace",
+        )
+        msg_l = f"{st_res.stdout or ''}\n{st_res.stderr or ''}".lower()
+        if st_res.returncode == 1 and not any(tok in msg_l for tok in ("unknown", "unrecognized", "invalid")):
+            logged_in = False
+        elif any(tok in msg_l for tok in ("not logged in", "not authenticated", "signed out")):
+            logged_in = False
+    except Exception:
+        pass
+
     return {
         "agy_ready": True,
         "agy_installed": True,
+        "agy_logged_in": logged_in,
         "agy_exe": exe,
         "agy_version": ver or "kurulu",
     }
@@ -163,13 +183,54 @@ def collect_reference_pieces(meta: dict, out_dir: Path) -> list[tuple[dict, Path
     return results
 
 
+def _select_priority_piece_refs(piece_refs: list[tuple[dict, Path]], tpl_type: str, max_count: int = 2) -> list[tuple[dict, Path]]:
+    """Aşırı çok read_file turu harcamamak için en bilgilendirici 1-2 yakın çekim parça görselini seçer."""
+    if not piece_refs:
+        return []
+    picked: list[tuple[dict, Path]] = []
+    used_paths: set[Path] = set()
+
+    solid_priority = ("davlumbaz",) if tpl_type == "C" else ("kapak", "standart_kapak", "boy_kapak", "sag", "sol")
+    for target_vt in solid_priority:
+        hit = next(((pit, fp) for pit, fp in piece_refs if str(pit.get("variation_type") or "").lower() == target_vt), None)
+        if hit:
+            picked.append(hit)
+            used_paths.add(hit[1].resolve())
+            break
+
+    glazed_hit = next(
+        (
+            (pit, fp)
+            for pit, fp in piece_refs
+            if fp.resolve() not in used_paths
+            and ("cam" in str(pit.get("variation_type") or "").lower() or bool(pit.get("is_glazed")))
+        ),
+        None,
+    )
+    if glazed_hit and len(picked) < max_count:
+        picked.append(glazed_hit)
+        used_paths.add(glazed_hit[1].resolve())
+
+    for pit, fp in piece_refs:
+        if len(picked) >= max_count:
+            break
+        if fp.resolve() not in used_paths:
+            picked.append((pit, fp))
+            used_paths.add(fp.resolve())
+    return picked[:max_count]
+
+
+def _single_line(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
 def build_antigravity_scene_prompt(
     meta: dict,
     page1_path: Path | None,
     piece_refs: list[tuple[dict, Path]],
     out_kitchen_path: Path,
-) -> str:
-    """1. Sayfadaki ölçüler ve 3B kapak görsellerinden SIFIRDAN mutfak/davlumbaz üretecek talimatı hazırlar."""
+) -> tuple[str, str]:
+    """1. Sayfa ve en kritik 1-2 3B parça render'ından SIFIRDAN mutfak/davlumbaz üretecek tam + tek-satır talimatları hazırlar."""
     tpl_type = str(meta.get("template_type") or "A").upper()
     model_code = str(meta.get("model_code") or "GK").strip()
     series_name = str(meta.get("series_name") or model_code).strip()
@@ -183,41 +244,56 @@ def build_antigravity_scene_prompt(
     notes = str(meta.get("notes") or "").strip()
 
     if finishes.get("parlak"):
-        finish_desc = "mirror high-gloss lacquered finish with crisp subtle specular showroom reflections"
+        finish_desc = "high-gloss lacquered finish with refined subtle reflections"
     elif finishes.get("hareli"):
-        finish_desc = "fine vertical woodgrain textured membrane finish with warm natural tactile depth"
+        finish_desc = "fine vertical woodgrain textured membrane finish"
     else:
-        finish_desc = "velvety matte soft-touch lacquered/membrane finish with refined diffused daylight"
+        finish_desc = "velvety matte soft-touch lacquered/membrane finish"
 
     if handle_style == "minimal_bar":
-        handle_desc = "ultra-slim minimalist brushed satin bar handles placed neatly on cabinet door/drawer edges"
+        handle_desc = "ultra-slim minimalist brushed satin bar handles on edges"
     elif handle_style == "classic_knob":
-        handle_desc = "refined small satin brass cabinet knobs"
+        handle_desc = "small satin brass cabinet knobs"
     else:
-        handle_desc = "100% handleless minimalist architectural fronts (clean edges, ZERO protruding handles)"
+        handle_desc = "100% handleless architectural fronts (ZERO protruding handles)"
 
     spec_lines: list[str] = []
+    compact_specs: list[str] = []
+    ref_paths: list[Path] = []
     ref_file_lines: list[str] = []
-    if page1_path and page1_path.exists():
-        ref_file_lines.append(f"- Full Page 1 catalog technical layout (inspect first!): {page1_path.resolve()}")
 
-    seen_types: set[str] = set()
+    if page1_path and page1_path.exists():
+        rp = page1_path.resolve()
+        ref_paths.append(rp)
+        ref_file_lines.append(f"- Full Page 1 catalog layout (inspect this!): {rp}")
+
+    key_pieces = _select_priority_piece_refs(piece_refs, tpl_type, max_count=2)
+    for pit, fp in key_pieces:
+        vtype = str(pit.get("variation_type") or "kapak")
+        vspec = VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])
+        lbl = str(pit.get("label") or vspec["tr_label"])
+        rp = fp.resolve()
+        ref_paths.append(rp)
+        ref_file_lines.append(f"- Close-up 3D render ({lbl}): {rp}")
+
     for pit, fp in piece_refs:
         vtype = str(pit.get("variation_type") or "kapak")
         vspec = VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])
         lbl = str(pit.get("label") or vspec["tr_label"])
         w_mm = int(round(float(pit.get("width_mm") or vspec["width_mm"])))
         h_mm = int(round(float(pit.get("height_mm") or vspec["height_mm"])))
-        spec_lines.append(f"- {lbl} ({vtype}): {w_mm} x {h_mm} mm | render file: {fp.resolve()}")
-        if vtype not in seen_types and len(ref_file_lines) < 7:
-            ref_file_lines.append(f"- Close-up 3D render ({lbl}, {w_mm}x{h_mm}mm): {fp.resolve()}")
-            seen_types.add(vtype)
+        spec_lines.append(f"- {lbl} ({vtype}): {w_mm} x {h_mm} mm | {fp.resolve()}")
+        compact_specs.append(f"{lbl}={w_mm}x{h_mm}mm")
 
     if not spec_lines:
         for it in (meta.get("items") or []):
             vtype = str(it.get("variation_type") or "kapak")
             vspec = VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])
-            spec_lines.append(f"- {it.get('label') or vspec['tr_label']}: {int(it.get('width_mm') or vspec['width_mm'])} x {int(it.get('height_mm') or vspec['height_mm'])} mm")
+            lbl = str(it.get("label") or vspec["tr_label"])
+            w_mm = int(it.get("width_mm") or vspec["width_mm"])
+            h_mm = int(it.get("height_mm") or vspec["height_mm"])
+            spec_lines.append(f"- {lbl}: {w_mm} x {h_mm} mm")
+            compact_specs.append(f"{lbl}={w_mm}x{h_mm}mm")
 
     mood_desc = _ROOM_MOOD_DESCRIPTIONS.get(room_key, _ROOM_MOOD_DESCRIPTIONS["mutfak_05_simetrik_galeri"])
     has_glazed = any(
@@ -230,74 +306,86 @@ def build_antigravity_scene_prompt(
     if tpl_type == "C":
         scene_goal = (
             f"Create ONE photorealistic architectural close-up kitchen range-hood focal photograph FROM SCRATCH showcasing "
-            f"the exact 3D carved hood canopy ({model_code} — {series_name}) seen in the reference render(s). "
-            f"Mount the custom range hood canopy realistically above a modern stove/cooktop and veined marble backsplash, "
-            f"harmonized with adjacent upper cabinetry ({compatible_doors or series_name})."
+            f"the exact 3D carved hood canopy ({model_code} - {series_name}) seen in the reference image(s), "
+            f"mounted over a sleek cooktop and marble backsplash with harmonized cabinetry ({compatible_doors or series_name})."
         )
-        aspect_hint = "portrait 3:4 or crisp architectural vertical framing (at least 1024px wide)"
+        aspect_hint = "3:4 portrait or crisp vertical architectural framing (>=1024px wide)"
     else:
         glazed_rule = (
-            "Include realistic upper glass-front vitrine cabinet doors matching the EXACT glazed pane layout seen in the Page 1 glazed render(s) (e.g., 4-pane grid, 6-pane grid, or single wide frame), softly backlit inside with glassware/ceramics visible through subtle satin glass."
+            "Include realistic backlit upper vitrine glass doors matching the exact pane muntin grid visible in the Page 1 glazed door(s)."
             if has_glazed
-            else "All cabinet doors should use solid carved/grooved panels matching Standart Kapak (no glass panes unless specified)."
+            else "All cabinet doors should use solid carved panels matching Standart Kapak (no glass panes)."
         )
         tall_rule = (
-            "Include tall pantry / built-in appliance tower doors matching the tall Boy Kapak proportions."
+            "Include tall pantry/oven tower doors matching Boy Kapak."
             if has_tall
-            else "Focus on coordinated upper wall doors, base cabinets, and a balanced architectural island."
+            else "Coordinate upper wall cabinets, base doors, and a balanced island."
         )
         drawer_rule = (
-            "Include horizontal drawer fronts matching the exact horizontal carved/bevel profile and wide proportions of Çekmece (600x200 mm) in Page 1."
+            "Include horizontal wide drawer fronts (e.g. 600x200mm) matching the Page 1 Çekmece carving profile."
             if has_drawer
             else ""
         )
         scene_goal = (
-            f"Design and generate ONE brand-new 1:1 square ultra-photorealistic luxury European kitchen showroom photograph "
-            f"COMPLETELY FROM SCRATCH (DO NOT composite/paste onto an old screenshot) built specifically around the Page 1 cabinet door family.\n"
-            f"- Kitchen layout & lighting atmosphere inspiration: {mood_desc}\n"
-            f"- Every single cabinet front MUST faithfully reproduce the exact CNC carved frame, perimeter bevels, flute/tarama lines (if present in renders), "
-            f"color {color_name} ({color_hex}), and {finish_desc} seen in the reference files.\n"
-            f"- {glazed_rule}\n"
-            f"- {tall_rule}\n"
-            f"{('- ' + drawer_rule + chr(10)) if drawer_rule else ''}"
-            f"- Hardware/Handles: {handle_desc}."
+            f"Generate ONE brand-new 1:1 square ultra-photorealistic luxury European kitchen showroom photograph COMPLETELY FROM SCRATCH. "
+            f"Layout & lighting mood: {mood_desc} "
+            f"Reproduce the EXACT CNC bevels, grooves/fluting, color {color_name} ({color_hex}), and {finish_desc} shown in Page 1. "
+            f"{glazed_rule} {tall_rule} {drawer_rule} Handles: {handle_desc}."
         )
-        aspect_hint = "exact 1:1 square image (e.g. 1024x1024 or higher resolution, aspect_ratio='1:1')"
+        aspect_hint = "exact 1:1 square aspect ratio (>=1024x1024)"
 
-    prompt = f"""You are a senior architectural visualizer creating a print-ready luxury kitchen catalog hero photograph.
+    target_fwd = str(out_kitchen_path.resolve()).replace("\\", "/")
+    full_prompt = f"""You are a senior architectural visualizer creating a print-ready luxury kitchen catalog hero photograph.
 
-TASK:
-1. First, inspect ALL reference image files listed below using your file reading tool (`read_file`) so you can visually study both Page 1 of the catalog and the close-up 3D Blender renders (exact CNC bevels, grooves, glass muntin/mullion divisions, proportions, and surface color):
+TASK (be fast and direct; do NOT create markdown reports or extra files):
+1. Call `read_file` in parallel ONCE on these reference images:
 {chr(10).join(ref_file_lines)}
 
-2. Catalog Specifications for {model_code} ({series_name} | {series_group}):
-- Door Color: {color_name} (Hex: {color_hex})
-- Surface Finish: {finish_desc}
-- Handle Style: {handle_desc}
-{('- Additional Notes: ' + notes + chr(10)) if notes else ''}- Page 1 Variations & Exact CAD Proportions (mm):
+2. Specs for {model_code} ({series_name} | {series_group}):
+- Color & Finish: {color_name} ({color_hex}), {finish_desc}, {handle_desc}
+{('- Notes: ' + notes + chr(10)) if notes else ''}- Variations (mm):
 {chr(10).join(spec_lines)}
 
-3. Image Generation Requirements:
+3. Requirements:
 {scene_goal}
-- Photographic Quality: 8K Architectural Digest interior photography, natural daylight coming softly from side windows, accurate ambient occlusion in cabinet gaps, realistic soft shadow under countertop overhang and base plinth, subtle natural stone marble/travertine counters, realistic parquet/stone floor.
-- Framing & Cleanliness: {aspect_hint}. STRICTLY ZERO text, ZERO dimension numbers, ZERO watermarks, ZERO company logos, ZERO labels anywhere inside the image.
-- Pass the inspected Page 1 and/or close-up 3D piece image(s) as visual reference inputs to `generate_image` so the generated doors stay 100% faithful to this exact door design!
+- Photographic Quality: Architectural Digest daylight realism, natural ambient occlusion shadows, natural stone marble/travertine counters, realistic floor.
+- Framing & Cleanliness: {aspect_hint}. ZERO text, ZERO numbers, ZERO watermarks, ZERO logos anywhere in the generated image.
 
 4. Delivery:
-Call your built-in `generate_image` tool to generate the image, then save or copy the final PNG image directly to this exact absolute path:
-{out_kitchen_path.resolve()}
+Call `generate_image` (passing the inspected reference image paths if supported) and copy/save the final PNG directly to:
+{target_fwd}
 
-Finally, reply ONLY with a single compact JSON object:
-{{"status": "ok", "output_file": "{str(out_kitchen_path.resolve()).replace(chr(92), '/')}"}}
+Reply ONLY with JSON: {{"status": "ok", "output_file": "{target_fwd}"}}
 """
-    return prompt
+
+    ref_list_inline = "; ".join(str(p).replace("\\", "/") for p in ref_paths)
+    compact_prompt = _single_line(
+        f"FAST HEADLESS TASK: 1) Call read_file in parallel ONCE on these reference images: [{ref_list_inline}]. "
+        f"2) Series {model_code} ({series_name}, {series_group}), Color {color_name} ({color_hex}), {finish_desc}, {handle_desc}. "
+        f"Pieces: {', '.join(compact_specs)}. {('Notes: ' + notes + '. ') if notes else ''}"
+        f"3) {_single_line(scene_goal)} Framing: {aspect_hint}, ZERO text/logos/watermarks. "
+        f"4) Call generate_image immediately with those visual cues and save the resulting PNG directly to {target_fwd}. "
+        f"Do not create extra docs or run tests. Finally reply ONLY JSON status=ok and output_file={target_fwd}."
+    )
+    return full_prompt, compact_prompt
+
+
+def _is_valid_image_file(p: Path) -> bool:
+    if not p or not p.exists() or not p.is_file():
+        return False
+    try:
+        if p.stat().st_size < 512:
+            return False
+        with Image.open(p) as im:
+            return min(im.size) >= 256
+    except Exception:
+        return False
 
 
 def _extract_image_candidates_from_text(raw_text: str, out_dir: Path) -> list[Path]:
     candidates: list[Path] = []
     if not raw_text:
         return candidates
-    # JSON içinde veya metinde geçen .png/.jpg/.jpeg/.webp yollarını yakala
     win_or_posix = re.findall(
         r"""(?:[A-Za-z]:[\\/][^\s"'<>|*?]+?\.(?:png|jpg|jpeg|webp)|(?:/|\.\.?/)?[^\s"'<>|*?]+\.(?:png|jpg|jpeg|webp))""",
         raw_text,
@@ -308,18 +396,173 @@ def _extract_image_candidates_from_text(raw_text: str, out_dir: Path) -> list[Pa
         p = Path(clean_p)
         if not p.is_absolute():
             p = (out_dir / p).resolve()
-        if p.exists() and p.is_file() and p.stat().st_size > 8192:
+        if _is_valid_image_file(p):
             candidates.append(p)
     return candidates
 
 
 def _save_as_clean_kitchen_png(src_path: Path, dest_path: Path) -> None:
+    tmp_write = dest_path.with_suffix(".saving.png")
     with Image.open(src_path) as im:
         rgb = im.convert("RGB")
         if max(rgb.size) < 1024:
             scale = 1024.0 / max(1, min(rgb.size))
             rgb = rgb.resize((int(round(rgb.width * scale)), int(round(rgb.height * scale))), Image.Resampling.LANCZOS)
-        rgb.save(dest_path, format="PNG", optimize=True)
+        rgb.save(tmp_write, format="PNG", optimize=True)
+    tmp_write.replace(dest_path)
+
+
+def _find_recent_brain_images(started_at: float) -> list[Path]:
+    """agy subagent/image-generator çıktıyı yalnız .gemini/antigravity/brain altına yazıp kopyalamadan durursa kurtarır."""
+    hits: list[Path] = []
+    brain_root = Path.home() / ".gemini" / "antigravity" / "brain"
+    if not brain_root.exists():
+        return hits
+    try:
+        for conv_dir in brain_root.iterdir():
+            if not conv_dir.is_dir():
+                continue
+            try:
+                if conv_dir.stat().st_mtime < started_at - 120.0:
+                    continue
+            except OSError:
+                continue
+            for cand in conv_dir.iterdir():
+                if not cand.is_file():
+                    continue
+                if cand.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                    continue
+                try:
+                    st = cand.stat()
+                    if st.st_mtime >= started_at - 1.5 and _is_valid_image_file(cand):
+                        hits.append(cand)
+                except OSError:
+                    continue
+    except Exception:
+        pass
+    return hits
+
+
+def _harvest_generated_kitchen_image(
+    target_out: Path,
+    out_kitchen: Path,
+    out_dir: Path,
+    started_at: float,
+    raw_log_text: str,
+    excluded_paths: set[Path],
+) -> Path | None:
+    if _is_valid_image_file(target_out):
+        return target_out
+    if out_kitchen.exists() and out_kitchen.stat().st_mtime >= started_at - 1.0 and _is_valid_image_file(out_kitchen):
+        return out_kitchen
+
+    found_paths = _extract_image_candidates_from_text(raw_log_text, out_dir)
+    valid_hits = [p for p in found_paths if p.resolve() not in excluded_paths]
+
+    for cand_f in sorted(out_dir.glob("*.*"), key=lambda x: x.stat().st_mtime, reverse=True):
+        if cand_f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and cand_f.stat().st_mtime >= started_at - 1.5:
+            if cand_f.resolve() not in excluded_paths and _is_valid_image_file(cand_f):
+                valid_hits.append(cand_f)
+
+    if not valid_hits:
+        valid_hits.extend([p for p in _find_recent_brain_images(started_at) if p.resolve() not in excluded_paths])
+
+    if not valid_hits:
+        return None
+    return max(valid_hits, key=lambda x: x.stat().st_mtime)
+
+
+def _run_agy_streaming(
+    cmd: list[str],
+    out_dir: Path,
+    timeout_sec: int,
+    log_path: Path,
+) -> tuple[int, str, str, bool]:
+    """Antigravity CLI'yi anlık stream okuyarak çalıştırır; tam stdout/stderr çıktısını diske yazar."""
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(out_dir),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+    out_lines: list[str] = []
+    err_lines: list[str] = []
+    lock = threading.Lock()
+    last_phase = ""
+
+    def _pump_stdout():
+        nonlocal last_phase
+        assert proc.stdout is not None
+        for raw_ln in iter(proc.stdout.readline, ""):
+            ln = raw_ln.rstrip("\r\n")
+            with lock:
+                out_lines.append(ln)
+            s = ln.strip()
+            if s.startswith("{") and s.endswith("}"):
+                try:
+                    ev = json.loads(s)
+                    etype = str(ev.get("event") or "")
+                    if etype == "init" and last_phase != "init":
+                        print("[Antigravity] CLI oturumu açıldı, 3B referanslar okunuyor...")
+                        last_phase = "init"
+                    elif etype == "step_update":
+                        su = ev.get("step_update") or {}
+                        st_type = str(su.get("step_type") or "")
+                        if st_type and st_type != last_phase and st_type in {"tool_call", "agent_response"}:
+                            if st_type == "tool_call":
+                                print("[Antigravity] Görsel referansları işleniyor ve mutfak sahnesi üretiliyor...")
+                            last_phase = st_type
+                    elif etype == "result":
+                        dur = (ev.get("result") or {}).get("duration_seconds") or ev.get("duration_seconds")
+                        if dur:
+                            print(f"[Antigravity] CLI yanıtı tamamlandı ({dur} sn).")
+                except Exception:
+                    pass
+
+    def _pump_stderr():
+        assert proc.stderr is not None
+        for raw_ln in iter(proc.stderr.readline, ""):
+            ln = raw_ln.rstrip("\r\n")
+            with lock:
+                err_lines.append(ln)
+
+    t_out = threading.Thread(target=_pump_stdout, daemon=True)
+    t_err = threading.Thread(target=_pump_stderr, daemon=True)
+    t_out.start()
+    t_err.start()
+
+    timed_out = False
+    deadline = time.monotonic() + float(timeout_sec)
+    while proc.poll() is None:
+        if time.monotonic() >= deadline:
+            timed_out = True
+            proc.terminate()
+            try:
+                proc.wait(timeout=6)
+            except Exception:
+                proc.kill()
+            break
+        time.sleep(0.35)
+
+    t_out.join(timeout=3)
+    t_err.join(timeout=3)
+    rc = int(proc.returncode if proc.returncode is not None else -1)
+
+    out_text = "\n".join(out_lines)
+    err_text = "\n".join(err_lines)
+    try:
+        log_path.write_text(
+            f"CMD: {' '.join(cmd)}\nEXIT: {rc} | TIMED_OUT: {timed_out}\n\n--- STDOUT ---\n{out_text}\n\n--- STDERR ---\n{err_text}\n",
+            encoding="utf-8",
+            errors="replace",
+        )
+    except Exception:
+        pass
+    return rc, out_text, err_text, timed_out
 
 
 def run_antigravity_scene_generation(
@@ -339,116 +582,126 @@ def run_antigravity_scene_generation(
     if not piece_refs and not page1_path.exists():
         raise FileNotFoundError(f"Antigravity mutfak üretimi için Sayfa 1 veya parça PNG bulunamadı: {out_dir}")
 
-    prompt_text = build_antigravity_scene_prompt(meta, page1_path if page1_path.exists() else None, piece_refs, out_kitchen)
-    prompt_file = out_dir / "agy_scene_prompt.txt"
-    prompt_file.write_text(prompt_text, encoding="utf-8")
+    backup_kitchen = out_dir / ".kitchen_scene_backup.png"
+    target_tmp = out_dir / "kitchen_scene_agy_tmp.png"
+    log_path = out_dir / "agy_last_run.log"
 
-    out_kitchen.unlink(missing_ok=True)
-    started_at = time.time()
+    if _is_valid_image_file(out_kitchen):
+        shutil.copy2(out_kitchen, backup_kitchen)
+    target_tmp.unlink(missing_ok=True)
 
-    short_prompt = (
-        f"Read the instruction file '{prompt_file.resolve()}' carefully and execute every step "
-        f"(inspect the referenced Page 1 + 3D piece PNG files, generate the photorealistic kitchen image from scratch, "
-        f"and save the PNG to '{out_kitchen.resolve()}')."
+    full_prompt, compact_prompt = build_antigravity_scene_prompt(
+        meta,
+        page1_path if page1_path.exists() else None,
+        piece_refs,
+        target_tmp,
     )
+    prompt_file = out_dir / "agy_scene_prompt.txt"
+    prompt_file.write_text(full_prompt, encoding="utf-8")
 
+    started_at = time.time()
     mode = str(ANTIGRAVITY_CONFIG.get("mode") or "auto").strip()
-    timeout_sec = int(ANTIGRAVITY_CONFIG.get("timeout_sec") or 240)
+    timeout_sec = max(90, int(ANTIGRAVITY_CONFIG.get("timeout_sec") or 420))
     model_name = str(ANTIGRAVITY_CONFIG.get("model") or "").strip()
+    skip_perms = bool(ANTIGRAVITY_CONFIG.get("skip_permissions", True))
 
-    def _build_cmd(use_mode: bool, use_json: bool) -> list[str]:
+    def _build_cmd(profile: str) -> list[str]:
         cmd = [agy_exe]
-        if use_mode and mode:
-            cmd.extend(["--mode", mode])
+        if profile in {"full", "compat"}:
+            if mode:
+                cmd.extend(["--mode", mode])
+            if skip_perms:
+                cmd.append("--dangerously-skip-permissions")
+        if profile == "full":
+            cmd.extend(["--add-dir", str(out_dir.resolve()), "--disable-slash-commands"])
+            cmd.extend(["--print-timeout", f"{max(60, timeout_sec - 15)}s"])
+            cmd.extend(["--output-format", "stream-json"])
+        elif profile == "compat":
+            cmd.extend(["--output-format", "json"])
         if model_name:
             cmd.extend(["--model", model_name])
-        if use_json:
-            cmd.extend(["--output-format", "json"])
-        cmd.extend(["-p", short_prompt])
+        cmd.extend(["-p", compact_prompt])
         return cmd
 
-    print(f"[Antigravity] {meta.get('model_code')} için Sayfa 1 + {len(piece_refs)} parça görseliyle sıfırdan mutfak sahnesi üretiliyor...")
+    print(
+        f"[Antigravity] {meta.get('model_code')} için Sayfa 1 + {min(2, len(piece_refs))} referans ile "
+        f"sıfırdan mutfak sahnesi üretiliyor (süre sınırı: {timeout_sec} sn)..."
+    )
 
-    attempts = [
-        _build_cmd(True, True),
-        _build_cmd(False, False),
-    ]
+    excluded = {page1_path.resolve(), target_tmp.resolve()} | {fp.resolve() for _, fp in piece_refs}
+    if backup_kitchen.exists():
+        excluded.add(backup_kitchen.resolve())
+    if out_kitchen.exists():
+        excluded.add(out_kitchen.resolve())
+
     last_out = ""
     last_err = ""
     last_rc = -1
+    timed_out = False
+    rescued_src: Path | None = None
 
-    for idx, cmd in enumerate(attempts):
-        try:
-            proc = subprocess.run(
-                cmd,
-                cwd=str(out_dir),
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-                encoding="utf-8",
-                errors="replace",
-            )
-            last_rc = proc.returncode
-            last_out = proc.stdout or ""
-            last_err = proc.stderr or ""
-        except subprocess.TimeoutExpired as exc:
-            raise AntigravityUnavailableError(
-                f"Antigravity CLI ({timeout_sec} sn) zaman aşımına uğradı."
-            ) from exc
-
-        combined = f"{last_out}\n{last_err}".lower()
-        if any(tok in combined for tok in ("not authenticated", "sign in", "login", "unauthorized", "credentials")):
-            raise AntigravityUnavailableError(
-                "Antigravity CLI oturumu açık değil. Şirket bilgisayarında terminalde 'agy' yazıp Google hesabınızla giriş yapın."
-            )
-        if last_rc == 0 or out_kitchen.exists():
-            break
-        # Eğer flag uyumsuzluğu yoksa tekrar denemeye gerek kalmaz; varsa 2. basit komut dener
-        if idx == 0 and any(tok in combined for tok in ("unknown", "unrecognized", "invalid option", "unexpected argument")):
-            continue
-        break
-
-    # 1. Hedef dosya doğrudan yazıldıysa doğrula ve kaydet
-    if out_kitchen.exists() and out_kitchen.stat().st_size > 8192:
-        _save_as_clean_kitchen_png(out_kitchen, out_kitchen)
-        print(f"[Antigravity] Sıfırdan mutfak sahnesi hazır: {out_kitchen}")
-        return out_kitchen
-
-    # 2. Yanıttan JSON veya düz metin içinden dosya yolunu bul
-    found_paths: list[Path] = []
     try:
-        parsed_json = json.loads(last_out.strip())
-        if isinstance(parsed_json, dict):
-            for k in ("output_file", "image_path", "path", "result", "text", "response"):
-                val = parsed_json.get(k)
-                if isinstance(val, str):
-                    found_paths.extend(_extract_image_candidates_from_text(val, out_dir))
-    except Exception:
-        pass
-    found_paths.extend(_extract_image_candidates_from_text(f"{last_out}\n{last_err}", out_dir))
+        for idx, profile in enumerate(("full", "compat", "minimal")):
+            cmd = _build_cmd(profile)
+            last_rc, last_out, last_err, timed_out = _run_agy_streaming(cmd, out_dir, timeout_sec, log_path)
+            combined = f"{last_out}\n{last_err}".lower()
 
-    # Yalnız referans parçalar ve page_left.png HARİÇ gerçek yeni çıktıları seç
-    excluded = {page1_path.resolve()} | {fp.resolve() for _, fp in piece_refs}
-    valid_hits = [p for p in found_paths if p.resolve() not in excluded]
-    if not valid_hits:
-        # Çıktı klasöründe sonradan oluşturulmuş herhangi bir PNG/JPG var mı kontrol et
-        for cand_f in sorted(out_dir.glob("*.*"), key=lambda x: x.stat().st_mtime, reverse=True):
-            if cand_f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and cand_f.stat().st_mtime >= started_at - 1.0:
-                if cand_f.resolve() not in excluded and cand_f.stat().st_size > 8192:
-                    valid_hits.append(cand_f)
-                    break
+            if any(tok in combined for tok in ("not authenticated", "sign in", "login", "unauthorized", "credentials", "authentication required")):
+                raise AntigravityUnavailableError(
+                    "Antigravity CLI oturumu açık değil. Şirket bilgisayarında PowerShell veya CMD açıp 'agy login' çalıştırın (sonra terminali kapatabilirsiniz)."
+                )
 
-    if valid_hits:
-        best_src = max(valid_hits, key=lambda x: x.stat().st_mtime)
-        _save_as_clean_kitchen_png(best_src, out_kitchen)
-        print(f"[Antigravity] Üretilen görsel alındı ({best_src.name}) -> {out_kitchen}")
-        return out_kitchen
+            rescued_src = _harvest_generated_kitchen_image(
+                target_tmp,
+                out_kitchen,
+                out_dir,
+                started_at,
+                f"{last_out}\n{last_err}",
+                excluded,
+            )
+            if rescued_src is not None:
+                break
+            if timed_out:
+                break
+            if idx < 2 and any(tok in combined for tok in ("unknown option", "unknown flag", "unrecognized", "invalid option", "unexpected argument")):
+                print(f"[Antigravity] CLI flag uyumluluk modu ({profile} -> sonraki profil) deneniyor...")
+                continue
+            break
 
-    detail = (last_err or last_out or f"exit={last_rc}").strip()[:400]
-    raise AntigravityUnavailableError(
-        f"Antigravity CLI mutfak görseli oluşturamadı ({detail}). "
-        "Sirket bilgisayarinda 'agy' oturumunuzun aktif ve yazma izninin acik oldugunu kontrol edin."
-    )
+        if rescued_src is not None:
+            _save_as_clean_kitchen_png(rescued_src, out_kitchen)
+            target_tmp.unlink(missing_ok=True)
+            backup_kitchen.unlink(missing_ok=True)
+            print(f"[Antigravity] Sıfırdan mutfak sahnesi hazır: {out_kitchen}")
+            return out_kitchen
+
+        # Üretim başarısızsa veya zaman aşımına uğradıysa, önceki sağlam kitchen_scene.png varsa kesinlikle geri yükle/koru
+        if _is_valid_image_file(backup_kitchen):
+            shutil.copy2(backup_kitchen, out_kitchen)
+            backup_kitchen.unlink(missing_ok=True)
+            if timed_out:
+                raise AntigravityUnavailableError(
+                    f"Antigravity CLI ({timeout_sec} sn) zaman aşımına uğradı; önceki sağlam mutfak görseli korundu. Detay: {log_path.name}"
+                )
+            detail = (last_err or last_out or f"exit={last_rc}").strip()[:300]
+            raise AntigravityUnavailableError(
+                f"Antigravity yeni görsel üretemedi ({detail}); önceki sağlam mutfak görseli korundu."
+            )
+
+        if timed_out:
+            raise AntigravityUnavailableError(
+                f"Antigravity CLI ({timeout_sec} sn) zaman aşımına uğradı. Detay: {log_path.name}"
+            )
+
+        detail = (last_err or last_out or f"exit={last_rc}").strip()[:400]
+        raise AntigravityUnavailableError(
+            f"Antigravity CLI mutfak görseli oluşturamadı ({detail}). Detay: {log_path.name}"
+        )
+    finally:
+        target_tmp.unlink(missing_ok=True)
+        if not out_kitchen.exists() and _is_valid_image_file(backup_kitchen):
+            shutil.copy2(backup_kitchen, out_kitchen)
+        backup_kitchen.unlink(missing_ok=True)
 
 
 def main() -> None:

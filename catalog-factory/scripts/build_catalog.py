@@ -127,28 +127,31 @@ def ensure_all_items_have_slots(layout: dict, items: list[dict], template_type: 
 
 def resolve_piece_items_with_uris(meta: dict, out_dir: Path) -> list[dict]:
     """pieces_manifest.json ile meta['items'] listesini birleştirip Base64 görsel URI'larını yükler."""
+    meta_items = list(meta.get("items") or [])
     manifest_path = out_dir / "pieces_manifest.json"
     if manifest_path.exists():
         manifest_items = json.loads(manifest_path.read_text(encoding="utf-8-sig")).get("items") or []
     else:
-        manifest_items = list(meta.get("items") or [])
+        manifest_items = list(meta_items)
 
     resolved: list[dict] = []
     for idx, it in enumerate(manifest_items):
-        vkey = str(it.get("variation_type") or "kapak")
+        meta_it = meta_items[idx] if idx < len(meta_items) and isinstance(meta_items[idx], dict) else {}
+        merged_it = {**it, **{k: meta_it[k] for k in ("width_mm", "height_mm", "dimensions", "label", "en_label", "code", "notes") if meta_it.get(k)}}
+        vkey = str(merged_it.get("variation_type") or "kapak")
         spec = VARIATION_SPECS.get(vkey, VARIATION_SPECS["kapak"])
-        png_rel = str(it.get("png_relpath") or "").strip()
+        png_rel = str(merged_it.get("png_relpath") or "").strip()
         uri = ""
         if png_rel and (out_dir / png_rel).exists():
             uri = encode_image_data_uri(out_dir / png_rel)
-        elif it.get("png_file") and Path(it["png_file"]).exists():
-            uri = encode_image_data_uri(Path(it["png_file"]))
+        elif merged_it.get("png_file") and Path(merged_it["png_file"]).exists():
+            uri = encode_image_data_uri(Path(merged_it["png_file"]))
         resolved.append({
-            **it,
-            "tr_label": str(it.get("label") or spec["tr_label"]),
-            "en_label": str(it.get("en_label") or spec["en_label"]),
-            "code": str(it.get("code") or meta.get("model_code") or ""),
-            "dimensions": str(it.get("dimensions") or f"{int(it.get('width_mm', 400))} × {int(it.get('height_mm', 600))} mm"),
+            **merged_it,
+            "tr_label": str(merged_it.get("label") or spec["tr_label"]),
+            "en_label": str(merged_it.get("en_label") or spec["en_label"]),
+            "code": str(merged_it.get("code") or meta.get("model_code") or ""),
+            "dimensions": str(merged_it.get("dimensions") or f"{int(merged_it.get('width_mm', 400))} × {int(merged_it.get('height_mm', 600))} mm"),
             "uri": uri,
             "slot_idx": idx,
         })

@@ -1186,17 +1186,27 @@ def inspect_agy_cli_local() -> dict:
             found_exe = str(p)
             break
     if not found_exe:
-        return {"agy_ready": False, "agy_installed": False, "agy_exe": "", "agy_version": ""}
+        return {"agy_ready": False, "agy_installed": False, "agy_logged_in": False, "agy_exe": "", "agy_version": ""}
     ver = ""
     try:
         res = subprocess.run([found_exe, "--version"], capture_output=True, text=True, timeout=4, encoding="utf-8", errors="replace")
         ver = (res.stdout or res.stderr or "").strip().splitlines()[0][:80] if (res.stdout or res.stderr) else ""
     except Exception:
         ver = ""
-    return {"agy_ready": True, "agy_installed": True, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
+    logged_in = True
+    try:
+        st_res = subprocess.run([found_exe, "login", "--status"], capture_output=True, text=True, timeout=4, encoding="utf-8", errors="replace")
+        msg_l = f"{st_res.stdout or ''}\n{st_res.stderr or ''}".lower()
+        if st_res.returncode == 1 and not any(tok in msg_l for tok in ("unknown", "unrecognized", "invalid")):
+            logged_in = False
+        elif any(tok in msg_l for tok in ("not logged in", "not authenticated", "signed out")):
+            logged_in = False
+    except Exception:
+        pass
+    return {"agy_ready": True, "agy_installed": True, "agy_logged_in": logged_in, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.15-v9"
+CATALOG_BRIDGE_VERSION = "2026.12.15-v10"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
