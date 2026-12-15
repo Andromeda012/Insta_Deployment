@@ -433,35 +433,7 @@ def carve_cad_islands_hollow(
     bm.normal_update()
     bm.to_mesh(door_obj.data)
     bm.free()
-
-    created_jambs: list[bpy.types.Object] = []
-    recess_y = -target_d * 0.5
-    bezel_t = 0.0022
-    bezel_d = max(0.006, target_d * 0.96)
-    for b_idx, (x0, x1, z0, z1) in enumerate(carve_boxes):
-        bw = x1 - x0
-        bh = z1 - z0
-        cx = (x0 + x1) * 0.5
-        cz = (z0 + z1) * 0.5
-        bars = [
-            ("L", (x0 + bezel_t * 0.25, recess_y, cz), (bezel_t, bezel_d, bh + 0.0008)),
-            ("R", (x1 - bezel_t * 0.25, recess_y, cz), (bezel_t, bezel_d, bh + 0.0008)),
-            ("B", (cx, recess_y, z0 + bezel_t * 0.25), (bw + 0.0008, bezel_d, bezel_t)),
-            ("T", (cx, recess_y, z1 - bezel_t * 0.25), (bw + 0.0008, bezel_d, bezel_t)),
-        ]
-        for suffix, loc, sc in bars:
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
-            jb = bpy.context.active_object
-            jb.name = f"FrameBezel_{door_obj.name}_CAD{b_idx}_{suffix}"
-            jb.scale = sc
-            apply_transforms(jb, scale=True)
-            if door_mat is not None:
-                jb.data.materials.append(door_mat)
-            jb.parent = door_obj
-            jb.matrix_parent_inverse = door_obj.matrix_world.inverted()
-            created_jambs.append(jb)
-
-    return True, created_jambs
+    return True, []
 
 
 def assign_glass_material_to_cad_islands(
@@ -594,22 +566,13 @@ def _remap_1d_preserve_borders(val: float, v_min: float, v_max: float, target_le
 
 
 def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 22.0) -> None:
-    """CAD STL üçgenlerinde çapraz yüzey gölgelenmesini önlemek için düz panelleri düz (flat), yalnız ince kavis pahlarını yumuşak tutar."""
+    """Ham CAD STL üçgenlerinde çapraz/sivri gölge lekelerini (terminator/sliver spike) sıfırlamak için düz yüzey gölgelendirmesi uygular."""
     if obj.type != "MESH":
         return
-    bmin, bmax = local_bounds(obj)
-    face_area_ref = max(1e-4, (bmax.x - bmin.x) * (bmax.z - bmin.z))
-    # Büyük düzlemsel yüzeyleri (kulp/çerçeve dış yüzeyi, iç göbek) kesinlikle flat bırak -> diyagonal üçgen lekesi oluşmaz
-    small_thresh = face_area_ref * 0.0012
     for p in obj.data.polygons:
-        p.use_smooth = bool(p.area < small_thresh)
-    if hasattr(obj.data, "use_auto_smooth"):
-        obj.data.use_auto_smooth = True
-        obj.data.auto_smooth_angle = math.radians(angle_deg)
-    elif "EdgeSplit_Catalog" not in obj.modifiers:
-        mod = obj.modifiers.new(name="EdgeSplit_Catalog", type="EDGE_SPLIT")
-        mod.split_angle = math.radians(angle_deg)
-        mod.use_edge_angle = True
+        p.use_smooth = False
+    if "EdgeSplit_Catalog" in obj.modifiers:
+        obj.modifiers.remove(obj.modifiers["EdgeSplit_Catalog"])
 
 
 def build_glass_material(name: str = "Glazed_Door_Glass", flush_tint: bool = False) -> bpy.types.Material:
@@ -729,28 +692,6 @@ def cut_glass_window_and_insert_pane(
     bm.free()
 
     created: list[bpy.types.Object] = []
-
-    # Açılan pencerenin 4 iç yan kenarını temiz bir lambalı iç seren çerçevesiyle kapat
-    recess_y = -target_d * 0.5
-    bezel_t = 0.0022
-    bezel_d = max(0.008, target_d * 0.96)
-    frame_bars = [
-        ("InnerL", (-hx - bezel_t * 0.5, recess_y, target_h * 0.5), (bezel_t, bezel_d, win_h)),
-        ("InnerR", (hx + bezel_t * 0.5, recess_y, target_h * 0.5), (bezel_t, bezel_d, win_h)),
-        ("InnerB", (0.0, recess_y, z0 - bezel_t * 0.5), (win_w, bezel_d, bezel_t)),
-        ("InnerT", (0.0, recess_y, z1 + bezel_t * 0.5), (win_w, bezel_d, bezel_t)),
-    ]
-    for b_suffix, loc, sc in frame_bars:
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
-        fb = bpy.context.active_object
-        fb.name = f"FrameBezel_{door_obj.name}_{b_suffix}"
-        fb.scale = sc
-        apply_transforms(fb, scale=True)
-        if door_mat is not None:
-            fb.data.materials.append(door_mat)
-        fb.parent = door_obj
-        fb.matrix_parent_inverse = door_obj.matrix_world.inverted()
-        created.append(fb)
 
     if insert_pane:
         bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -target_d * 0.42, target_h * 0.5))
@@ -909,9 +850,9 @@ def _attach_crevice_ao(nodes, links, color_socket_or_rgba, bsdf, factor: float =
         ao.inputs["Color"].default_value = color_socket_or_rgba
 
     ramp = nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.42
-    ramp.color_ramp.elements[0].color = (0.45, 0.45, 0.45, 1.0)
-    ramp.color_ramp.elements[1].position = 0.96
+    ramp.color_ramp.elements[0].position = 0.34
+    ramp.color_ramp.elements[0].color = (0.64, 0.64, 0.64, 1.0)
+    ramp.color_ramp.elements[1].position = 0.95
     ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
     links.new(ao.outputs["AO"], ramp.inputs["Fac"])
 
@@ -1000,25 +941,25 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
         links.new(tex_coord.outputs["Object"], mapping.inputs["Vector"])
         links.new(mapping.outputs["Vector"], wave.inputs["Vector"])
         links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
-        _attach_crevice_ao(nodes, links, ramp.outputs["Color"], bsdf, factor=0.36, distance=0.012)
+        _attach_crevice_ao(nodes, links, ramp.outputs["Color"], bsdf, factor=0.26, distance=0.008)
         bevel = nodes.new("ShaderNodeBevel")
-        bevel.samples = 8
-        bevel.inputs["Radius"].default_value = 0.0016
+        bevel.samples = 6
+        bevel.inputs["Radius"].default_value = 0.0008
         links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
         links.new(wave.outputs["Fac"], bump.inputs["Height"])
         links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     else:
-        _attach_crevice_ao(nodes, links, base_rgba, bsdf, factor=0.38, distance=0.012)
+        _attach_crevice_ao(nodes, links, base_rgba, bsdf, factor=0.28, distance=0.008)
         bevel = nodes.new("ShaderNodeBevel")
-        bevel.samples = 8
-        bevel.inputs["Radius"].default_value = 0.0016
+        bevel.samples = 6
+        bevel.inputs["Radius"].default_value = 0.0008
         if is_soft:
             noise = nodes.new("ShaderNodeTexNoise")
             noise.inputs["Scale"].default_value = 280.0
             noise.inputs["Detail"].default_value = 5.0
             bump = nodes.new("ShaderNodeBump")
-            bump.inputs["Strength"].default_value = 0.0030
-            bump.inputs["Distance"].default_value = 0.0008
+            bump.inputs["Strength"].default_value = 0.0024
+            bump.inputs["Distance"].default_value = 0.0007
             links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
             links.new(noise.outputs["Fac"], bump.inputs["Height"])
             links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
@@ -1038,7 +979,7 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
     lp = wnt.nodes.new("ShaderNodeLightPath")
     bg_light = wnt.nodes.new("ShaderNodeBackground")
     bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_light.inputs[1].default_value = 0.20
+    bg_light.inputs[1].default_value = 0.44
     bg_cam = wnt.nodes.new("ShaderNodeBackground")
     bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
     bg_cam.inputs[1].default_value = 1.0
@@ -1058,7 +999,7 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
     except Exception:
         scene.view_settings.view_transform = "Standard"
         scene.view_settings.look = "None"
-    scene.view_settings.exposure = 0.58
+    scene.view_settings.exposure = 0.32
     scene.render.film_transparent = bool(transparent_bg)
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
@@ -1073,12 +1014,10 @@ def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transpa
         lobj.rotation_euler = dvec.to_track_quat("-Z", "Y").to_euler()
         bpy.context.collection.objects.link(lobj)
 
-    # Sol-üstten 74° eğimli sıyırma (raking) ana güneşi: CNC freze kademelerini ve pah çizgilerini derin gölge-vurgula çizer
-    add_sun_light("Sun_Key_UpperLeft", (0.78, 0.28, -0.56), 3.60, 7.0, (1.0, 0.996, 0.99))
-    # Keskin eğik jilet kontur ışığı: 1.6mm Bevel pahlarında net parlama çizgisi yakalar
-    add_sun_light("Sun_Strip_Rim", (0.58, 0.14, -0.80), 1.85, 3.5, (1.0, 1.0, 1.0))
-    # Sağ-alttan kontrollü dolgu: sol gölge cebini ezmeden karşı kademe yüzeylerini okunur gri tonda tutar
-    add_sun_light("Sun_Fill_RightBottom", (-0.60, 0.68, 0.42), 0.80, 42.0, (0.985, 0.995, 1.0))
+    # Dengeli ön-eksenel stüdyo yumuşak ışık kurulumu: köşe/oymada koyu leke yapmadan CNC kademelerini net okutur
+    add_sun_light("Sun_Front_SoftKey", (0.26, 0.78, -0.57), 1.85, 18.0, (1.0, 0.998, 0.995))
+    add_sun_light("Sun_Top_Relief", (0.44, 0.68, -0.58), 0.78, 14.0, (1.0, 1.0, 1.0))
+    add_sun_light("Sun_Fill_Balanced", (-0.38, 0.84, 0.38), 0.72, 36.0, (0.99, 0.996, 1.0))
 
 
 def _clear_lights_and_cameras() -> None:
@@ -1295,7 +1234,7 @@ def render_studio_doors(
     lp = wnt.nodes.new("ShaderNodeLightPath")
     bg_light = wnt.nodes.new("ShaderNodeBackground")
     bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_light.inputs[1].default_value = 0.18
+    bg_light.inputs[1].default_value = 0.44
     bg_cam = wnt.nodes.new("ShaderNodeBackground")
     bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
     bg_cam.inputs[1].default_value = 1.0
@@ -1315,7 +1254,7 @@ def render_studio_doors(
     except Exception:
         scene.view_settings.view_transform = "Standard"
         scene.view_settings.look = "None"
-    scene.view_settings.exposure = 0.58
+    scene.view_settings.exposure = 0.32
     scene.render.film_transparent = False
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
@@ -1349,9 +1288,10 @@ def render_studio_doors(
         lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
         bpy.context.collection.objects.link(lobj)
 
-    add_area_light("Softbox_Key_Left", (-2.8, -2.2, 2.0), (70, 0, -52), 62.0, 1.4, (1.0, 0.99, 0.97))
-    add_area_light("Softbox_Fill_Right", (2.8, -2.6, 1.0), (84, 0, 44), 26.0, 2.4, (0.96, 0.98, 1.0))
-    add_area_light("Softbox_Top_Rim", (0.0, -1.2, 3.6), (26, 0, 0), 28.0, 2.0, (1.0, 1.0, 1.0))
+    # Yumuşak ön-eksenel stüdyo yumuşak kutu ışıkları (köşe ve oymalarda karanlık gölge yapmaz)
+    add_area_light("Softbox_Front_Key", (0.8, -3.4, 1.8), (64, 0, 12), 82.0, 2.8, (1.0, 0.996, 0.99))
+    add_area_light("Softbox_Fill_Left", (-2.2, -3.0, 0.9), (82, 0, -32), 48.0, 3.0, (0.98, 0.992, 1.0))
+    add_area_light("Softbox_Top_Relief", (0.0, -1.8, 3.4), (32, 0, 0), 36.0, 2.4, (1.0, 1.0, 1.0))
 
     # Ortografik stüdyo kamera: Perspektif bozulması olmadan teknik netlik
     cam_data = bpy.data.cameras.new("StudioOrthoCam")
@@ -1680,7 +1620,7 @@ def render_controlnet_maps(
     except Exception:
         scene.view_settings.view_transform = "Standard"
         scene.view_settings.look = "None"
-    scene.view_settings.exposure = 0.58
+    scene.view_settings.exposure = 0.32
     scene.render.film_transparent = True
     doors_rgba_path = out_dir / "kitchen_doors_rgba.png"
     scene.render.image_settings.file_format = "PNG"
@@ -1779,7 +1719,7 @@ def render_controlnet_maps(
     except Exception:
         scene.view_settings.view_transform = "Standard"
         scene.view_settings.look = "None"
-    scene.view_settings.exposure = 0.58
+    scene.view_settings.exposure = 0.32
     scene.render.use_compositing = False
     scene.render.use_freestyle = True
     view_layer = bpy.context.view_layer

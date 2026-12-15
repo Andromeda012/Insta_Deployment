@@ -217,9 +217,9 @@ def ensure_all_items_have_slots(layout: dict, items: list[dict], template_type: 
             "callout_side": "bottom",
             "callout_mode": "code_dim" if template_type in {"B", "D"} else "bracket_en",
             "callout_angle": 0,
-            "font_family": "Consolas" if template_type == "D" else "Segoe UI",
+            "font_family": "Consolas" if template_type == "D" else "Plus Jakarta Sans",
             "font_size_pt": 9,
-            "color": "#0F172A",
+            "color": "#1C1E22",
             "visible": True,
         })
     layout["elements"] = elements

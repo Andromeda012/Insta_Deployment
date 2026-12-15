@@ -66,25 +66,25 @@ _ROOM_MOOD_DESCRIPTIONS = {
 
 _NO_ISLAND_ROOM_DESCRIPTIONS = {
     "mutfak_01_ada_vitrin": (
-        "Bright modern luxury European straight-wall / L-shaped kitchen with an expansive open oak foreground (NO island), "
-        "upper illuminated glass-front display cabinets matching Page 1 glazed grids, clean marble countertop and backsplash, "
-        "and soft natural daylight pouring from a side floor-to-ceiling window."
+        "Bright modern luxury European L-wall / straight-wall kitchen showcasing a warm architectural living space (NO center island): "
+        "upper illuminated glass-front display cabinets matching Page 1 glazed grids, rich veined stone countertop with artisan ceramic styling, "
+        "tall floor-to-ceiling black steel window, a sculpted oak dining table with designer chairs tucked cleanly to a foreground corner, textured area rug, and indoor olive tree."
     ),
     "mutfak_02_loft_mese": (
-        "Warm architectural loft kitchen wall composition with unobstructed wide plank flooring in foreground (NO island), "
-        "clean natural oak & stone counter styling, understated fixtures, soft morning daylight."
+        "Warm lived-in architectural loft kitchen wall composition with open walkway in front of base cabinets (NO center island), "
+        "styled generously with oak bistro dining corner in foreground, sculptural ceramic vessels, hanging pendant fixture, woven wool runner rug, and warm natural wood accents."
     ),
     "mutfak_03_ankastre_ada": (
-        "Contemporary architectural built-in oven & pantry tower wall flanking a serene veined stone work counter and base cabinetry "
-        "with an open seamless stone/oak floor foreground (NO island)."
+        "Contemporary architectural built-in oven & pantry tower wall flanking a richly styled veined stone work counter and base cabinetry (NO center island), "
+        "finished as a generous warm living kitchen with foreground linen-draped side dining table, textured bouclé chairs, potted foliage, and culinary tabletop vignette."
     ),
     "mutfak_04_monolitik_nis": (
         "Monolithic travertine stone niche linear kitchen wall with tall clean vertical proportions, warm indirect cove light, "
-        "and a spacious completely unobstructed foreground floor (NO island)."
+        "and a warmly decorated living foreground (NO center island) featuring an oval stone coffee/dining table to the side, natural wool rug, and tall ceramic greenery."
     ),
     "mutfak_05_simetrik_galeri": (
-        "Symmetrical luxury architectural kitchen elevation featuring tall pantry & built-in oven columns, marble work counter, "
-        "base doors/drawers, and backlit glazed upper cabinets across an expansive open foreground floor (NO center island)."
+        "Symmetrical luxury architectural kitchen elevation featuring tall pantry & built-in oven columns, richly styled marble work counter, "
+        "base doors/drawers, and backlit glazed upper cabinets across an inviting lived-in European dining-kitchen foreground (NO center island)."
     ),
 }
 
@@ -113,8 +113,9 @@ _ISLAND_MODE_RULES = {
         "clad strictly with Page 1 matching cabinet doors and/or drawers."
     ),
     "no_island": (
-        "ISLAND COMPOSITION — STRICTLY NO KITCHEN ISLAND: Do NOT place ANY center island, peninsula, or bar stools anywhere in the room! "
-        "Leave an open, spacious unobstructed oak/stone floor foreground so the full wall run, tall pantry doors, and lower base cabinets/drawers are 100% visible."
+        "ISLAND COMPOSITION — STRICTLY NO KITCHEN ISLAND & GENEROUS LIVING-SPACE DECOR: Do NOT place ANY center island, peninsula, or bar stools blocking the lower cabinets! "
+        "Keep every wall, base cabinet, drawer, and pantry door clearly visible along the cabinetry run, AND BE GENEROUS WITH LIFESTYLE DECOR so the room feels like a rich lived-in luxury European home rather than a bare empty floor: "
+        "place a sculpted oak or travertine round dining table cleanly off to a foreground side/corner with curated designer chairs (never blocking cabinet doors), a large textured woven wool/jute rug warming the oak planks, a tall potted olive/ficus tree by the window, architectural pendant lighting overhead, and abundant curated countertop vignettes (wooden cutting boards, stoneware ceramics, linen towel, espresso station, fresh greenery/fruit bowl)."
     ),
 }
 
@@ -400,6 +401,7 @@ def build_antigravity_scene_prompt(
     has_drawer = any("cekmece" in str(it.get("variation_type") or "").lower() for it in raw_items)
 
     allowed_list: list[str] = []
+    allowed_ratios: list[str] = []
     glazed_locks: list[str] = []
     for it in raw_items:
         vt = str(it.get("variation_type") or "kapak").lower()
@@ -409,6 +411,16 @@ def build_antigravity_scene_prompt(
         h_mm = int(round(float(it.get("height_mm") or vspec["height_mm"])))
         if f"{lbl} ({w_mm}x{h_mm}mm)" not in allowed_list:
             allowed_list.append(f"{lbl} ({w_mm}x{h_mm}mm)")
+            ratio_desc = (
+                f"{lbl}={w_mm}x{h_mm}mm (2:1 wide horizontal drawer ONLY)"
+                if "cekmece" in vt
+                else (
+                    f"{lbl}={w_mm}x{h_mm}mm (full-height slender 2:9 tower panel matching exact Page 1 divider layout)"
+                    if vt in {"boy_kapak", "boy"}
+                    else f"{lbl}={w_mm}x{h_mm}mm (crisp ~2:3 vertical door panel ONLY)"
+                )
+            )
+            allowed_ratios.append(ratio_desc)
         if vt == "4karecam":
             glazed_locks.append(f"{lbl} MUST stay a single {w_mm}x{h_mm}mm frame divided into 2x2 = 4 square panes (NEVER split into 1x2)")
         elif vt == "6karecam":
@@ -419,6 +431,7 @@ def build_antigravity_scene_prompt(
             glazed_locks.append(f"{lbl} ({w_mm}x{h_mm}mm) MUST preserve the EXACT mullion/pane grid seen in Page 1 without splitting or altering pane counts")
 
     allowed_summary = ", ".join(allowed_list) if allowed_list else "Standart Kapak (400x600mm)"
+    ratio_summary = "; ".join(allowed_ratios) if allowed_ratios else "Standart Kapak=400x600mm (~2:3 vertical ONLY)"
     forbidden_parts: list[str] = []
     if not has_tall:
         forbidden_parts.append("NO full-height Boy Kapak tall pantry/tower doors")
@@ -464,12 +477,12 @@ def build_antigravity_scene_prompt(
             "NEVER reduce 3 ridges into 2 ridges, 1 ridge, or a simple Shaker flat border! Keep exact edge spacing, exact moulding tier count, exact fluting, color {color_name} ({color_hex}), and {finish_desc} 100% identical to the model."
         ).format(color_name=color_name, color_hex=color_hex, finish_desc=finish_desc)
         strict_inventory_law = (
-            f"STRICT ALLOWED CABINET INVENTORY ONLY (ZERO OFF-CATALOG DOOR SIZES): "
-            f"Every visible cabinet door and drawer in the kitchen MUST belong EXCLUSIVELY to this Page 1 variation list: [{allowed_summary}]. "
+            f"STRICT ALLOWED CABINET INVENTORY & ASPECT RATIO LOCK (ZERO OFF-CATALOG DOOR SIZES): "
+            f"Every visible cabinet door and drawer in the kitchen MUST belong EXCLUSIVELY to this exact Page 1 module inventory & ratio list: [{ratio_summary}]. "
             f"{forbidden_clause}"
-            f"NEVER invent squashed short square half-height doors above ovens/cooktops/range hoods/fridges, NEVER invent thin narrow pull-out/filler doors, and NEVER fabricate horizontal flip-up upper cabinets or uncatalogued aspect ratios! "
-            f"Leave areas above range hoods or ovens as clean sculptural backsplash/wall or open chimney hood instead of adding off-size short doors. "
-            f"Re-verify before finalizing: every door aspect ratio and glazed pane grid in the kitchen matches Page 1 verbatim."
+            f"NEVER invent 1:1 square doors, extra-wide double/horizontal flip-up doors, squashed half-height over-hood/over-oven/over-fridge doors, or narrow slim filler/spice-rack doors! "
+            f"Never stretch a 2:3 vertical door into a square or shrink a vertical door to fill a short gap — repeat uniform equal-width Page 1 modules only and end runs cleanly with plain plaster/stone wall or open backsplash! "
+            f"Re-verify before finalizing: every single door and drawer aspect ratio matches Page 1 verbatim."
         )
         scene_goal = (
             f"Generate ONE brand-new 1:1 square ultra-photorealistic luxury European kitchen showroom photograph COMPLETELY FROM SCRATCH. "
