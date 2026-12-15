@@ -64,6 +64,85 @@ _ROOM_MOOD_DESCRIPTIONS = {
     ),
 }
 
+_NO_ISLAND_ROOM_DESCRIPTIONS = {
+    "mutfak_01_ada_vitrin": (
+        "Bright modern luxury European straight-wall / L-shaped kitchen with an expansive open oak foreground (NO island), "
+        "upper illuminated glass-front display cabinets matching Page 1 glazed grids, clean marble countertop and backsplash, "
+        "and soft natural daylight pouring from a side floor-to-ceiling window."
+    ),
+    "mutfak_02_loft_mese": (
+        "Warm architectural loft kitchen wall composition with unobstructed wide plank flooring in foreground (NO island), "
+        "clean natural oak & stone counter styling, understated fixtures, soft morning daylight."
+    ),
+    "mutfak_03_ankastre_ada": (
+        "Contemporary architectural built-in oven & pantry tower wall flanking a serene veined stone work counter and base cabinetry "
+        "with an open seamless stone/oak floor foreground (NO island)."
+    ),
+    "mutfak_04_monolitik_nis": (
+        "Monolithic travertine stone niche linear kitchen wall with tall clean vertical proportions, warm indirect cove light, "
+        "and a spacious completely unobstructed foreground floor (NO island)."
+    ),
+    "mutfak_05_simetrik_galeri": (
+        "Symmetrical luxury architectural kitchen elevation featuring tall pantry & built-in oven columns, marble work counter, "
+        "base doors/drawers, and backlit glazed upper cabinets across an expansive open foreground floor (NO center island)."
+    ),
+}
+
+_CAMERA_ANGLE_RULES = {
+    "front": (
+        "CAMERA ANGLE — STRAIGHT-ON FRONTAL ELEVATION: Position camera squarely facing the main cabinetry run perpendicular to the front doors, "
+        "clean symmetrical parallel verticals and horizontals, balanced architectural catalog elevation."
+    ),
+    "three_quarter_right": (
+        "CAMERA ANGLE — RIGHT THREE-QUARTER OBLIQUE PERSPECTIVE: Shoot from a right-hand 3/4 diagonal viewpoint looking gently left "
+        "across the kitchen run so cabinet depth, door reveal shadows, countertop perspective, and flanking walls read clearly."
+    ),
+    "three_quarter_left": (
+        "CAMERA ANGLE — LEFT THREE-QUARTER OBLIQUE PERSPECTIVE: Shoot from a left-hand 3/4 diagonal viewpoint looking gently right "
+        "across the kitchen run so cabinet depth, door reveal shadows, countertop perspective, and flanking walls read clearly."
+    ),
+    "wide_editorial": (
+        "CAMERA ANGLE — WIDE EDITORIAL PERSPECTIVE: Step camera slightly back to capture a sweeping architectural showroom perspective "
+        "showing full-height room volume, wide floor expanse, and complete cabinetry architecture."
+    ),
+}
+
+_ISLAND_MODE_RULES = {
+    "with_island": (
+        "ISLAND COMPOSITION — WITH CENTRAL MARBLE ISLAND: Place a freestanding stone waterfall island cleanly in the mid/foreground "
+        "clad strictly with Page 1 matching cabinet doors and/or drawers."
+    ),
+    "no_island": (
+        "ISLAND COMPOSITION — STRICTLY NO KITCHEN ISLAND: Do NOT place ANY center island, peninsula, or bar stools anywhere in the room! "
+        "Leave an open, spacious unobstructed oak/stone floor foreground so the full wall run, tall pantry doors, and lower base cabinets/drawers are 100% visible."
+    ),
+}
+
+_ATMOSPHERE_RULES = {
+    "daylight_warm": (
+        "ATMOSPHERE & LIGHTING — WARM NATURAL DAYLIGHT: Soft sunbeams through floor-to-ceiling black steel window, honed marble/travertine stone, "
+        "warm natural oak flooring, inviting Architectural Digest daylight tone."
+    ),
+    "bright_nordic": (
+        "ATMOSPHERE & LIGHTING — CRISP NORDIC MINIMALIST: Ultra-bright airy morning daylight, clean chalk-white plaster walls, "
+        "white Carrara marble counters, bleached oak planks, serene serene gallery simplicity."
+    ),
+    "moody_luxury": (
+        "ATMOSPHERE & LIGHTING — EVENING LUXURY SHOWROOM: Dramatic sophisticated ambiance, recessed warm 2700K indirect cove & under-cabinet LED strips, "
+        "deep veined dark Pietra/Calacatta stone accents, subtle brushed brass or matte black fixtures."
+    ),
+    "editorial_loft": (
+        "ATMOSPHERE & LIGHTING — ORGANIC LOFT & TRAVERTINE: Rich tactile natural travertine stone counters and backsplash, "
+        "smoked warm walnut/oak accents, sculpted ceramic vessels, directional golden side sunlight."
+    ),
+}
+
+
+def _adapt_room_mood_for_options(room_key: str, kitchen_island: str) -> str:
+    if kitchen_island == "no_island" and room_key in _NO_ISLAND_ROOM_DESCRIPTIONS:
+        return _NO_ISLAND_ROOM_DESCRIPTIONS[room_key]
+    return _ROOM_MOOD_DESCRIPTIONS.get(room_key, _ROOM_MOOD_DESCRIPTIONS["mutfak_05_simetrik_galeri"])
+
 
 def find_agy_executable(explicit: str | None = None) -> str:
     """Bilgisayardaki resmî Antigravity CLI (agy) yürütücüsünü bulur."""
@@ -295,7 +374,20 @@ def build_antigravity_scene_prompt(
             spec_lines.append(f"- {lbl}: {w_mm} x {h_mm} mm")
             compact_specs.append(f"{lbl}={w_mm}x{h_mm}mm")
 
-    mood_desc = _ROOM_MOOD_DESCRIPTIONS.get(room_key, _ROOM_MOOD_DESCRIPTIONS["mutfak_05_simetrik_galeri"])
+    kitchen_camera = str(meta.get("kitchen_camera") or "front").strip().lower()
+    kitchen_island = str(meta.get("kitchen_island") or "with_island").strip().lower()
+    kitchen_atmosphere = str(meta.get("kitchen_atmosphere") or "daylight_warm").strip().lower()
+    kitchen_custom_prompt = str(meta.get("kitchen_custom_prompt") or "").strip()
+
+    mood_desc = _adapt_room_mood_for_options(room_key, kitchen_island)
+    camera_rule = _CAMERA_ANGLE_RULES.get(kitchen_camera, _CAMERA_ANGLE_RULES["front"])
+    island_rule = _ISLAND_MODE_RULES.get(kitchen_island, _ISLAND_MODE_RULES["with_island"])
+    atmosphere_rule = _ATMOSPHERE_RULES.get(kitchen_atmosphere, _ATMOSPHERE_RULES["daylight_warm"])
+    custom_dir_rule = (
+        f"USER CUSTOM ART DIRECTION (follow strictly alongside exact door geometry & inventory): {kitchen_custom_prompt}."
+        if kitchen_custom_prompt
+        else ""
+    )
     raw_items = list(meta.get("items") or [])
     if not raw_items and piece_refs:
         raw_items = [pit for pit, _ in piece_refs]
@@ -344,7 +436,7 @@ def build_antigravity_scene_prompt(
             f"Create ONE photorealistic architectural close-up kitchen range-hood focal photograph FROM SCRATCH showcasing "
             f"the exact 3D carved hood canopy ({model_code} - {series_name}) seen in the reference image(s), "
             f"mounted over a sleek cooktop and marble backsplash with harmonized cabinetry ({compatible_doors or series_name}). "
-            f"{strict_inventory_law}"
+            f"{camera_rule} {atmosphere_rule} {custom_dir_rule} {strict_inventory_law}"
         )
         aspect_hint = "3:4 portrait or crisp vertical architectural framing (>=1024px wide)"
     else:
@@ -381,7 +473,9 @@ def build_antigravity_scene_prompt(
         )
         scene_goal = (
             f"Generate ONE brand-new 1:1 square ultra-photorealistic luxury European kitchen showroom photograph COMPLETELY FROM SCRATCH. "
-            f"Layout & lighting mood: {mood_desc} "
+            f"{camera_rule} {island_rule} {atmosphere_rule} "
+            f"Base architectural mood: {mood_desc} "
+            f"{custom_dir_rule} "
             f"{strict_inventory_law} "
             f"{fidelity_law} "
             f"{glazed_rule} {tall_rule} {drawer_rule} Handles: {handle_desc}."
@@ -397,6 +491,7 @@ TASK (be fast and direct; do NOT create markdown reports or extra files):
 
 2. Specs for {model_code} ({series_name} | {series_group}):
 - Color & Finish: {color_name} ({color_hex}), {finish_desc}, {handle_desc}
+- Scene Direction: Camera={kitchen_camera} | Island={kitchen_island} | Atmosphere={kitchen_atmosphere}{(' | Custom=' + kitchen_custom_prompt) if kitchen_custom_prompt else ''}
 - STRICT ALLOWED INVENTORY: {allowed_summary}
 {('- Notes: ' + notes + chr(10)) if notes else ''}- Variations (mm):
 {chr(10).join(spec_lines)}

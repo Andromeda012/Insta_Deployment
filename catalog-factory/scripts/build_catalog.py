@@ -36,15 +36,34 @@ from config import (
     VARIATION_SPECS,
 )
 
-# Yalnızca HTML attribute içinde güvenli (tek tırnaklı) font yığınları
+# Yalnızca HTML attribute içinde güvenli (tek tırnaklı) editoryal font yığınları
 SAFE_FONT_STACKS = {
-    "Segoe UI": "'Segoe UI', Inter, Arial, sans-serif",
-    "Bahnschrift": "Bahnschrift, 'Roboto Condensed', 'Segoe UI', Arial, sans-serif",
-    "Georgia": "Georgia, 'Times New Roman', serif",
+    "Plus Jakarta Sans": "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+    "Cormorant Garamond": "'Cormorant Garamond', Georgia, 'Times New Roman', serif",
+    "Segoe UI": "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+    "Bahnschrift": "Bahnschrift, 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+    "Georgia": "'Cormorant Garamond', Georgia, 'Times New Roman', serif",
     "Times New Roman": "'Times New Roman', Georgia, serif",
-    "Trebuchet MS": "'Trebuchet MS', 'Segoe UI', Arial, sans-serif",
+    "Trebuchet MS": "'Plus Jakarta Sans', 'Trebuchet MS', 'Segoe UI', Arial, sans-serif",
     "Consolas": "Consolas, 'Courier New', monospace",
 }
+
+
+def _build_embedded_font_face_css() -> str:
+    """catalog-factory/assets/fonts altındaki WOFF2 fontları çevrimdışı PDF için @font-face olarak bağlar."""
+    fonts_dir = LOGO_PATH.parent / "fonts"
+    if not fonts_dir.exists():
+        return ""
+    css_chunks: list[str] = []
+    for css_name in ("plus-jakarta-sans.css", "cormorant-garamond.css"):
+        css_file = fonts_dir / css_name
+        if not css_file.exists():
+            continue
+        raw = css_file.read_text(encoding="utf-8", errors="ignore")
+        for woff in fonts_dir.glob("*.woff2"):
+            raw = raw.replace(f"url('{woff.name}')", f"url('{woff.resolve().as_uri()}')")
+        css_chunks.append(raw)
+    return "\n".join(css_chunks)
 
 
 def encode_image_data_uri(path: Path) -> str:
@@ -56,9 +75,43 @@ def encode_image_data_uri(path: Path) -> str:
     return f"data:{mime};base64,{b64}"
 
 
+def encode_kitchen_logo_data_uri(path: Path) -> str:
+    """Logo çevresindeki boş beyaz kenarları kırparak mutfak köşesinde zarif ve kompakt görünmesini sağlar."""
+    if not path or not path.exists() or not path.is_file():
+        return ""
+    try:
+        import io
+        from PIL import Image
+
+        im = Image.open(path).convert("RGBA")
+        px = im.load()
+        w, h = im.size
+        min_x, min_y, max_x, max_y = w, h, -1, -1
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = px[x, y]
+                if a > 20 and (r < 245 or g < 245 or b < 245):
+                    if x < min_x:
+                        min_x = x
+                    if x > max_x:
+                        max_x = x
+                    if y < min_y:
+                        min_y = y
+                    if y > max_y:
+                        max_y = y
+        if max_x > min_x and max_y > min_y:
+            pad = max(4, int(round(min(max_x - min_x, max_y - min_y) * 0.04)))
+            im = im.crop((max(0, min_x - pad), max(0, min_y - pad), min(w, max_x + pad + 1), min(h, max_y + pad + 1)))
+        buf = io.BytesIO()
+        im.save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        return encode_image_data_uri(path)
+
+
 def font_css(name: str | None) -> str:
-    clean = str(name or "Segoe UI").strip()
-    return SAFE_FONT_STACKS.get(clean, SAFE_FONT_STACKS["Segoe UI"])
+    clean = str(name or "Plus Jakarta Sans").strip()
+    return SAFE_FONT_STACKS.get(clean, SAFE_FONT_STACKS["Plus Jakarta Sans"])
 
 
 def resolve_semantic_slot_indices(layout: dict, items: list[dict], custom_override: bool = False) -> dict:
@@ -384,9 +437,9 @@ def render_designed_page_html(
 
         if kind == "finishes_box":
             ff = font_css(el.get("font_family"))
-            fsize = float(el.get("font_size_pt") or 8.8)
-            col = html.escape(str(el.get("color") or "#1E293B"))
-            accent = html.escape(str(el.get("accent_color") or "#1B2A4A"))
+            fsize = float(el.get("font_size_pt") or 8.4)
+            col = html.escape(str(el.get("color") or "#1C1E22"))
+            accent = html.escape(str(el.get("accent_color") or "#23262C"))
             ldir = "row" if str(el.get("layout_dir") or "column") == "row" else "column"
             finishes = meta.get("finishes") or {}
             rows = [
@@ -394,9 +447,10 @@ def render_designed_page_html(
                 ("Soft Touch", bool(finishes.get("soft_touch", True))),
                 ("Hareli", bool(finishes.get("hareli", False))),
             ]
+            tick_svg = '<svg viewBox="0 0 10 10" width="76%" height="76%"><path d="M1.8 5.2L4.2 7.5L8.4 2.6" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
             items_html = "".join(
-                f'<div class="finish-item">'
-                f'  <span class="check-box {"checked" if ch else ""}" style="{"background:" + accent + ";border-color:" + accent + ";" if ch else ""}">{"✓" if ch else ""}</span>'
+                f'<div class="finish-item {"is-active" if ch else "is-muted"}">'
+                f'  <span class="check-box {"checked" if ch else ""}" style="{"background:" + accent + ";border-color:" + accent + ";" if ch else ""}">{tick_svg if ch else ""}</span>'
                 f'  <span>{html.escape(lbl)}</span>'
                 f'</div>'
                 for lbl, ch in rows
@@ -470,13 +524,21 @@ def render_kitchen_fullpage_html(
     page_number: int,
     page_dom_id: str,
 ) -> str:
-    """Şablon A'nın gerçekçi mutfak ortamı (210×210 mm tam kare showroom) sayfasını üretir."""
-    series_name = str(meta.get("series_name") or meta.get("model_code") or "Kapak")
+    """Şablon A'nın gerçekçi mutfak ortamı (210×210 mm tam kare showroom) sayfasını zarif editoryal mizanpajla üretir."""
+    series_name = str(meta.get("series_name") or meta.get("model_code") or "Kapak").strip()
+    color_name = str(meta.get("color_name") or "soft gri").strip()
+    is_right_page = page_dom_id == "page-right"
+    folio_cls = "folio-right" if is_right_page else "folio-left"
     return f"""
   <section class="catalog-page" id="{html.escape(page_dom_id)}">
     <img class="full-kitchen-bg" src="{kitchen_uri}" alt="{html.escape(series_name)} Mutfak Sahnesi" />
     {f'<div class="kitchen-logo-badge"><img src="{logo_uri}" alt="Global Kapak" /></div>' if logo_uri else ''}
-    <div class="kitchen-page-no">{int(page_number):02d}</div>
+    <div class="kitchen-bottom-scrim"></div>
+    <div class="kitchen-folio {folio_cls}">
+      <span class="folio-num">{int(page_number):02d}</span>
+      <span class="folio-sep"></span>
+      <span class="folio-meta">{html.escape(series_name.lower())} &bull; {html.escape(color_name.lower())}</span>
+    </div>
   </section>"""
 
 
@@ -491,6 +553,7 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
     )
     kitchen_uri = encode_image_data_uri(resolve_kitchen_image_path(meta, out_dir)) if (not force_page1_only and (needs_kitchen or tpl_type == "C")) else ""
     logo_uri = encode_image_data_uri(LOGO_PATH)
+    kitchen_logo_uri = encode_kitchen_logo_data_uri(LOGO_PATH)
 
     layout = load_active_layout(meta)
     layout = ensure_all_items_have_slots(layout, items, tpl_type)
@@ -503,11 +566,11 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
         pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
     elif tpl_type == "A" and needs_kitchen:
         if page_order == "kitchen_first":
-            pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, logo_uri, page_1_no, "page-left"))
+            pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, kitchen_logo_uri, page_1_no, "page-left"))
             pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_2_no, "page-right"))
         else:
             pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
-            pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, logo_uri, page_2_no, "page-right"))
+            pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, kitchen_logo_uri, page_2_no, "page-right"))
     else:
         # Şablon A (<4 varyasyon) ve Şablon B, C, D: Tek kare sayfa (210×210 mm)
         pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
@@ -516,6 +579,7 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
     ph_mm = float(CATALOG_PAGE_MM["height"])
     model_code = str(meta.get("model_code") or "GKM")
     series_name = str(meta.get("series_name") or model_code)
+    fonts_css = _build_embedded_font_face_css()
 
     return f"""<!DOCTYPE html>
 <html lang="tr">
@@ -523,6 +587,7 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
   <meta charset="UTF-8" />
   <title>{html.escape(model_code)} — {html.escape(series_name)} Kare Katalog</title>
   <style>
+{fonts_css}
     @page {{
       size: {pw_mm:.0f}mm {ph_mm:.0f}mm;
       margin: 0;
@@ -535,8 +600,8 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
     html, body {{
       width: {pw_mm:.0f}mm;
       background: #ffffff;
-      font-family: "Segoe UI", Arial, sans-serif;
-      color: #0F172A;
+      font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif;
+      color: #1C1E22;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }}
@@ -566,24 +631,24 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
     .el-text {{
       display: flex;
       align-items: center;
-      line-height: 1.25;
+      line-height: 1.42;
       word-break: break-word;
     }}
     .el-swatch {{
       display: flex;
       align-items: center;
-      gap: 2.5mm;
+      gap: 2.8mm;
     }}
     .swatch-box {{
-      width: 5.5mm;
-      height: 5.5mm;
-      border-radius: 1.2mm;
-      border: 0.35mm solid #94A3B8;
+      width: 5.0mm;
+      height: 5.0mm;
+      border-radius: 1.0mm;
+      border: 0.26mm solid rgba(28, 30, 34, 0.22);
       flex-shrink: 0;
     }}
     .el-finishes {{
       display: flex;
-      gap: 2mm 4mm;
+      gap: 2.1mm 4mm;
       flex-wrap: wrap;
       justify-content: flex-start;
       align-items: flex-start;
@@ -591,20 +656,23 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
     .finish-item {{
       display: inline-flex;
       align-items: center;
-      gap: 2mm;
-      font-weight: 600;
+      gap: 2.1mm;
+      font-weight: 500;
       white-space: nowrap;
+      color: #1C1E22;
+    }}
+    .finish-item.is-muted {{
+      color: #7C818A;
+      font-weight: 400;
     }}
     .check-box {{
-      width: 4mm;
-      height: 4mm;
-      border: 0.38mm solid #334155;
-      border-radius: 0.7mm;
+      width: 3.4mm;
+      height: 3.4mm;
+      border: 0.28mm solid #A1A7B3;
+      border-radius: 0.65mm;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 7.5pt;
-      font-weight: 800;
       line-height: 1;
       color: #ffffff;
       background: #ffffff;
@@ -637,21 +705,24 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
       font-size: 9pt;
     }}
 
-    /* Teknik Ölçü ve İsim Çizgileri */
+    /* Teknik Ölçü ve İsim Çizgileri — Editoryal Mimari Çizgi Stili */
     .co-wrap {{
       position: absolute;
       pointer-events: none;
     }}
     .co-label {{
       white-space: nowrap;
-      line-height: 1.15;
+      line-height: 1.22;
     }}
     .co-tr, .co-code {{
-      font-weight: 700;
+      font-weight: 600;
+      color: #1C1E22;
+      letter-spacing: 0.01em;
     }}
     .co-en, .co-sub {{
-      font-weight: 500;
-      color: #64748B;
+      font-weight: 400;
+      color: #7C818A;
+      margin-top: 0.35mm;
     }}
     .co-bottom {{
       top: calc(100% + 1.8mm);
@@ -661,14 +732,14 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 1mm;
+      gap: 1.1mm;
     }}
     .co-bracket-h {{
       width: 72%;
-      height: 1.5mm;
-      border-top: 0.35mm solid #1E293B;
-      border-left: 0.35mm solid #1E293B;
-      border-right: 0.35mm solid #1E293B;
+      height: 1.4mm;
+      border-top: 0.22mm solid #B8BEC8;
+      border-left: 0.22mm solid #B8BEC8;
+      border-right: 0.22mm solid #B8BEC8;
     }}
     .co-top {{
       bottom: calc(100% + 1.8mm);
@@ -677,9 +748,9 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
       text-align: center;
     }}
     .co-left {{
-      top: 4%;
-      bottom: 4%;
-      right: calc(100% + 2.2mm);
+      top: 5%;
+      bottom: 5%;
+      right: calc(100% + 2.4mm);
       display: flex;
       align-items: center;
       justify-content: flex-end;
@@ -687,27 +758,28 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
     .co-left .co-bracket-v {{
       width: 0;
       height: 100%;
-      border-right: 0.28mm solid #94A3B8;
+      border-right: 0.22mm solid #C7CCD4;
       order: 3;
     }}
     .co-left .co-dot {{
-      width: 1.55mm;
-      height: 1.55mm;
+      width: 1.45mm;
+      height: 1.45mm;
       border-radius: 50%;
-      background: #475569;
+      background: #FFFFFF;
+      border: 0.36mm solid #363A43;
       order: 2;
-      margin-right: -0.92mm;
+      margin-right: -0.84mm;
       z-index: 2;
     }}
     .co-left .co-label {{
       order: 1;
       text-align: center;
-      margin-right: 2.0mm;
+      margin-right: 2.2mm;
     }}
     .co-right {{
-      top: 4%;
-      bottom: 4%;
-      left: calc(100% + 2.4mm);
+      top: 5%;
+      bottom: 5%;
+      left: calc(100% + 2.6mm);
       display: flex;
       align-items: center;
       justify-content: flex-start;
@@ -715,25 +787,26 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
     .co-right .co-bracket-v {{
       width: 0;
       height: 100%;
-      border-left: 0.28mm solid #94A3B8;
+      border-left: 0.22mm solid #C7CCD4;
       order: 1;
     }}
     .co-right .co-dot {{
-      width: 1.55mm;
-      height: 1.55mm;
+      width: 1.45mm;
+      height: 1.45mm;
       border-radius: 50%;
-      background: #475569;
+      background: #FFFFFF;
+      border: 0.36mm solid #363A43;
       order: 2;
-      margin-left: -0.92mm;
+      margin-left: -0.84mm;
       z-index: 2;
     }}
     .co-right .co-label {{
       order: 3;
       text-align: left;
-      margin-left: 2.2mm;
+      margin-left: 2.4mm;
     }}
 
-    /* Mutfak Tam Sayfa (Şablon A 2. Sayfa) */
+    /* Mutfak Tam Sayfa (Şablon A 2. Sayfa — Editoryal Dergi Görünümü) */
     .full-kitchen-bg {{
       position: absolute;
       inset: 0;
@@ -744,33 +817,70 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
     }}
     .kitchen-logo-badge {{
       position: absolute;
-      top: 9mm;
-      left: 9mm;
-      background: rgba(255, 255, 255, 0.92);
-      padding: 2.8mm 4.2mm;
-      border-radius: 2.5mm;
-      box-shadow: 0 3mm 9mm rgba(15, 23, 42, 0.16);
+      top: 7.5mm;
+      left: 8mm;
+      background: rgba(255, 255, 255, 0.78);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      border: 0.22mm solid rgba(255, 255, 255, 0.68);
+      padding: 1.8mm 3.0mm;
+      border-radius: 1.2mm;
+      box-shadow: 0 2mm 6mm rgba(15, 18, 24, 0.10);
       display: inline-flex;
       align-items: center;
       justify-content: center;
     }}
     .kitchen-logo-badge img {{
-      height: 12.5mm;
+      height: 7.8mm;
       width: auto;
       display: block;
+      mix-blend-mode: multiply;
     }}
-    .kitchen-page-no {{
+    .kitchen-bottom-scrim {{
       position: absolute;
-      left: 9mm;
-      bottom: 8mm;
-      background: rgba(15, 23, 42, 0.80);
-      color: #ffffff;
-      font-family: "Bahnschrift", "Segoe UI", sans-serif;
-      font-size: 10.5pt;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      padding: 1.6mm 4mm;
-      border-radius: 1.8mm;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 22mm;
+      background: linear-gradient(to top, rgba(14, 16, 20, 0.34), rgba(14, 16, 20, 0));
+      pointer-events: none;
+    }}
+    .kitchen-folio {{
+      position: absolute;
+      bottom: 7.5mm;
+      display: inline-flex;
+      align-items: center;
+      gap: 2.8mm;
+      color: rgba(255, 255, 255, 0.94);
+      text-shadow: 0 0.4mm 1.5mm rgba(0, 0, 0, 0.42);
+      pointer-events: none;
+    }}
+    .kitchen-folio.folio-left {{
+      left: 8.5mm;
+    }}
+    .kitchen-folio.folio-right {{
+      right: 8.5mm;
+      flex-direction: row-reverse;
+    }}
+    .kitchen-folio .folio-num {{
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-size: 13pt;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      line-height: 1;
+    }}
+    .kitchen-folio .folio-sep {{
+      width: 0.24mm;
+      height: 3.4mm;
+      background: rgba(255, 255, 255, 0.52);
+    }}
+    .kitchen-folio .folio-meta {{
+      font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif;
+      font-size: 7.2pt;
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      text-transform: lowercase;
+      color: rgba(255, 255, 255, 0.90);
     }}
     .piece-slot-flex {{
       width: 100%;
@@ -1013,6 +1123,7 @@ def render_page1_preview_only(series_json_path: Path, out_dir: Path) -> Path:
         try:
             page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=2)
             page.goto(html_path.resolve().as_uri(), wait_until="load")
+            page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
             page.locator("#page-left").screenshot(path=str(left_png))
         finally:
             browser.close()
@@ -1047,6 +1158,7 @@ def build_series_catalog_pdf(series_json_path: Path, out_dir: Path) -> Path:
         try:
             page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=2)
             page.goto(html_path.resolve().as_uri(), wait_until="load")
+            page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
             page.pdf(
                 path=str(pdf_path),
                 width=w_mm,

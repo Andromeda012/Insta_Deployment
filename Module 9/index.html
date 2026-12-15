@@ -7,7 +7,7 @@
   <script src="/js/clerk-module-guard.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     :root {
       --bg: #0b0e14;
@@ -1295,6 +1295,45 @@
             </div>
             <div id="cfHoodImageStatus" style="margin-top:4px;color:var(--muted);">Hazır fotoğraf yüklenmedi — seçili Davlumbaz Mutfak Şablonu kullanılacak.</div>
             <input type="file" id="cfHoodImageInput" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="handleCatalogHoodImageSelect(this.files[0])">
+          </div>
+
+          <div id="cfSceneControlsBox" style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="font-size:12px;color:var(--gold);">🎥 2. Sayfa Sahne, Ada &amp; Kamera Kontrolü (AI)</strong>
+            </div>
+            <div class="cf-form-pair">
+              <div class="field" style="margin:0;">
+                <label for="cfKitchenCamera">Kamera Açısı / Çekim Yönü</label>
+                <select id="cfKitchenCamera" class="select">
+                  <option value="front">Tam Önden (Simetrik Cephe)</option>
+                  <option value="three_quarter_right">Sağ Çapraz (3/4 Derinlik)</option>
+                  <option value="three_quarter_left">Sol Çapraz (3/4 Derinlik)</option>
+                  <option value="wide_editorial">Geniş Galeri Perspektifi</option>
+                </select>
+              </div>
+              <div class="field" style="margin:0;" id="cfKitchenIslandWrap">
+                <label for="cfKitchenIsland">Mutfak Adası</label>
+                <select id="cfKitchenIsland" class="select">
+                  <option value="with_island">Adalı (Ortada Mermer Ada Tezgâh)</option>
+                  <option value="no_island">Adasız (Düz / L-Tipi Açık Zemin)</option>
+                </select>
+              </div>
+            </div>
+            <div class="cf-form-pair">
+              <div class="field" style="margin:0;">
+                <label for="cfKitchenAtmosphere">Mekân Tonu &amp; Işıklandırma</label>
+                <select id="cfKitchenAtmosphere" class="select">
+                  <option value="daylight_warm">Sıcak Doğal Gün Işığı</option>
+                  <option value="bright_nordic">Ferah Beyaz &amp; İskandinav</option>
+                  <option value="moody_luxury">Akşam / Lüks Galeri LED</option>
+                  <option value="editorial_loft">Sıcak Meşe &amp; Doğal Traverten</option>
+                </select>
+              </div>
+              <div class="field" style="margin:0;">
+                <label for="cfKitchenCustomPrompt">Özel Sahne İsteği (İsteğe Bağlı)</label>
+                <input type="text" id="cfKitchenCustomPrompt" class="input" placeholder="Örn: Vitrin içi sıcak LED, yerde açık meşe parke...">
+              </div>
+            </div>
           </div>
 
           <div class="cf-room-preview-wrap" style="display:none;">
@@ -4434,6 +4473,26 @@ window.downloadCatalogKitZip = async function () {
       { path: 'scripts/comfy_generate.py', url: '/catalog-factory/scripts/comfy_generate.py', binary: false },
       { path: 'scripts/build_catalog.py', url: '/catalog-factory/scripts/build_catalog.py', binary: false },
       { path: 'assets/logo.png', url: '/catalog-factory/assets/logo.png', binary: true },
+      { path: 'assets/fonts/cormorant-garamond.css', url: '/catalog-factory/assets/fonts/cormorant-garamond.css', binary: false },
+      { path: 'assets/fonts/cormorant-garamond-latin-italic-400.woff2', url: '/catalog-factory/assets/fonts/cormorant-garamond-latin-italic-400.woff2', binary: true },
+      { path: 'assets/fonts/cormorant-garamond-latin-normal-400.woff2', url: '/catalog-factory/assets/fonts/cormorant-garamond-latin-normal-400.woff2', binary: true },
+      { path: 'assets/fonts/cormorant-garamond-latin-normal-500.woff2', url: '/catalog-factory/assets/fonts/cormorant-garamond-latin-normal-500.woff2', binary: true },
+      { path: 'assets/fonts/cormorant-garamond-latin-normal-600.woff2', url: '/catalog-factory/assets/fonts/cormorant-garamond-latin-normal-600.woff2', binary: true },
+      { path: 'assets/fonts/cormorant-garamond-latin-ext-italic-400.woff2', url: '/catalog-factory/assets/fonts/cormorant-garamond-latin-ext-italic-400.woff2', binary: true },
+      { path: 'assets/fonts/cormorant-garamond-latin-ext-normal-400.woff2', url: '/catalog-factory/assets/fonts/cormorant-garamond-latin-ext-normal-400.woff2', binary: true },
+      { path: 'assets/fonts/cormorant-garamond-latin-ext-normal-500.woff2', url: '/catalog-factory/assets/fonts/cormorant-garamond-latin-ext-normal-500.woff2', binary: true },
+      { path: 'assets/fonts/cormorant-garamond-latin-ext-normal-600.woff2', url: '/catalog-factory/assets/fonts/cormorant-garamond-latin-ext-normal-600.woff2', binary: true },
+      { path: 'assets/fonts/plus-jakarta-sans.css', url: '/catalog-factory/assets/fonts/plus-jakarta-sans.css', binary: false },
+      { path: 'assets/fonts/plus-jakarta-sans-latin-normal-300.woff2', url: '/catalog-factory/assets/fonts/plus-jakarta-sans-latin-normal-300.woff2', binary: true },
+      { path: 'assets/fonts/plus-jakarta-sans-latin-normal-400.woff2', url: '/catalog-factory/assets/fonts/plus-jakarta-sans-latin-normal-400.woff2', binary: true },
+      { path: 'assets/fonts/plus-jakarta-sans-latin-normal-500.woff2', url: '/catalog-factory/assets/fonts/plus-jakarta-sans-latin-normal-500.woff2', binary: true },
+      { path: 'assets/fonts/plus-jakarta-sans-latin-normal-600.woff2', url: '/catalog-factory/assets/fonts/plus-jakarta-sans-latin-normal-600.woff2', binary: true },
+      { path: 'assets/fonts/plus-jakarta-sans-latin-normal-700.woff2', url: '/catalog-factory/assets/fonts/plus-jakarta-sans-latin-normal-700.woff2', binary: true },
+      { path: 'assets/fonts/plus-jakarta-sans-latin-ext-normal-300.woff2', url: '/catalog-factory/assets/fonts/plus-jakarta-sans-latin-ext-normal-300.woff2', binary: true },
+      { path: 'assets/fonts/plus-jakarta-sans-latin-ext-normal-400.woff2', url: '/catalog-factory/assets/fonts/plus-jakarta-sans-latin-ext-normal-400.woff2', binary: true },
+      { path: 'assets/fonts/plus-jakarta-sans-latin-ext-normal-500.woff2', url: '/catalog-factory/assets/fonts/plus-jakarta-sans-latin-ext-normal-500.woff2', binary: true },
+      { path: 'assets/fonts/plus-jakarta-sans-latin-ext-normal-600.woff2', url: '/catalog-factory/assets/fonts/plus-jakarta-sans-latin-ext-normal-600.woff2', binary: true },
+      { path: 'assets/fonts/plus-jakarta-sans-latin-ext-normal-700.woff2', url: '/catalog-factory/assets/fonts/plus-jakarta-sans-latin-ext-normal-700.woff2', binary: true },
       { path: 'templates/sample_door_master.stl', url: '/catalog-factory/templates/sample_door_master.stl', binary: true },
       { path: 'input_series/GKM-101_Ozel-Seri-1/kapak.stl', url: '/catalog-factory/input_series/GKM-101_Ozel-Seri-1/kapak.stl', binary: true },
       { path: 'templates/rooms/mutfak_01_ada_vitrin.jpg', url: '/catalog-factory/templates/rooms/mutfak_01_ada_vitrin.jpg', binary: true },
@@ -4504,7 +4563,7 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.15-v12';
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.15-v13';
 const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
 const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
@@ -4666,17 +4725,19 @@ const CF_ROOM_STYLE = {
   sol: CF_VAR_MAP.sol
 };
 
-const CF_SAFE_FONTS = ['Segoe UI', 'Bahnschrift', 'Georgia', 'Times New Roman', 'Trebuchet MS', 'Consolas'];
+const CF_SAFE_FONTS = ['Plus Jakarta Sans', 'Cormorant Garamond', 'Segoe UI', 'Bahnschrift', 'Georgia', 'Times New Roman', 'Trebuchet MS', 'Consolas'];
 const cfFontCss = f => {
   const map = {
-    'Segoe UI': '"Segoe UI", Arial, sans-serif',
-    'Bahnschrift': '"Bahnschrift", "Segoe UI", Arial, sans-serif',
-    'Georgia': 'Georgia, serif',
-    'Times New Roman': '"Times New Roman", serif',
-    'Trebuchet MS': '"Trebuchet MS", sans-serif',
+    'Plus Jakarta Sans': '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif',
+    'Cormorant Garamond': '"Cormorant Garamond", Georgia, "Times New Roman", serif',
+    'Segoe UI': '"Segoe UI", "Plus Jakarta Sans", Arial, sans-serif',
+    'Bahnschrift': '"Bahnschrift", "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif',
+    'Georgia': 'Georgia, "Cormorant Garamond", serif',
+    'Times New Roman': '"Times New Roman", Georgia, serif',
+    'Trebuchet MS': '"Trebuchet MS", "Plus Jakarta Sans", sans-serif',
     'Consolas': 'Consolas, monospace'
   };
-  return map[f] || map['Segoe UI'];
+  return map[f] || map['Plus Jakarta Sans'];
 };
 
 let cfTemplateType = 'A';
@@ -5059,6 +5120,8 @@ window.selectCatalogTemplateType = function (tpl) {
   if (metaExtraWrap) metaExtraWrap.style.display = (isC || isD) ? 'grid' : 'none';
   if (add4Btn) add4Btn.style.display = isB ? 'inline-block' : 'none';
   if (hoodUploadWrap) hoodUploadWrap.style.display = isC ? 'block' : 'none';
+  const islandWrap = document.getElementById('cfKitchenIslandWrap');
+  if (islandWrap) islandWrap.style.display = isC ? 'none' : 'block';
   if (roomLabel) {
     roomLabel.textContent = isC
       ? '🏠 Yakın Odak Davlumbaz Atmosferi (Antigravity Sıfırdan Üretir)'
@@ -5173,6 +5236,10 @@ function readCatalogFormMeta() {
   const handleStyle = String(document.getElementById('cfHandleStyle')?.value || 'none').trim();
   const compatibleDoors = String(document.getElementById('cfCompatibleDoors')?.value || '').trim();
   const notes = String(document.getElementById('cfNotesInput')?.value || '').trim();
+  const kitchenCamera = String(document.getElementById('cfKitchenCamera')?.value || 'front').trim();
+  const kitchenIsland = String(document.getElementById('cfKitchenIsland')?.value || 'with_island').trim();
+  const kitchenAtmosphere = String(document.getElementById('cfKitchenAtmosphere')?.value || 'daylight_warm').trim();
+  const kitchenCustomPrompt = String(document.getElementById('cfKitchenCustomPrompt')?.value || '').trim();
   const force = Boolean(document.getElementById('cfForce')?.checked);
   const finishes = {
     parlak: Boolean(document.getElementById('cfFinishParlak')?.checked),
@@ -5193,6 +5260,10 @@ function readCatalogFormMeta() {
     handleStyle,
     compatibleDoors,
     notes,
+    kitchenCamera,
+    kitchenIsland,
+    kitchenAtmosphere,
+    kitchenCustomPrompt,
     force,
     finishes
   };
@@ -5512,8 +5583,8 @@ function renderLayoutEditorStage() {
         ['Hareli', form.finishes.hareli]
       ];
       div.innerHTML = rows.map(([lbl, ch]) => `
-        <span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;">
-          <span style="width:14px;height:14px;border:1.4px solid #334155;border-radius:2.5px;display:inline-flex;align-items:center;justify-content:center;font-size:10px;background:${ch ? (el.accent_color || '#1B2A4A') : '#fff'};color:#fff;">${ch ? '✓' : ''}</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:${ch ? '#1C1E22' : '#7C818A'};font-weight:${ch ? '500' : '400'};">
+          <span style="width:12px;height:12px;border:1.2px solid ${ch ? (el.accent_color || '#23262C') : '#A1A7B3'};border-radius:2.5px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;background:${ch ? (el.accent_color || '#23262C') : '#fff'};color:#fff;">${ch ? '✓' : ''}</span>
           <span>${lbl}</span>
         </span>`).join('');
     } else if (el.kind === 'image') {
@@ -5647,6 +5718,8 @@ function renderLayoutEditorInspector() {
       </label>
       <label class="cf-le-label">Kalınlık
         <select class="select" style="padding:4px 6px;font-size:11.5px;" onchange="updateSelectedLayoutEl('font_weight', Number(this.value))">
+          <option value="300" ${Number(el.font_weight) === 300 ? 'selected' : ''}>İnce (300)</option>
+          <option value="400" ${Number(el.font_weight) === 400 ? 'selected' : ''}>Zarif (400)</option>
           <option value="500" ${Number(el.font_weight) === 500 ? 'selected' : ''}>Normal (500)</option>
           <option value="600" ${Number(el.font_weight) === 600 ? 'selected' : ''}>Yarı Kalın (600)</option>
           <option value="700" ${Number(el.font_weight) === 700 ? 'selected' : ''}>Kalın (700)</option>
@@ -6339,6 +6412,10 @@ window.downloadCatalogSeriesInputZip = async function () {
     page_start_number: form.pageStartNumber,
     compatible_doors: form.compatibleDoors,
     notes: form.notes,
+    kitchen_camera: form.kitchenCamera,
+    kitchen_island: form.kitchenIsland,
+    kitchen_atmosphere: form.kitchenAtmosphere,
+    kitchen_custom_prompt: form.kitchenCustomPrompt,
     items: metaItems
   };
   if (hoodFname) metaOut.hood_image = hoodFname;
@@ -6594,6 +6671,10 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
       pageOrder: form.pageOrder,
       compatibleDoors: form.compatibleDoors,
       notes: form.notes,
+      kitchenCamera: form.kitchenCamera,
+      kitchenIsland: form.kitchenIsland,
+      kitchenAtmosphere: form.kitchenAtmosphere,
+      kitchenCustomPrompt: form.kitchenCustomPrompt,
       hoodImageBase64: (!onlyPdf && cfCustomHoodDataUrl) ? cfCustomHoodDataUrl : '',
       customLayout: cfWorkingCustomLayout,
       roomTemplate: form.roomTemplate,

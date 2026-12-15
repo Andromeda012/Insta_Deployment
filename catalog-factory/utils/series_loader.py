@@ -367,6 +367,10 @@ def resolve_series_metadata(
         "page_order": DEFAULT_SERIES_CONFIG["page_order"],
         "compatible_doors": "",
         "notes": "",
+        "kitchen_camera": "front",
+        "kitchen_island": "with_island",
+        "kitchen_atmosphere": "daylight_warm",
+        "kitchen_custom_prompt": "",
         "hood_image": "",
         "custom_layout": None,
         "piece_transforms": {},
@@ -393,6 +397,10 @@ def resolve_series_metadata(
             "page_order",
             "compatible_doors",
             "notes",
+            "kitchen_camera",
+            "kitchen_island",
+            "kitchen_atmosphere",
+            "kitchen_custom_prompt",
             "hood_image",
         ):
             if raw_meta.get(k) is not None and str(raw_meta.get(k)).strip() != "":

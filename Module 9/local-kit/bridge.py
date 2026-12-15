@@ -1206,7 +1206,7 @@ def inspect_agy_cli_local() -> dict:
     return {"agy_ready": True, "agy_installed": True, "agy_logged_in": logged_in, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.15-v12"
+CATALOG_BRIDGE_VERSION = "2026.12.15-v13"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -2127,6 +2127,10 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         "page_order": str(body.get("pageOrder") or "variations_first").strip(),
                         "compatible_doors": str(body.get("compatibleDoors") or "").strip(),
                         "notes": str(body.get("notes") or "").strip(),
+                        "kitchen_camera": str(body.get("kitchenCamera") or "front").strip(),
+                        "kitchen_island": str(body.get("kitchenIsland") or "with_island").strip(),
+                        "kitchen_atmosphere": str(body.get("kitchenAtmosphere") or "daylight_warm").strip(),
+                        "kitchen_custom_prompt": str(body.get("kitchenCustomPrompt") or "").strip(),
                     }
                     if hood_filename:
                         meta_override["hood_image"] = hood_filename
@@ -2198,6 +2202,26 @@ _KIT_SYNC_FILES = (
     "templates/layouts/b_4lu_model_grid.json",
     "templates/layouts/c_davlumbaz_odak.json",
     "templates/layouts/d_teknik_aksesuar_grid.json",
+    "assets/fonts/cormorant-garamond.css",
+    "assets/fonts/cormorant-garamond-latin-italic-400.woff2",
+    "assets/fonts/cormorant-garamond-latin-normal-400.woff2",
+    "assets/fonts/cormorant-garamond-latin-normal-500.woff2",
+    "assets/fonts/cormorant-garamond-latin-normal-600.woff2",
+    "assets/fonts/cormorant-garamond-latin-ext-italic-400.woff2",
+    "assets/fonts/cormorant-garamond-latin-ext-normal-400.woff2",
+    "assets/fonts/cormorant-garamond-latin-ext-normal-500.woff2",
+    "assets/fonts/cormorant-garamond-latin-ext-normal-600.woff2",
+    "assets/fonts/plus-jakarta-sans.css",
+    "assets/fonts/plus-jakarta-sans-latin-normal-300.woff2",
+    "assets/fonts/plus-jakarta-sans-latin-normal-400.woff2",
+    "assets/fonts/plus-jakarta-sans-latin-normal-500.woff2",
+    "assets/fonts/plus-jakarta-sans-latin-normal-600.woff2",
+    "assets/fonts/plus-jakarta-sans-latin-normal-700.woff2",
+    "assets/fonts/plus-jakarta-sans-latin-ext-normal-300.woff2",
+    "assets/fonts/plus-jakarta-sans-latin-ext-normal-400.woff2",
+    "assets/fonts/plus-jakarta-sans-latin-ext-normal-500.woff2",
+    "assets/fonts/plus-jakarta-sans-latin-ext-normal-600.woff2",
+    "assets/fonts/plus-jakarta-sans-latin-ext-normal-700.woff2",
 )
 
 
