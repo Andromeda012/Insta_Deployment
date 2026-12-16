@@ -2466,6 +2466,74 @@ async function handleB2CPublicCatalog(req, res) {
     return true;
   };
 
+  const stripPublicHashtags = (raw) => String(raw || '')
+    .replace(/(^|\s)#[\p{L}\p{N}_-]+/gu, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  const parsePublicFeatureList = (raw) => {
+    let items = [];
+    if (Array.isArray(raw)) {
+      items = raw;
+    } else if (typeof raw === 'string') {
+      const t = raw.trim();
+      if (t.startsWith('[') && t.endsWith(']')) {
+        try {
+          const parsed = JSON.parse(t);
+          if (Array.isArray(parsed)) items = parsed;
+        } catch (_) {
+          // Python tek tırnaklı liste dizgesini güvenli ayrıştır
+          const inner = t.slice(1, -1).trim();
+          const matches = Array.from(inner.matchAll(/'((?:\\'|[^'])*)'|"((?:\\"|[^"])*)"/g));
+          items = matches.length ? matches.map(m => (m[1] ?? m[2] ?? '').replace(/\\(['"])/g, '$1')) : t.split(/\r?\n+/);
+        }
+      } else {
+        items = t.split(/\r?\n+/);
+      }
+    }
+    return items
+      .map(s => stripPublicHashtags(String(s || '').replace(/^[\s•✦\-\*]+/, '')))
+      .filter(s => s && s.length > 2 && !/^#/.test(s));
+  };
+
+  const pickRichProseText = (candidates = [], titleHint = '') => {
+    const cleanTitle = String(titleHint || '').trim().toLowerCase();
+    const isJustTitleOrDims = (txt) => {
+      const s = stripPublicHashtags(txt);
+      if (!s) return true;
+      if (/\(\s*[\d\s/x×cm.-]+\s*\)$/i.test(s) && s.length < 75) return true;
+      if (cleanTitle && s.toLowerCase().startsWith(cleanTitle) && s.length <= cleanTitle.length + 28) return true;
+      return s.length < 32 && !/[.!?…]/.test(s);
+    };
+    const cleaned = candidates.map(c => stripPublicHashtags(c)).filter(Boolean);
+    return cleaned.find(c => !isJustTitleOrDims(c)) || cleaned[0] || '';
+  };
+
+  const sanitizeFocalPlanForPublic = (fp) => {
+    if (!fp || typeof fp !== 'object') return null;
+    const rawUnits = Array.isArray(fp.units) ? fp.units : [];
+    const units = rawUnits
+      .filter(u => u && typeof u === 'object' && Number.isFinite(Number(u.x1)) && Number.isFinite(Number(u.x2)))
+      .map((u, idx) => ({
+        index: Number.isFinite(Number(u.index)) ? Number(u.index) : idx,
+        label: stripPublicHashtags(u.label || `Modül ${idx + 1}`),
+        x1: Number(u.x1),
+        x2: Number(u.x2),
+        y1: Number.isFinite(Number(u.y1)) ? Number(u.y1) : 0.15,
+        y2: Number.isFinite(Number(u.y2)) ? Number(u.y2) : 0.90,
+        cx: Number.isFinite(Number(u.cx)) ? Number(u.cx) : (Number(u.x1) + Number(u.x2)) * 0.5,
+        cy: Number.isFinite(Number(u.cy)) ? Number(u.cy) : 0.54,
+        width: Number.isFinite(Number(u.width)) ? Number(u.width) : Math.max(0.05, Number(u.x2) - Number(u.x1)),
+        height: Number.isFinite(Number(u.height)) ? Number(u.height) : 0.65
+      }));
+    if (!units.length) return null;
+    return {
+      layoutType: fp.layoutType || (units.length > 1 ? 'multi' : 'single'),
+      centerY: Number.isFinite(Number(fp.centerY)) ? Number(fp.centerY) : 0.5,
+      units
+    };
+  };
+
   // Koleksiyonları birleştir
   const colMap = new Map();
   for (const c of (extStore.collections || [])) {
@@ -2475,27 +2543,59 @@ async function handleB2CPublicCatalog(req, res) {
     if (!matchesSite(targetSite, 'mobilya_web')) continue;
 
     const baseProd = prodBySlug.get(c.slug) || {};
+    const colTitle = c.title || c.name || baseProd.title || c.slug;
+    const colStory = pickRichProseText([
+      c.promo_quote,
+      c.intro_story_text,
+      c.design_story,
+      c.description,
+      meta.promo_quote,
+      meta.intro_story_text,
+      baseProd.kisa_aciklama,
+      baseProd.body
+    ], colTitle);
+    const colFeatures = parsePublicFeatureList(
+      (Array.isArray(c.ai_details) && c.ai_details.length)
+        ? c.ai_details
+        : ((Array.isArray(c.features) && c.features.length)
+            ? c.features
+            : (c.ai_focal_plan?.details?.length ? c.ai_focal_plan.details : baseProd.ozellikler))
+    );
+
     const linkedPieces = (extStore.collection_products || [])
       .filter(cp => cp.collection_id === c.slug || cp.collection_id === c.id)
       .map(cp => {
         const pcProd = prodBySlug.get(cp.product_slug) || {};
         const pcMeta = extStore.product_meta?.[cp.product_slug] || {};
+        const pcTitle = pcProd.title || cp.title || cp.product_slug;
         const rawPieceImgs = normalizeGalleryList(
           Array.isArray(cp.gallery_images) && cp.gallery_images.length ? cp.gallery_images : pcMeta.gallery_images,
           pcProd.ana_resim || cp.image_url || baseProd.ana_resim || ''
         ).map(u => normalizePublicR2Url(u)).filter(Boolean);
-        const pieceFeatures = (Array.isArray(pcMeta.ai_details) && pcMeta.ai_details.length)
-          ? pcMeta.ai_details
-          : ((Array.isArray(pcProd.ozellikler) && pcProd.ozellikler.length)
-              ? pcProd.ozellikler
-              : ((Array.isArray(c.ai_details) && c.ai_details.length) ? c.ai_details : (c.features || baseProd.ozellikler || [])));
+        const pieceFeatures = parsePublicFeatureList(
+          (Array.isArray(pcMeta.ai_details) && pcMeta.ai_details.length)
+            ? pcMeta.ai_details
+            : ((pcProd.ozellikler && parsePublicFeatureList(pcProd.ozellikler).length)
+                ? pcProd.ozellikler
+                : colFeatures)
+        );
+        const pieceDesc = pickRichProseText([
+          pcMeta.promo_quote,
+          pcMeta.intro_story_text,
+          pcMeta.description,
+          pcProd.kisa_aciklama,
+          colStory,
+          c.promo_quote,
+          c.design_story
+        ], pcTitle);
         return {
           slug: cp.product_slug,
           sku: pcProd.sku || cp.sku || '',
-          name: pcProd.title || cp.title || cp.product_slug,
+          name: pcTitle,
+          role_in_collection: cp.role_in_collection || pcMeta.role_in_collection || '',
           dimensions: cp.dimensions || pcProd.body || 'Özel Mimari Ölçü',
           material: '1. Sınıf E1 Ahşap Gövde & Mimari İşçilik',
-          description: pcProd.kisa_aciklama || c.promo_quote || c.design_story || '',
+          description: pieceDesc,
           features: pieceFeatures,
           image_url: rawPieceImgs[0] || normalizePublicR2Url(pcProd.ana_resim || cp.image_url || baseProd.ana_resim || ''),
           gallery_images: rawPieceImgs,
@@ -2504,18 +2604,16 @@ async function handleB2CPublicCatalog(req, res) {
       });
 
     const resolvedCol3d = normalizePublicR2Url(c.model_3d_url || meta.model_3d_url || model3dBySlug.get(c.slug) || '') || null;
-    const colFeatures = (Array.isArray(c.ai_details) && c.ai_details.length)
-      ? c.ai_details
-      : (Array.isArray(c.features) && c.features.length ? c.features : (baseProd.ozellikler || []));
     colMap.set(c.slug, {
       id: c.slug,
       slug: c.slug,
-      name: c.title || c.name || baseProd.title || c.slug,
+      name: colTitle,
       category: c.category || baseProd.kategori || 'Koleksiyon',
-      design_story: c.design_story || c.promo_quote || baseProd.kisa_aciklama || baseProd.body || '',
+      design_story: colStory,
       architecture_style: c.category ? `${c.category} Koleksiyonu` : 'Modern Mimari & Zanaat',
       color_palette: Array.isArray(c.color_palette) && c.color_palette.length ? c.color_palette : (baseProd.renkler || ['Kaşmir', 'Doğal Meşe', 'Antrasit']),
       features: colFeatures,
+      ai_focal_plan: sanitizeFocalPlanForPublic(c.ai_focal_plan || meta.ai_focal_plan),
       city: c.city || '',
       country: c.country || '',
       coords: c.coords || '',
@@ -2548,13 +2646,22 @@ async function handleB2CPublicCatalog(req, res) {
       const indGallery = normalizeGalleryList(meta.gallery_images || p.galeri, p.ana_resim)
         .map(u => normalizePublicR2Url(u))
         .filter(Boolean);
-      const indFeatures = (Array.isArray(meta.ai_details) && meta.ai_details.length)
-        ? meta.ai_details
-        : (Array.isArray(p.ozellikler) ? p.ozellikler : []);
+      const indFeatures = parsePublicFeatureList(
+        (Array.isArray(meta.ai_details) && meta.ai_details.length)
+          ? meta.ai_details
+          : p.ozellikler
+      );
+      const indDesc = pickRichProseText([
+        meta.promo_quote,
+        meta.intro_story_text,
+        meta.description,
+        p.kisa_aciklama
+      ], p.title || p.baslik || p.slug);
       return {
         ...p,
         id: p.slug,
         title: p.title || p.baslik || p.slug,
+        kisa_aciklama: indDesc,
         ana_resim: indGallery[0] || normalizePublicR2Url(p.ana_resim),
         galeri: indGallery,
         gallery_images: indGallery,
