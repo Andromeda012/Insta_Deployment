@@ -307,12 +307,15 @@ COMFY_CONFIG = {
 COMFY_PRINT_ENHANCE_CONFIG = {
     "enable": os.environ.get("CATALOG_COMFY_ENHANCE", "1").strip() != "0",
     "server_url": os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/"),
-    "relight_denoise": float(os.environ.get("COMFY_RELIGHT_DENOISE", "0.28")),
-    "relight_steps": int(os.environ.get("COMFY_RELIGHT_STEPS", "16")),
-    "relight_cfg": float(os.environ.get("COMFY_RELIGHT_CFG", "2.5")),
+    "relight_denoise": float(os.environ.get("COMFY_RELIGHT_DENOISE", "0.22")),
+    "relight_steps": int(os.environ.get("COMFY_RELIGHT_STEPS", "14")),
+    "relight_cfg": float(os.environ.get("COMFY_RELIGHT_CFG", "2.2")),
     "kitchen_refine_denoise": float(os.environ.get("COMFY_KITCHEN_REFINE_DENOISE", "0.14")),
     "kitchen_refine_steps": int(os.environ.get("COMFY_KITCHEN_REFINE_STEPS", "12")),
-    "print_target_px": int(os.environ.get("COMFY_PRINT_TARGET_PX", "3500")),
+    # 210x210 mm kare katalog için 2600x2600 px = ~314.5 DPI (300-325 DPI baskı standardı)
+    "print_target_px": int(os.environ.get("COMFY_PRINT_TARGET_PX", "2600")),
+    "pdf_kitchen_jpeg_quality": int(os.environ.get("CATALOG_PDF_KITCHEN_JPEG_Q", "95")),
+    "pdf_page1_jpeg_quality": int(os.environ.get("CATALOG_PDF_PAGE1_JPEG_Q", "0")),
     "upscale_model_candidates": [
         os.environ.get("COMFY_UPSCALE_MODEL", "").strip(),
         "4x-UltraSharp.pth",

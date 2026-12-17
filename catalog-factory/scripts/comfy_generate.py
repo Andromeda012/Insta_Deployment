@@ -17,6 +17,7 @@ import sys
 import time
 import urllib.parse
 import uuid
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -502,10 +503,18 @@ def _inspect_qwen_nodes(object_info: dict) -> dict | None:
     vae = next((v for v in vaes if "qwen" in v.lower()), next(iter(vaes), ""))
     if not (unet and clip and vae):
         return None
+    lightning_lora = ""
+    if "LoraLoaderModelOnly" in object_info:
+        loras = extract_node_choices(object_info, "LoraLoaderModelOnly", "lora_name")
+        lightning_lora = next(
+            (l for l in loras if "qwen-image-edit" in l.lower() and "lightning" in l.lower()),
+            next((l for l in loras if "lightning" in l.lower() and "qwen" in l.lower()), ""),
+        )
     return {
         "unet": unet,
         "clip": clip,
         "vae": vae,
+        "lightning_lora": lightning_lora,
         "has_kontext_scale": "FluxKontextImageScale" in object_info,
         "has_sharpen": "ImageSharpen" in object_info,
     }
@@ -524,25 +533,26 @@ def _inspect_upscale_nodes(object_info: dict) -> dict | None:
     return {"upscale_model": picked, "has_sharpen": "ImageSharpen" in object_info}
 
 
-def build_page1_studio_relight_prompt(meta: dict) -> str:
+def build_page1_studio_relight_prompt(meta: dict, single_piece: bool = True) -> str:
     color_name = str(meta.get("color_name") or "Soft Gri").strip()
     color_hex = str(meta.get("color_hex") or "#D8DCE0").strip()
     finishes = meta.get("finishes") or {}
     if finishes.get("parlak"):
-        finish_desc = "refined high-gloss lacquered surface with clean subtle specular bevel highlights"
+        finish_desc = "refined high-gloss lacquered surface with smooth controlled specular bevel highlights"
     elif finishes.get("hareli"):
-        finish_desc = "authentic subtle woodgrain membrane finish with crisp groove shadow depth"
+        finish_desc = "authentic subtle woodgrain membrane finish with gentle even groove shadow depth"
     else:
-        finish_desc = "silky velvety matte soft-touch lacquered membrane finish"
+        finish_desc = "silky velvety matte soft-touch lacquered membrane finish with ZERO harsh white glare or blown-out specular highlights"
 
+    subject = "the single cabinet door model" if single_piece else "the cabinet door models"
     return (
-        f"Studio commercial architectural product photography relighting of the exact cabinet door models shown on pure white (#FFFFFF) background. "
-        f"STRICT GEOMETRY LOCK: Do NOT alter, reshape, add, or remove ANY door perimeter, CNC profile ridge count, inner cove, fluted groove, arch curve, "
-        f"beadboard slat, or glazed cutout. Preserve 100% exact proportions and layout placement. "
-        f"Enhance ONLY photographic studio lighting and depth: apply directional softbox daylight from the upper-left with delicate natural specular highlights along bevel edges, "
-        f"authentic {finish_desc} in true uniform {color_name} ({color_hex}) tone, deeper natural ambient occlusion inside stepped grooves, "
-        f"and add a very soft, subtle realistic 3D contact and floating drop shadow just behind the lower-right edges of each door onto the clean pure white studio backdrop so the doors feel genuinely 3-dimensional. "
-        f"Zero text, zero labels, zero extra objects, spotless pure white outer studio background."
+        f"Ultra-clean commercial studio product photography relighting of {subject} centered on a pure white (#FFFFFF) backdrop. "
+        f"STRICT 100% GEOMETRY LOCK: Do NOT alter, reshape, add, or remove ANY door perimeter, CNC profile ridge count, inner cove, fluted groove, arch curve, "
+        f"or glazed frame cutout. Keep proportions and crisp straight edges 100% identical. "
+        f"SOFT DIFFUSED STUDIO LIGHTING ONLY: Wrap the door in gentle, even, large-softbox studio daylight from upper-left with smooth velvety midtones, "
+        f"delicate natural ambient occlusion inside stepped grooves, and NO harsh bright white blown-out bevel highlights. "
+        f"Maintain authentic {finish_desc} in exact uniform {color_name} ({color_hex}) color tone across the entire door. "
+        f"Zero text, zero labels, zero extra objects, spotless pure white studio background."
     )
 
 
@@ -551,20 +561,40 @@ def build_qwen_studio_relight_workflow(
     prompt_text: str,
     qwen_info: dict,
     seed: int = 202611,
-    denoise: float = 0.28,
-    steps: int = 16,
-    cfg: float = 2.5,
+    denoise: float = 0.22,
+    steps: int = 14,
+    cfg: float = 2.2,
     prefix: str = "kcf_relight",
     target_size: tuple[int, int] | None = None,
     object_info: dict | None = None,
+    use_lightning: bool = True,
 ) -> dict:
-    """Qwen-Image-Edit-2509 üzerinde düşük denoise ile stüdyo ışık/gölge veya doku netleştirme grafiği kurar."""
+    """Qwen-Image-Edit-2509 üzerinde düşük denoise ile yumuşak stüdyo ışık/doku grafiği kurar."""
     wf: dict = {
         "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": qwen_info["unet"]}},
         "6": {"class_type": "CLIPLoader", "inputs": {"clip_name": qwen_info["clip"], "type": "qwen_image", "device": "default"}},
         "7": {"class_type": "VAELoader", "inputs": {"vae_name": qwen_info["vae"]}},
         "8": {"class_type": "LoadImage", "inputs": {"image": img_name}},
     }
+
+    if use_lightning and qwen_info.get("lightning_lora"):
+        wf["2"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {
+                "model": ["1", 0],
+                "lora_name": qwen_info["lightning_lora"],
+                "strength_model": 1.0,
+            },
+        }
+        model_src = ["2", 0]
+        eff_steps = 10
+        eff_cfg = 1.3
+        eff_denoise = max(float(denoise), 0.25)
+    else:
+        model_src = ["1", 0]
+        eff_steps = int(steps)
+        eff_cfg = float(cfg)
+        eff_denoise = float(denoise)
 
     if target_size and object_info and "ImageScale" in object_info:
         wf["10"] = {
@@ -586,7 +616,7 @@ def build_qwen_studio_relight_workflow(
         cond_img_ref = ["10", 0]
 
     wf["11"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["10", 0], "vae": ["7", 0]}}
-    wf["4"] = {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["1", 0], "shift": 3.0}}
+    wf["4"] = {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": model_src, "shift": 3.0}}
     wf["5"] = {"class_type": "CFGNorm", "inputs": {"model": ["4", 0], "strength": 1.0}}
     wf["12"] = {
         "class_type": "TextEncodeQwenImageEditPlus",
@@ -604,11 +634,11 @@ def build_qwen_studio_relight_workflow(
             "negative": ["13", 0],
             "latent_image": ["11", 0],
             "seed": int(seed),
-            "steps": int(steps),
-            "cfg": float(cfg),
+            "steps": eff_steps,
+            "cfg": eff_cfg,
             "sampler_name": "euler",
             "scheduler": "simple",
-            "denoise": float(denoise),
+            "denoise": eff_denoise,
         },
     }
     wf["15"] = {"class_type": "VAEDecode", "inputs": {"samples": ["14", 0], "vae": ["7", 0]}}
@@ -684,79 +714,385 @@ def build_flux_img2img_relight_workflow(
     return wf
 
 
-def composite_page1_studio_relight(
+def _alpha_normalized_blur(rgb_arr: np.ndarray, alpha_01: np.ndarray, radius: float) -> np.ndarray:
+    """Kapak kenarlarına ve cam boşluğu sınırlarına beyaz fon sızdırmadan maskeli Gaussian bulanıklık alır."""
+    a = np.clip(alpha_01, 0.0, 1.0)
+    premult = np.clip(rgb_arr * a[..., None], 0.0, 255.0).astype(np.uint8)
+    a_u8 = np.clip(a * 255.0, 0.0, 255.0).astype(np.uint8)
+    b_rgb = np.asarray(Image.fromarray(premult, mode="RGB").filter(ImageFilter.GaussianBlur(radius=radius)), dtype=np.float32)
+    b_a = np.asarray(Image.fromarray(a_u8, mode="L").filter(ImageFilter.GaussianBlur(radius=radius)), dtype=np.float32) / 255.0
+    safe_a = np.maximum(b_a, 1e-4)[..., None]
+    out = np.where(b_a[..., None] > 0.02, b_rgb / safe_a, rgb_arr)
+    return np.clip(out, 0.0, 255.0)
+
+
+def _trimmed_door_stats(rgb_arr: np.ndarray, door_mask: np.ndarray) -> tuple[np.ndarray, float]:
+    """Koyu oyuklar ve dar parlak pahları dışlayarak kapak düz yüzeyinin gerçek ortalama RGB ve parlaklığını hesaplar."""
+    pixels = rgb_arr[door_mask]
+    if pixels.size == 0:
+        return np.array([180.0, 180.0, 180.0], dtype=np.float32), 180.0
+    luma = 0.299 * pixels[:, 0] + 0.587 * pixels[:, 1] + 0.114 * pixels[:, 2]
+    lo, hi = np.percentile(luma, [25.0, 75.0])
+    mid = (luma >= lo) & (luma <= hi)
+    if np.any(mid):
+        sel = pixels[mid]
+        sel_l = luma[mid]
+    else:
+        sel = pixels
+        sel_l = luma
+    return np.mean(sel, axis=0).astype(np.float32), float(np.mean(sel_l))
+
+
+def _apply_highlight_soft_knee(rgb_arr: np.ndarray, ref_luma: float) -> np.ndarray:
+    """Pah kenarlarındaki aşırı beyaz parlamaları (blown highlights) kadifemsi şekilde yumuşatır."""
+    if ref_luma >= 218.0:
+        return rgb_arr
+    knee = min(224.0, float(ref_luma) + 38.0)
+    y = 0.299 * rgb_arr[..., 0] + 0.587 * rgb_arr[..., 1] + 0.114 * rgb_arr[..., 2]
+    excess = np.maximum(0.0, y - knee)
+    if not np.any(excess > 0.5):
+        return rgb_arr
+    y_new = knee + (excess * 26.0) / (excess + 26.0)
+    scale = np.where(y > knee, y_new / np.maximum(y, 1.0), 1.0)[..., None]
+    return np.clip(rgb_arr * scale, 0.0, 255.0)
+
+
+def _composite_single_piece_relight(
+    raw_rgba_pil: Image.Image,
+    gen_crop_rgb_pil: Image.Image,
+    series_target_rgb: np.ndarray,
+    series_target_luma: float,
+) -> Image.Image:
+    """Tek bir kapak parçasının CNC detayını %100 koruyup ortak seri ışığı ve yumuşak highlight kilidi uygular."""
+    pw, ph = raw_rgba_pil.size
+    if gen_crop_rgb_pil.size != (pw, ph):
+        gen_crop_rgb_pil = gen_crop_rgb_pil.resize((pw, ph), Image.Resampling.LANCZOS)
+
+    raw_rgba = np.asarray(raw_rgba_pil.convert("RGBA"), dtype=np.float32)
+    raw_rgb = raw_rgba[..., :3]
+    alpha_u8 = raw_rgba[..., 3]
+    alpha_01 = alpha_u8 / 255.0
+    gen_rgb = np.asarray(gen_crop_rgb_pil.convert("RGB"), dtype=np.float32)
+
+    door_mask = alpha_01 > 0.55
+    if not np.any(door_mask):
+        return raw_rgba_pil.copy()
+
+    blur_r = max(3.5, round(max(pw, ph) / 260.0, 1))
+    raw_env = _alpha_normalized_blur(raw_rgb, alpha_01, blur_r)
+    gen_env = _alpha_normalized_blur(gen_rgb, alpha_01, blur_r)
+
+    raw_luma_map = 0.299 * raw_env[..., 0] + 0.587 * raw_env[..., 1] + 0.114 * raw_env[..., 2]
+    gen_luma_map = 0.299 * gen_env[..., 0] + 0.587 * gen_env[..., 1] + 0.114 * gen_env[..., 2]
+    _, raw_mid_luma = _trimmed_door_stats(raw_env, door_mask)
+    _, gen_mid_luma = _trimmed_door_stats(gen_env, door_mask)
+
+    norm_raw = raw_luma_map / max(raw_mid_luma, 12.0)
+    norm_gen = gen_luma_map / max(gen_mid_luma, 12.0)
+    rel_gain = np.clip(norm_gen / np.maximum(norm_raw, 0.10), 0.88, 1.10)[..., None]
+
+    # Yüksek frekanslı CNC oyma kanallarını sıfır kayıpla koru
+    high_detail = raw_rgb - raw_env
+    relit_env = np.clip(raw_env * (0.58 + 0.42 * rel_gain), 0.0, 255.0)
+    relit_base = np.clip(relit_env + high_detail, 0.0, 255.0)
+
+    gen_mid_rgb, _ = _trimmed_door_stats(gen_rgb, door_mask)
+    raw_mid_rgb, _ = _trimmed_door_stats(raw_rgb, door_mask)
+    gen_color_locked = np.clip(gen_rgb + (raw_mid_rgb - gen_mid_rgb) * 0.78, 0.0, 255.0)
+    lit_rgb = np.clip(0.82 * relit_base + 0.18 * gen_color_locked, 0.0, 255.0)
+
+    # Modeller arası tam ışık & ton eşitleme (Boy Kapak / Camlı / Çekmece / Standart birebir aynı parlaklıkta)
+    cur_rgb, cur_luma = _trimmed_door_stats(lit_rgb, door_mask)
+    luma_corr = float(np.clip(series_target_luma / max(cur_luma, 10.0), 0.90, 1.12))
+    lit_rgb = np.clip(lit_rgb * (0.18 + 0.82 * luma_corr), 0.0, 255.0)
+    cur_rgb2, _ = _trimmed_door_stats(lit_rgb, door_mask)
+    lit_rgb = np.clip(lit_rgb + (series_target_rgb - cur_rgb2) * 0.45, 0.0, 255.0)
+
+    # Pah kenarlarında bembeyaz patlamayı önleyen yumuşak highlight tavanı
+    lit_rgb = _apply_highlight_soft_knee(lit_rgb, series_target_luma)
+
+    out_rgba = np.empty((ph, pw, 4), dtype=np.uint8)
+    out_rgba[..., :3] = np.clip(lit_rgb, 0.0, 255.0).astype(np.uint8)
+    out_rgba[..., 3] = np.clip(alpha_u8, 0.0, 255.0).astype(np.uint8)
+    return Image.fromarray(out_rgba, mode="RGBA")
+
+
+def _detect_enclosed_glass_holes(alpha_img: Image.Image) -> np.ndarray:
+    """Kapak alfa silüeti içindeki kapalı cam pencere boşluklarını (1/4/6/8 cam) dış beyaz fondan otomatik ayırır."""
+    w, h = alpha_img.size
+    work_long = 480
+    if w >= h:
+        ww = work_long
+        wh = max(64, int(round(work_long * (h / max(1, w)))))
+    else:
+        wh = work_long
+        ww = max(64, int(round(work_long * (w / max(1, h)))))
+
+    a_small = np.asarray(alpha_img.resize((ww, wh), Image.Resampling.BILINEAR), dtype=np.uint8)
+    transp = a_small < 110
+    visited = np.zeros((wh, ww), dtype=bool)
+    q: deque[tuple[int, int]] = deque()
+
+    for x in range(ww):
+        if transp[0, x] and not visited[0, x]:
+            visited[0, x] = True
+            q.append((0, x))
+        if transp[wh - 1, x] and not visited[wh - 1, x]:
+            visited[wh - 1, x] = True
+            q.append((wh - 1, x))
+    for y in range(wh):
+        if transp[y, 0] and not visited[y, 0]:
+            visited[y, 0] = True
+            q.append((y, 0))
+        if transp[y, ww - 1] and not visited[y, ww - 1]:
+            visited[y, ww - 1] = True
+            q.append((y, ww - 1))
+
+    while q:
+        cy, cx = q.popleft()
+        if cy > 0 and transp[cy - 1, cx] and not visited[cy - 1, cx]:
+            visited[cy - 1, cx] = True
+            q.append((cy - 1, cx))
+        if cy + 1 < wh and transp[cy + 1, cx] and not visited[cy + 1, cx]:
+            visited[cy + 1, cx] = True
+            q.append((cy + 1, cx))
+        if cx > 0 and transp[cy, cx - 1] and not visited[cy, cx - 1]:
+            visited[cy, cx - 1] = True
+            q.append((cy, cx - 1))
+        if cx + 1 < ww and transp[cy, cx + 1] and not visited[cy, cx + 1]:
+            visited[cy, cx + 1] = True
+            q.append((cy, cx + 1))
+
+    enclosed_small = transp & (~visited)
+    if not np.any(enclosed_small):
+        return np.zeros((h, w, 1), dtype=np.float32)
+
+    enc_img = Image.fromarray((enclosed_small.astype(np.uint8) * 255), mode="L")
+    enc_img = enc_img.filter(ImageFilter.MaxFilter(3)).resize((w, h), Image.Resampling.BILINEAR)
+    enc_full = np.asarray(enc_img, dtype=np.float32) / 255.0
+    a_full = np.asarray(alpha_img, dtype=np.float32) / 255.0
+    # Yalnız kapak piksellerinin dışındaki şeffaf delik içi maskesi
+    hole_mask = np.clip(enc_full * np.clip((0.92 - a_full) / 0.35, 0.0, 1.0), 0.0, 1.0)
+    return hole_mask[..., None]
+
+
+def apply_page1_3d_studio_shadows(
     raw_models_path: Path,
     alpha_mask_path: Path,
-    gen_bytes: bytes,
     out_lit_path: Path,
-) -> None:
-    """ComfyUI stüdyo ışığını ve 3B sayfa gölgesini taşırırken CNC kapak geometrisini %100 piksel kilidiyle korur."""
+) -> Path:
+    """Yazısız Sayfa 1'e 3 katmanlı fiziksel 3B arka düşme gölgesi ve camlı kapak iç çerçeve gölgesi ekler."""
+    alpha_rgba_pil = Image.open(alpha_mask_path).convert("RGBA")
     raw_pil = Image.open(raw_models_path).convert("RGB")
-    gen_pil = Image.open(io.BytesIO(gen_bytes)).convert("RGB")
-    if gen_pil.size != raw_pil.size:
-        gen_pil = gen_pil.resize(raw_pil.size, Image.Resampling.LANCZOS)
-
-    alpha_img = Image.open(alpha_mask_path).convert("RGBA").getchannel("A")
-    if alpha_img.size != raw_pil.size:
-        alpha_img = alpha_img.resize(raw_pil.size, Image.Resampling.LANCZOS)
+    if alpha_rgba_pil.size != raw_pil.size:
+        alpha_rgba_pil = alpha_rgba_pil.resize(raw_pil.size, Image.Resampling.LANCZOS)
 
     w, h = raw_pil.size
-    blur_r = max(3.5, round(w / 290.0, 1))
-    raw_env_pil = raw_pil.filter(ImageFilter.GaussianBlur(radius=blur_r))
-    gen_env_pil = gen_pil.filter(ImageFilter.GaussianBlur(radius=blur_r))
-
-    raw_arr = np.asarray(raw_pil, dtype=np.float32)
-    gen_arr = np.asarray(gen_pil, dtype=np.float32)
-    raw_env = np.asarray(raw_env_pil, dtype=np.float32)
-    gen_env = np.asarray(gen_env_pil, dtype=np.float32)
+    alpha_img = alpha_rgba_pil.getchannel("A")
+    # Chromium omit_background=True RGBA pikselleri kenar beyaz halkası bırakmadan doğrudan kapak rengini verir
+    door_rgb = np.asarray(alpha_rgba_pil, dtype=np.float32)[..., :3]
     alpha = (np.asarray(alpha_img, dtype=np.float32) / 255.0)[..., None]
 
-    # 1. Kapak İçi: CNC yüksek-frekans çizgi detayını korurken ComfyUI ışık/kontrast geçişini aktar
-    door_mask = alpha[..., 0] > 0.45
-    if np.any(door_mask):
-        raw_luma = 0.299 * raw_env[..., 0] + 0.587 * raw_env[..., 1] + 0.114 * raw_env[..., 2]
-        gen_luma = 0.299 * gen_env[..., 0] + 0.587 * gen_env[..., 1] + 0.114 * gen_env[..., 2]
+    px_unit = max(1.0, w / 1000.0)
+    hole_mask = _detect_enclosed_glass_holes(alpha_img)
+    outer_mask = 1.0 - hole_mask
+    shadow_tone = np.array([[[24.0, 28.0, 35.0]]], dtype=np.float32)
 
-        raw_mean_luma = float(np.mean(raw_luma[door_mask]))
-        gen_mean_luma = float(np.mean(gen_luma[door_mask]))
-        norm_raw = raw_luma / max(raw_mean_luma, 12.0)
-        norm_gen = gen_luma / max(gen_mean_luma, 12.0)
-        rel_gain = np.clip(norm_gen / np.maximum(norm_raw, 0.08), 0.84, 1.18)[..., None]
+    # 1. Dış Sayfa (#FFFFFF) — 3 Katmanlı Fiziksel 3B Stüdyo Gölgesi
+    ao_edge = (np.asarray(alpha_img.filter(ImageFilter.GaussianBlur(radius=2.2 * px_unit)), dtype=np.float32) / 255.0) * 0.055
+    t1_contact = (
+        np.asarray(
+            ImageChops.offset(alpha_img, int(round(2.2 * px_unit)), int(round(3.2 * px_unit))).filter(
+                ImageFilter.GaussianBlur(radius=2.5 * px_unit)
+            ),
+            dtype=np.float32,
+        )
+        / 255.0
+    ) * 0.25
+    t2_mid = (
+        np.asarray(
+            ImageChops.offset(alpha_img, int(round(8.0 * px_unit)), int(round(11.0 * px_unit))).filter(
+                ImageFilter.GaussianBlur(radius=9.5 * px_unit)
+            ),
+            dtype=np.float32,
+        )
+        / 255.0
+    ) * 0.165
+    t3_penumbra = (
+        np.asarray(
+            ImageChops.offset(alpha_img, int(round(15.0 * px_unit)), int(round(20.0 * px_unit))).filter(
+                ImageFilter.GaussianBlur(radius=22.0 * px_unit)
+            ),
+            dtype=np.float32,
+        )
+        / 255.0
+    ) * 0.088
 
-        # Kapak ortalama rengini %68 referansa kilitleyerek renk sapmasını engelle
-        raw_mean_rgb = np.mean(raw_arr[door_mask], axis=0)
-        gen_mean_rgb = np.mean(gen_arr[door_mask], axis=0)
-        gen_color_locked = np.clip(gen_arr + (raw_mean_rgb - gen_mean_rgb) * 0.72, 0.0, 255.0)
+    outer_sh = np.clip(
+        1.0 - (1.0 - ao_edge) * (1.0 - t1_contact) * (1.0 - t2_mid) * (1.0 - t3_penumbra),
+        0.0,
+        0.36,
+    )[..., None]
+    outer_sh = np.where(outer_sh < 0.004, 0.0, outer_sh)
+    outer_bg = 255.0 * (1.0 - outer_sh) + shadow_tone * outer_sh
 
-        high_detail = raw_arr - raw_env
-        relit_env = np.clip(raw_env * (0.52 + 0.48 * rel_gain), 0.0, 255.0)
-        relit_base = np.clip(relit_env + high_detail, 0.0, 255.0)
-        lit_doors = np.clip(0.76 * relit_base + 0.24 * gen_color_locked, 0.0, 255.0)
+    # 2. Camlı Kapak Boşluk İçi — 18mm Kasa Derinlik Gölgesi + Çok Hafif Nötr Mimari Cam Yansıması
+    if np.any(hole_mask > 0.01):
+        in_tight = (
+            np.asarray(
+                ImageChops.offset(alpha_img, int(round(3.0 * px_unit)), int(round(4.0 * px_unit))).filter(
+                    ImageFilter.GaussianBlur(radius=3.0 * px_unit)
+                ),
+                dtype=np.float32,
+            )
+            / 255.0
+        ) * 0.24
+        in_depth = (
+            np.asarray(
+                ImageChops.offset(alpha_img, int(round(8.5 * px_unit)), int(round(11.5 * px_unit))).filter(
+                    ImageFilter.GaussianBlur(radius=9.5 * px_unit)
+                ),
+                dtype=np.float32,
+            )
+            / 255.0
+        ) * 0.13
+        in_ao = (np.asarray(alpha_img.filter(ImageFilter.GaussianBlur(radius=5.0 * px_unit)), dtype=np.float32) / 255.0) * 0.065
+        hole_sh = np.clip(1.0 - (1.0 - in_tight) * (1.0 - in_depth) * (1.0 - in_ao), 0.0, 0.34)[..., None]
+
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        diag = (xx / max(1.0, float(w)) + yy / max(1.0, float(h))) * 0.5
+        sheen = np.exp(-((diag - 0.38) ** 2) / 0.025) * 4.5
+        glass_base = np.empty((h, w, 3), dtype=np.float32)
+        glass_base[..., 0] = np.clip(246.0 + sheen, 0.0, 255.0)
+        glass_base[..., 1] = np.clip(248.5 + sheen, 0.0, 255.0)
+        glass_base[..., 2] = np.clip(250.5 + sheen, 0.0, 255.0)
+        hole_bg = glass_base * (1.0 - hole_sh) + shadow_tone * hole_sh
+        bg_final = outer_bg * outer_mask + hole_bg * hole_mask
     else:
-        lit_doors = raw_arr
+        bg_final = outer_bg
 
-    # 2. Sayfa Dışı (#FFFFFF Zemin) + Doğal 3B Temas ve Yumuşak Düşme Gölgesi
-    px_unit = max(1, int(round(w / 1000.0)))
-    contact_shift = ImageChops.offset(alpha_img, 2 * px_unit, 3 * px_unit).filter(ImageFilter.GaussianBlur(radius=3.5 * px_unit))
-    drop_shift = ImageChops.offset(alpha_img, 7 * px_unit, 10 * px_unit).filter(ImageFilter.GaussianBlur(radius=12.0 * px_unit))
-    shadow_zone_mask = alpha_img.filter(ImageFilter.GaussianBlur(radius=16.0 * px_unit))
-
-    contact_arr = (np.asarray(contact_shift, dtype=np.float32) / 255.0) * 0.135
-    drop_arr = (np.asarray(drop_shift, dtype=np.float32) / 255.0) * 0.075
-    zone_arr = np.clip((np.asarray(shadow_zone_mask, dtype=np.float32) / 255.0) * 1.35, 0.0, 1.0)
-
-    # ComfyUI'dan gelen gölge yoğunluğunu sadece kapak çevresindeki beyaz zeminde yumuşak harmanla
-    gen_bg_luma = 0.299 * gen_arr[..., 0] + 0.587 * gen_arr[..., 1] + 0.114 * gen_arr[..., 2]
-    ai_shadow_density = np.clip((253.0 - gen_bg_luma) / 140.0, 0.0, 0.16) * zone_arr
-    combined_shadow = np.clip(np.maximum(contact_arr + drop_arr, ai_shadow_density * 0.85 + drop_arr * 0.5), 0.0, 0.22)[..., None]
-
-    # Nötr soğuk-gri stüdyo gölgesi üzerinde saf #FFFFFF arka plan kilidi
-    shadow_tone = np.array([[[26.0, 30.0, 36.0]]], dtype=np.float32)
-    white_bg = np.full_like(raw_arr, 255.0)
-    bg_with_shadow = white_bg * (1.0 - combined_shadow) + shadow_tone * combined_shadow
-
-    final_arr = np.clip(lit_doors * alpha + bg_with_shadow * (1.0 - alpha), 0.0, 255.0).astype(np.uint8)
+    final_arr = np.clip(door_rgb * alpha + bg_final * (1.0 - alpha), 0.0, 255.0).astype(np.uint8)
     Image.fromarray(final_arr, mode="RGB").save(out_lit_path, format="PNG", optimize=True)
+    return out_lit_path
+
+
+def relight_pieces_with_comfy(
+    series_json_path: Path,
+    out_dir: Path,
+    server_url: str | None = None,
+) -> Path:
+    """Her kapak parçasını ComfyUI GPU'da ayrı ayrı, özdeş ışık ve ortak parlaklık kilidiyle işler."""
+    meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
+    manifest_path = out_dir / "pieces_manifest.json"
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"Parça manifest dosyası bulunamadı: {manifest_path}")
+
+    mdata = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    m_items = list(mdata.get("items") or [])
+    piece_paths: list[Path] = []
+    for it in m_items:
+        rel = str(it.get("png_relpath") or "").strip()
+        if rel and (out_dir / rel).exists():
+            piece_paths.append(out_dir / rel)
+        elif it.get("png_file") and Path(it["png_file"]).exists():
+            piece_paths.append(Path(it["png_file"]))
+
+    if not piece_paths:
+        raise FileNotFoundError(f"Işıklandırılacak parça PNG bulunamadı: {out_dir}")
+
+    # Tüm parçalarda eşit parlaklık ve ton için seri geneli referans RGB & luma tabanı hesapla
+    piece_rgbs: list[np.ndarray] = []
+    piece_lumas: list[float] = []
+    for pp in piece_paths:
+        with Image.open(pp) as pim:
+            arr = np.asarray(pim.convert("RGBA"), dtype=np.float32)
+        mask = (arr[..., 3] / 255.0) > 0.55
+        if np.any(mask):
+            m_rgb, m_luma = _trimmed_door_stats(arr[..., :3], mask)
+            piece_rgbs.append(m_rgb)
+            piece_lumas.append(m_luma)
+
+    if piece_rgbs:
+        series_target_rgb = np.median(np.stack(piece_rgbs, axis=0), axis=0).astype(np.float32)
+        series_target_luma = float(np.median(piece_lumas))
+    else:
+        series_target_rgb = np.array([180.0, 180.0, 180.0], dtype=np.float32)
+        series_target_luma = 180.0
+
+    url = (server_url or COMFY_PRINT_ENHANCE_CONFIG["server_url"]).rstrip("/")
+    check_server_online(url)
+    object_info = get_object_info(url)
+    qwen_info = _inspect_qwen_nodes(object_info)
+
+    prompt_text = build_page1_studio_relight_prompt(meta, single_piece=True)
+    lit_dir = out_dir / "pieces_lit"
+    lit_dir.mkdir(parents=True, exist_ok=True)
+    for old_f in lit_dir.glob("*.png"):
+        old_f.unlink(missing_ok=True)
+
+    fixed_seed = 202611 + int(meta.get("page_left_number", 6))
+    prefix_base = f"kcf_piece_{meta.get('series_slug', 'seri')}_"
+
+    try:
+        for p_idx, pp in enumerate(piece_paths):
+            raw_rgba = Image.open(pp).convert("RGBA")
+            pw, ph = raw_rgba.size
+            pad = max(48, int(round(max(pw, ph) * 0.16)))
+            cw, ch = pw + 2 * pad, ph + 2 * pad
+            canvas = Image.new("RGB", (cw, ch), (255, 255, 255))
+            canvas.paste(raw_rgba, (pad, pad), raw_rgba.getchannel("A"))
+            tmp_pad_path = lit_dir / f".tmp_in_{p_idx}.png"
+            canvas.save(tmp_pad_path, format="PNG")
+
+            try:
+                img_up = upload_image(url, tmp_pad_path, f"{prefix_base}{p_idx}.png")
+                if qwen_info is not None:
+                    workflow = build_qwen_studio_relight_workflow(
+                        img_name=img_up,
+                        prompt_text=prompt_text,
+                        qwen_info=qwen_info,
+                        seed=fixed_seed,
+                        denoise=float(COMFY_PRINT_ENHANCE_CONFIG.get("relight_denoise", 0.22)),
+                        steps=int(COMFY_PRINT_ENHANCE_CONFIG.get("relight_steps", 14)),
+                        cfg=float(COMFY_PRINT_ENHANCE_CONFIG.get("relight_cfg", 2.2)),
+                        prefix=f"{prefix_base}q{p_idx}",
+                        use_lightning=True,
+                    )
+                    eng_tag = f"Qwen{'+Lightning' if qwen_info.get('lightning_lora') else ''}"
+                else:
+                    workflow = build_flux_img2img_relight_workflow(
+                        img_name=img_up,
+                        prompt_text=prompt_text,
+                        object_info=object_info,
+                        seed=fixed_seed,
+                        denoise=0.20,
+                        steps=16,
+                        prefix=f"{prefix_base}f{p_idx}",
+                    )
+                    if workflow is None:
+                        raise ComfyUnavailableError("ComfyUI içinde Qwen-Image-Edit veya Flux stüdyo ışıklandırma modeli bulunamadı.")
+                    eng_tag = "Flux"
+
+                print(f"[ComfyUI-Parça {p_idx + 1}/{len(piece_paths)}] {pp.name} eşit stüdyo ışığı ({eng_tag})...")
+                gen_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
+                gen_full = Image.open(io.BytesIO(gen_bytes)).convert("RGB")
+                if gen_full.size != (cw, ch):
+                    gen_full = gen_full.resize((cw, ch), Image.Resampling.LANCZOS)
+                gen_crop = gen_full.crop((pad, pad, pad + pw, pad + ph))
+                lit_piece = _composite_single_piece_relight(
+                    raw_rgba,
+                    gen_crop,
+                    series_target_rgb=series_target_rgb,
+                    series_target_luma=series_target_luma,
+                )
+                lit_piece.save(lit_dir / pp.name, format="PNG", optimize=True)
+            finally:
+                tmp_pad_path.unlink(missing_ok=True)
+    finally:
+        free_vram(url)
+
+    print(f"[ComfyUI-Parça] Tüm parçalar eşit stüdyo ışığıyla hazırlandı ({len(piece_paths)} adet).")
+    return lit_dir
 
 
 def run_comfy_page1_studio_relight(
@@ -764,61 +1100,19 @@ def run_comfy_page1_studio_relight(
     out_dir: Path,
     server_url: str | None = None,
 ) -> Path:
-    """Yazısız Sayfa 1 modellerine ComfyUI GPU ile stüdyo çekimi ışıklandırma & hafif 3B gölge ekler."""
-    raw_models_path = out_dir / "page1_models_only.png"
-    alpha_mask_path = out_dir / "page1_models_alpha.png"
+    """Sayfa 1'deki her kapak parçasını ComfyUI'de ayrı ayrı eşit ışıklandırır, ardından 3B sayfa & cam içi gölgeyi basar."""
+    from scripts.build_catalog import render_page1_textless_for_comfy
+
     out_lit_path = out_dir / "page1_studio_lit.png"
-    if not raw_models_path.exists():
-        raise FileNotFoundError(f"Yazısız Sayfa 1 görseli bulunamadı: {raw_models_path}")
-
-    meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
-    url = (server_url or COMFY_PRINT_ENHANCE_CONFIG["server_url"]).rstrip("/")
-    check_server_online(url)
-    object_info = get_object_info(url)
-
-    qwen_info = _inspect_qwen_nodes(object_info)
-    prompt_text = build_page1_studio_relight_prompt(meta)
-    prefix = f"kcf_p1lit_{meta.get('series_slug', 'seri')}_"
-
-    try:
-        img_up = upload_image(url, raw_models_path, f"{prefix}raw.png")
-        seed = 202611 + int(meta.get("page_left_number", 6))
-        if qwen_info is not None:
-            workflow = build_qwen_studio_relight_workflow(
-                img_name=img_up,
-                prompt_text=prompt_text,
-                qwen_info=qwen_info,
-                seed=seed,
-                denoise=float(COMFY_PRINT_ENHANCE_CONFIG.get("relight_denoise", 0.28)),
-                steps=int(COMFY_PRINT_ENHANCE_CONFIG.get("relight_steps", 16)),
-                cfg=float(COMFY_PRINT_ENHANCE_CONFIG.get("relight_cfg", 2.5)),
-                prefix=f"{prefix}qwen",
-            )
-            engine_label = f"Qwen-Image-Edit ({qwen_info['unet']})"
-        else:
-            workflow = build_flux_img2img_relight_workflow(
-                img_name=img_up,
-                prompt_text=prompt_text,
-                object_info=object_info,
-                seed=seed,
-                denoise=0.24,
-                steps=18,
-                prefix=f"{prefix}flux",
-            )
-            if workflow is None:
-                raise ComfyUnavailableError("ComfyUI içinde Qwen-Image-Edit veya Flux stüdyo ışıklandırma modeli bulunamadı.")
-            engine_label = "Flux.1 Dev Img2Img"
-
-        print(f"[ComfyUI-Sayfa1] GPU Stüdyo Işık & 3B Gölge Katmanı başlatıldı ({engine_label})...")
-        gen_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
-        if alpha_mask_path.exists():
-            composite_page1_studio_relight(raw_models_path, alpha_mask_path, gen_bytes, out_lit_path)
-        else:
-            Image.open(io.BytesIO(gen_bytes)).convert("RGB").save(out_lit_path, format="PNG", optimize=True)
-        print(f"[ComfyUI-Sayfa1] Stüdyo ışıklandırılmış Sayfa 1 hazır: {out_lit_path.name}")
-        return out_lit_path
-    finally:
-        free_vram(url)
+    relight_pieces_with_comfy(series_json_path, out_dir, server_url=server_url)
+    raw_models_path, alpha_mask_path = render_page1_textless_for_comfy(
+        series_json_path,
+        out_dir,
+        prefer_lit_pieces=True,
+    )
+    apply_page1_3d_studio_shadows(raw_models_path, alpha_mask_path, out_lit_path)
+    print(f"[ComfyUI-Sayfa1] Eşit ışık + cam içi gölge + 3B sayfa gölgeli Sayfa 1 hazır: {out_lit_path.name}")
+    return out_lit_path
 
 
 def run_comfy_print_upscale(
@@ -829,13 +1123,13 @@ def run_comfy_print_upscale(
     meta: dict | None = None,
     server_url: str | None = None,
 ) -> Path:
-    """Yazısız katalog görsellerini ComfyUI GPU ile maksimum baskı netliğine (~3500 px / ~423 DPI) yükseltir."""
+    """Yazısız katalog görsellerini ComfyUI GPU ile 300-325 DPI baskı netliğine (~2600 px / ~315 DPI) yükseltir."""
     if not input_png_path.exists():
         raise FileNotFoundError(f"Baskı yükseltme girdisi bulunamadı: {input_png_path}")
 
     with Image.open(input_png_path) as im:
         src_w, src_h = im.size
-    target_long = max(2400, int(COMFY_PRINT_ENHANCE_CONFIG.get("print_target_px", 3500)))
+    target_long = max(2200, int(COMFY_PRINT_ENHANCE_CONFIG.get("print_target_px", 2600)))
     if src_w >= src_h:
         tgt_w = target_long
         tgt_h = max(600, int(round(target_long * (src_h / max(1, src_w)))))
@@ -906,6 +1200,7 @@ def run_comfy_print_upscale(
                 prefix=f"{prefix}qwen_refine",
                 target_size=(mid_w, mid_h),
                 object_info=object_info,
+                use_lightning=False,
             )
             if has_scale:
                 wf["55"] = {
@@ -948,14 +1243,19 @@ def run_comfy_print_upscale(
         if res_pil.size != (tgt_w, tgt_h):
             res_pil = res_pil.resize((tgt_w, tgt_h), Image.Resampling.LANCZOS)
 
-        # Sayfa 1'de kapak + 3B gölge bölgesi dışındaki beyaz kenarların saf #FFFFFF kalmasını garantile
+        # Sayfa 1'de kapak + 3 katmanlı 3B gölge kuşağı dışındaki beyaz kenarların saf #FFFFFF kalmasını garantile
         if is_studio_white_page and alpha_mask_path and alpha_mask_path.exists():
             a_up = Image.open(alpha_mask_path).convert("RGBA").getchannel("A").resize((tgt_w, tgt_h), Image.Resampling.LANCZOS)
-            halo = a_up.filter(ImageFilter.GaussianBlur(radius=max(16.0, tgt_w / 110.0)))
-            halo_arr = (np.asarray(halo, dtype=np.float32) / 255.0)[..., None]
+            sh_ox = int(round(14.0 * tgt_w / 1000.0))
+            sh_oy = int(round(18.0 * tgt_w / 1000.0))
+            halo_c = a_up.filter(ImageFilter.GaussianBlur(radius=max(26.0, tgt_w / 55.0)))
+            halo_s = ImageChops.offset(a_up, sh_ox, sh_oy).filter(ImageFilter.GaussianBlur(radius=max(34.0, tgt_w / 42.0)))
+            halo_arr = (
+                np.maximum(np.asarray(halo_c, dtype=np.float32), np.asarray(halo_s, dtype=np.float32)) / 255.0
+            )[..., None]
             res_arr = np.asarray(res_pil, dtype=np.float32)
-            # Yalnız kenarlarda (>99% beyaz bölgede) kesin saf beyaz kilitle
-            outer_white = halo_arr < 0.015
+            # Yalnız 3B gölge kuşağı tamamen bittikten sonraki dış sayfa kenarlarını saf beyaza kilitle
+            outer_white = halo_arr < 0.004
             res_arr = np.where(outer_white, 255.0, res_arr)
             res_pil = Image.fromarray(np.clip(res_arr, 0.0, 255.0).astype(np.uint8), mode="RGB")
 

@@ -29,6 +29,7 @@ if str(ROOT_DIR) not in sys.path:
 from config import (
     BRAND_NAME,
     CATALOG_PAGE_MM,
+    COMFY_PRINT_ENHANCE_CONFIG,
     FOOTER_DISCLAIMER,
     LOGO_PATH,
     MIN_VARIATIONS_FOR_KITCHEN_PAGE,
@@ -66,9 +67,27 @@ def _build_embedded_font_face_css() -> str:
     return "\n".join(css_chunks)
 
 
-def encode_image_data_uri(path: Path) -> str:
+def encode_image_data_uri(path: Path, print_jpeg_quality: int = 0) -> str:
     if not path or not path.exists() or not path.is_file():
         return ""
+    if int(print_jpeg_quality or 0) > 0:
+        try:
+            import io
+            from PIL import Image
+
+            with Image.open(path) as im:
+                rgb = im.convert("RGB")
+                buf = io.BytesIO()
+                rgb.save(
+                    buf,
+                    format="JPEG",
+                    quality=max(75, min(98, int(print_jpeg_quality))),
+                    subsampling=0,
+                    optimize=True,
+                )
+            return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        except Exception:
+            pass
     ext = path.suffix.lower().lstrip(".")
     mime = "image/png" if ext == "png" else ("image/jpeg" if ext in {"jpg", "jpeg"} else f"image/{ext}")
     b64 = base64.b64encode(path.read_bytes()).decode("ascii")
@@ -226,7 +245,7 @@ def ensure_all_items_have_slots(layout: dict, items: list[dict], template_type: 
     return layout
 
 
-def resolve_piece_items_with_uris(meta: dict, out_dir: Path) -> list[dict]:
+def resolve_piece_items_with_uris(meta: dict, out_dir: Path, prefer_lit_pieces: bool = False) -> list[dict]:
     """pieces_manifest.json ile meta['items'] listesini birleştirip Base64 görsel URI'larını yükler."""
     meta_items = list(meta.get("items") or [])
     manifest_path = out_dir / "pieces_manifest.json"
@@ -243,7 +262,10 @@ def resolve_piece_items_with_uris(meta: dict, out_dir: Path) -> list[dict]:
         spec = VARIATION_SPECS.get(vkey, VARIATION_SPECS["kapak"])
         png_rel = str(merged_it.get("png_relpath") or "").strip()
         uri = ""
-        if png_rel and (out_dir / png_rel).exists():
+        lit_cand = (out_dir / "pieces_lit" / Path(png_rel).name) if (prefer_lit_pieces and png_rel) else None
+        if lit_cand and lit_cand.exists():
+            uri = encode_image_data_uri(lit_cand)
+        elif png_rel and (out_dir / png_rel).exists():
             uri = encode_image_data_uri(out_dir / png_rel)
         elif merged_it.get("png_file") and Path(merged_it["png_file"]).exists():
             uri = encode_image_data_uri(Path(merged_it["png_file"]))
@@ -574,16 +596,23 @@ def render_catalog_html(
     out_dir: Path,
     force_page1_only: bool = False,
     page1_render_mode: str = "auto",
+    prefer_lit_pieces: bool = False,
 ) -> str:
     tpl_type = str(meta.get("template_type") or "A").upper()
     page_order = str(meta.get("page_order") or "variations_first").lower()
-    items = resolve_piece_items_with_uris(meta, out_dir)
+    items = resolve_piece_items_with_uris(meta, out_dir, prefer_lit_pieces=prefer_lit_pieces)
     needs_kitchen = (
         bool(meta.get("needs_kitchen_scene"))
         if "needs_kitchen_scene" in meta
         else (tpl_type == "A" and len(items) >= int(MIN_VARIATIONS_FOR_KITCHEN_PAGE))
     )
-    kitchen_uri = encode_image_data_uri(resolve_kitchen_image_path(meta, out_dir)) if (not force_page1_only and (needs_kitchen or tpl_type == "C")) else ""
+    kitchen_jpeg_q = int(COMFY_PRINT_ENHANCE_CONFIG.get("pdf_kitchen_jpeg_quality", 95))
+    page1_jpeg_q = int(COMFY_PRINT_ENHANCE_CONFIG.get("pdf_page1_jpeg_quality", 0))
+    kitchen_uri = (
+        encode_image_data_uri(resolve_kitchen_image_path(meta, out_dir), print_jpeg_quality=kitchen_jpeg_q)
+        if (not force_page1_only and (needs_kitchen or tpl_type == "C"))
+        else ""
+    )
     logo_uri = encode_image_data_uri(LOGO_PATH)
     kitchen_logo_uri = encode_kitchen_logo_data_uri(LOGO_PATH)
 
@@ -592,7 +621,7 @@ def render_catalog_html(
     if page1_render_mode == "auto":
         baked_path = resolve_page1_baked_image_path(out_dir)
         if baked_path is not None:
-            baked_uri = encode_image_data_uri(baked_path)
+            baked_uri = encode_image_data_uri(baked_path, print_jpeg_quality=page1_jpeg_q)
             effective_p1_mode = "overlays_only" if baked_uri else "full"
         else:
             effective_p1_mode = "full"
@@ -1202,12 +1231,22 @@ def enrich_items_with_slot_proportions(meta: dict) -> dict:
     return meta
 
 
-def render_page1_textless_for_comfy(series_json_path: Path, out_dir: Path) -> tuple[Path, Path]:
+def render_page1_textless_for_comfy(
+    series_json_path: Path,
+    out_dir: Path,
+    prefer_lit_pieces: bool = False,
+) -> tuple[Path, Path]:
     """ComfyUI stüdyo ışık/gölge katmanı için 1. Sayfanın yazısız salt-model beyaz fon ve şeffaf alfa silüetini üretir."""
     meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
     meta = enrich_items_with_slot_proportions(meta)
     try:
-        html_str = render_catalog_html(meta, out_dir, force_page1_only=True, page1_render_mode="models_only")
+        html_str = render_catalog_html(
+            meta,
+            out_dir,
+            force_page1_only=True,
+            page1_render_mode="models_only",
+            prefer_lit_pieces=prefer_lit_pieces,
+        )
     finally:
         _ACTIVE_SLOT_PROPORTIONS.clear()
 

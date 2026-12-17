@@ -250,6 +250,7 @@ def main() -> int:
     )
     from scripts.comfy_generate import (
         ComfyUnavailableError,
+        apply_page1_3d_studio_shadows,
         run_comfy_page1_studio_relight,
         run_comfy_print_upscale,
     )
@@ -338,6 +339,13 @@ def main() -> int:
                     stale_file.unlink(missing_ok=True)
                 except Exception:
                     pass
+            lit_pieces_dir = series_out / "pieces_lit"
+            if lit_pieces_dir.exists():
+                for old_lit in lit_pieces_dir.glob("*.png"):
+                    try:
+                        old_lit.unlink(missing_ok=True)
+                    except Exception:
+                        pass
 
         if not args.only_pdf:
             if skip_kitchen_maps:
@@ -364,15 +372,19 @@ def main() -> int:
                     build_kitchen_precomposite(meta, series_out)
                 print("[Atlandı] Blender parça render'ları zaten mevcut.")
 
-        # 1.5 Katman 1 — ComfyUI GPU Sayfa 1 Yazısız Stüdyo Işıklandırma & Hafif 3B Gölge
+        # 1.5 Katman 1 — Parça Bazlı ComfyUI GPU Eşit Stüdyo Işığı + Cam İçi Gölge + 3 Katmanlı 3B Sayfa Gölgesi
         if not args.only_pdf and not skip_ai and comfy_enhance_enabled:
             if args.force or not page1_lit_png.exists():
-                print("\n[Katman 1 — ComfyUI GPU] Sayfa 1 yazısız ürün görseline stüdyo çekimi ışık & hafif 3B gölge uygulanıyor...")
+                print("\n[Katman 1 — ComfyUI GPU] Her kapak parçası ayrı ayrı eşit stüdyo ışığına alınıp 3B sayfa & cam içi gölge uygulanıyor...")
                 try:
-                    render_page1_textless_for_comfy(series_json, series_out)
                     run_comfy_page1_studio_relight(series_json, series_out, server_url=comfy_url)
                 except (ComfyUnavailableError, Exception) as cexc:
-                    print(f"[UYARI-COMFY] Katman 1 (Sayfa 1 Stüdyo Işık) atlandı, ham Blender render kullanılıyor: {cexc}")
+                    print(f"[UYARI-COMFY] Parça bazlı ComfyUI ışıklandırma atlandı, yumuşak Blender + 3B sayfa gölgesi uygulanıyor: {cexc}")
+                    try:
+                        raw_m, raw_a = render_page1_textless_for_comfy(series_json, series_out, prefer_lit_pieces=False)
+                        apply_page1_3d_studio_shadows(raw_m, raw_a, page1_lit_png)
+                    except Exception as s_exc:
+                        print(f"[UYARI-COMFY] 3B gölge katmanı atlandı: {s_exc}")
             else:
                 print(f"[Atlandı] Stüdyo ışıklı Sayfa 1 zaten mevcut: {page1_lit_png.name}")
 

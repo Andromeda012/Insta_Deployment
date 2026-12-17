@@ -604,8 +604,12 @@ def _remap_1d_preserve_borders(val: float, v_min: float, v_max: float, target_le
     return (out_min + new_margin) + t * inner_target_span
 
 
-def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 28.0) -> None:
-    """Düz kapak yüzlerinde üçgen gölge izi bırakmadan yalnız kavisli CNC yaylarını yumuşatır; geometriyi silmez/bozmaz."""
+def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 26.0) -> None:
+    """Düz kapak çerçevelerinde testere dişi üçgen gölgesini tamamen önleyip yalnız gerçek CNC kavislerini yumuşatır.
+
+    Blender 4.1+/4.5+ sürümlerinde use_auto_smooth kaldırıldığı için, düzlemsel ana yüzeyleri (flat lock)
+    eğik pah ve kavislerden bmesh.ops.split_edges ile fiziksel olarak ayırır.
+    """
     if obj.type != "MESH" or not obj.data or len(obj.data.polygons) == 0:
         return
 
@@ -615,27 +619,74 @@ def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 28.0) -> None:
 
     bm = bmesh.new()
     bm.from_mesh(obj.data)
+    bm.verts.ensure_lookup_table()
     bm.edges.ensure_lookup_table()
     bm.faces.ensure_lookup_table()
 
-    min_curve_rad = math.radians(0.8)
+    # STL içindeki olası ters dönmüş üçgen normallerini dışa tutarlı hale getir
+    try:
+        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    except Exception:
+        pass
+    bm.normal_update()
+
+    min_curve_rad = math.radians(0.6)
     max_curve_rad = math.radians(float(angle_deg))
+    planar_tol_rad = math.radians(0.5)
+
+    # Ön/arka/yan ana düzlemlerdeki düz çerçeve ve göbek üçgenlerini düzlem kilidine al (ASLA smooth yapma)
+    planar_faces = set()
+    for f in bm.faces:
+        n = f.normal
+        if abs(n.y) >= 0.994 or abs(n.x) >= 0.994 or abs(n.z) >= 0.994:
+            planar_faces.add(f)
+
     curved_edges = set()
+    sharp_edges = []
 
     for e in bm.edges:
         if len(e.link_faces) == 2:
+            f0, f1 = e.link_faces[0], e.link_faces[1]
             ang = e.calc_face_angle(0.0)
-            if min_curve_rad < ang < max_curve_rad:
-                e.smooth = True
-                curved_edges.add(e)
-            else:
+            p0 = f0 in planar_faces
+            p1 = f1 in planar_faces
+
+            if p0 and p1:
+                if ang >= planar_tol_rad:
+                    e.smooth = False
+                    sharp_edges.append(e)
+                else:
+                    e.smooth = False
+            elif p0 or p1:
+                # Düz ön çerçeve ile iç cam pahı / oyma kenarı sınırı -> kesinlikle ayır (testere dişi imkansız)
                 e.smooth = False
+                if ang >= planar_tol_rad:
+                    sharp_edges.append(e)
+            else:
+                if min_curve_rad < ang < max_curve_rad:
+                    e.smooth = True
+                    curved_edges.add(e)
+                elif ang >= max_curve_rad:
+                    e.smooth = False
+                    sharp_edges.append(e)
+                else:
+                    e.smooth = False
         else:
             e.smooth = False
 
     for f in bm.faces:
-        f.smooth = any(e in curved_edges for e in f.edges)
+        if f in planar_faces:
+            f.smooth = False
+        else:
+            f.smooth = any(e in curved_edges for e in f.edges)
 
+    if sharp_edges:
+        try:
+            bmesh.ops.split_edges(bm, edges=sharp_edges)
+        except Exception:
+            pass
+
+    bm.normal_update()
     bm.to_mesh(obj.data)
     bm.free()
     obj.data.update()
@@ -1042,7 +1093,7 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
 
     bevel = nodes.new("ShaderNodeBevel")
     bevel.samples = 12
-    bevel.inputs["Radius"].default_value = 0.00060
+    bevel.inputs["Radius"].default_value = 0.00055
 
     if is_parlak:
         set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.65)
@@ -1123,13 +1174,13 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
         links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
     else:
-        # Soft Touch (varsayılan) & standart saten membran: Roughness 0.28-0.40 mikro varyasyon + ince Bump
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.44 if is_soft else 0.50)
-        set_bsdf_input(bsdf, ("IOR",), 1.49)
-        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.0 if is_soft else 0.05)
-        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.30)
-        set_bsdf_input(bsdf, ("Sheen Weight", "Sheen"), 0.05 if is_soft else 0.0)
-        set_bsdf_input(bsdf, ("Sheen Roughness",), 0.48)
+        # Soft Touch (varsayılan) & standart saten membran: kadifemsi mat Roughness 0.42-0.54 (beyaz patlamasız pah geçişi)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.30 if is_soft else 0.42)
+        set_bsdf_input(bsdf, ("IOR",), 1.48)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.0 if is_soft else 0.04)
+        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.35)
+        set_bsdf_input(bsdf, ("Sheen Weight", "Sheen"), 0.07 if is_soft else 0.0)
+        set_bsdf_input(bsdf, ("Sheen Roughness",), 0.55)
 
         micro_noise = nodes.new("ShaderNodeTexNoise")
         micro_noise.inputs["Scale"].default_value = 380.0
@@ -1141,8 +1192,8 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
         rough_map.clamp = True
         rough_map.inputs["From Min"].default_value = 0.25
         rough_map.inputs["From Max"].default_value = 0.75
-        rough_map.inputs["To Min"].default_value = 0.28 if is_soft else 0.26
-        rough_map.inputs["To Max"].default_value = 0.40 if is_soft else 0.38
+        rough_map.inputs["To Min"].default_value = 0.42 if is_soft else 0.30
+        rough_map.inputs["To Max"].default_value = 0.54 if is_soft else 0.42
         links.new(micro_noise.outputs["Fac"], rough_map.inputs["Value"])
 
         _attach_crevice_ao(
@@ -1232,15 +1283,15 @@ def _build_studio_hdri_world(scene: bpy.types.Scene) -> None:
             wnt.links.new(scale_node.outputs["Vector"], add_node.inputs[1])
             return add_node.outputs["Vector"]
 
-        # Koyu negatif dolgu odası + yanal sol-üst pencere softbox + dar sağ kenar yansıma şeridi + üst yayıcı
-        acc = (0.045, 0.048, 0.055)
-        acc = add_studio_panel(acc, (-0.75, -0.42, 0.50), 0.74, 0.96, (1.0, 0.992, 0.98), 2.1)
-        acc = add_studio_panel(acc, (0.88, -0.32, 0.34), 0.78, 0.97, (0.90, 0.95, 1.0), 1.35)
-        acc = add_studio_panel(acc, (0.0, -0.25, 0.97), 0.65, 0.95, (0.92, 0.94, 0.97), 0.45)
-        acc = add_studio_panel(acc, (0.0, -0.35, -0.94), 0.55, 0.92, (0.96, 0.96, 0.95), 0.18)
+        # Yumuşak dengeli stüdyo softbox HDRI kubbesi (pah kenarlarında beyaz parlama patlaması olmadan derinlik)
+        acc = (0.055, 0.058, 0.064)
+        acc = add_studio_panel(acc, (-0.72, -0.45, 0.52), 0.62, 0.96, (1.0, 0.994, 0.985), 1.45)
+        acc = add_studio_panel(acc, (0.86, -0.36, 0.35), 0.66, 0.97, (0.93, 0.96, 1.0), 0.82)
+        acc = add_studio_panel(acc, (0.0, -0.25, 0.97), 0.55, 0.95, (0.94, 0.95, 0.98), 0.48)
+        acc = add_studio_panel(acc, (0.0, -0.35, -0.94), 0.50, 0.92, (0.96, 0.96, 0.95), 0.22)
 
         bg_light = wnt.nodes.new("ShaderNodeBackground")
-        bg_light.inputs[1].default_value = 0.13
+        bg_light.inputs[1].default_value = 0.15
         wnt.links.new(acc, bg_light.inputs["Color"])
 
     mix_sh = wnt.nodes.new("ShaderNodeMixShader")
@@ -1252,13 +1303,16 @@ def _build_studio_hdri_world(scene: bpy.types.Scene) -> None:
     scene.world = world
 
 
-def _configure_color_management(scene: bpy.types.Scene, look_name: str = "AgX - High Contrast", exposure: float = 0.0) -> None:
+def _configure_color_management(scene: bpy.types.Scene, look_name: str = "AgX - Medium Contrast", exposure: float = -0.06) -> None:
     try:
         scene.view_settings.view_transform = "AgX"
         try:
             scene.view_settings.look = look_name
         except Exception:
-            scene.view_settings.look = "AgX - Medium High Contrast"
+            try:
+                scene.view_settings.look = "AgX - Base Contrast"
+            except Exception:
+                scene.view_settings.look = "None"
     except Exception:
         scene.view_settings.view_transform = "Standard"
         scene.view_settings.look = "None"
@@ -1269,38 +1323,39 @@ def _configure_color_management(scene: bpy.types.Scene, look_name: str = "AgX - 
         scene.view_settings.use_curve_mapping = False
 
 
-def _ensure_studio_grazing_area_rig(center_z: float = 0.35, target_h: float = 0.60) -> None:
-    """Kalibreli orta boy Ana Işık (Key, Spread 66°) + dar sıyırma Grazing Işık (Spread 38°) + hafif alt dolgu kurar."""
+def _ensure_studio_grazing_area_rig(center_z: float = 0.35, target_h: float = 0.60, target_w: float = 0.40) -> None:
+    """Tüm kapak boyutlarında (200mm çekmece .. 2100mm boy kapak) özdeş yüzey aydınlığı ve yumuşak softbox açısı kurar."""
     target = Vector((0.0, 0.0, float(center_z)))
-    k = min(1.80, max(1.0, float(target_h) / 0.72))
+    ref_span = max(float(target_h), float(target_w), 0.36)
+    k = max(0.50, ref_span / 0.72)
     k2 = k * k
     specs = (
         (
             "Area_Key_Grazing_UpperLeft",
-            Vector((-1.72 * k, -1.52 * k, float(center_z) + 1.08 * k)),
-            0.72 * k,
-            1.02 * k,
-            11.5 * k2,
-            66.0,
-            (1.0, 0.994, 0.986),
+            Vector((-1.65 * k, -1.68 * k, float(center_z) + 1.06 * k)),
+            1.18 * k,
+            1.38 * k,
+            9.0 * k2,
+            92.0,
+            (1.0, 0.995, 0.988),
         ),
         (
             "Area_Rim_Grazing_Right",
-            Vector((2.05 * k, -0.48 * k, float(center_z) + 0.36 * k)),
-            0.34 * k,
-            0.86 * k,
-            7.5 * k2,
-            38.0,
-            (0.94, 0.97, 1.0),
+            Vector((2.05 * k, -0.78 * k, float(center_z) + 0.40 * k)),
+            0.82 * k,
+            1.20 * k,
+            3.4 * k2,
+            82.0,
+            (0.95, 0.975, 1.0),
         ),
         (
             "Area_Fill_BottomRight",
-            Vector((0.88 * k, -2.05 * k, float(center_z) - 0.85 * k)),
-            1.10 * k,
-            0.85 * k,
-            1.6 * k2,
-            100.0,
-            (0.96, 0.98, 1.0),
+            Vector((0.95 * k, -2.15 * k, float(center_z) - 0.82 * k)),
+            1.38 * k,
+            1.12 * k,
+            2.4 * k2,
+            115.0,
+            (0.97, 0.985, 1.0),
         ),
     )
     for name, loc, size_x, size_y, energy, spread_deg, color in specs:
@@ -1327,14 +1382,14 @@ def _ensure_studio_grazing_area_rig(center_z: float = 0.35, target_h: float = 0.
 
 
 def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transparent_bg: bool = True) -> None:
-    """Cycles + AgX + Studio HDRI çevre + yönlü softbox & grazing ışık kurulumunu uygular."""
+    """Cycles + AgX + Studio HDRI çevre + yumuşak ölçek-bağımsız softbox ışık kurulumunu uygular."""
     configure_render_engine(scene, samples=samples, prefer_cycles=True)
     _build_studio_hdri_world(scene)
-    _configure_color_management(scene, look_name="AgX - High Contrast", exposure=0.0)
+    _configure_color_management(scene, look_name="AgX - Medium Contrast", exposure=-0.06)
     scene.render.film_transparent = bool(transparent_bg)
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
-    _ensure_studio_grazing_area_rig(0.35, 0.60)
+    _ensure_studio_grazing_area_rig(0.35, 0.60, 0.40)
 
 
 def _clear_lights_and_cameras() -> None:
@@ -1493,7 +1548,7 @@ def prepare_and_render_variation_items(
 
         # 80mm telefoto kamera mesafesi: perspektif bozulmasını en aza indirirken 3B CNC yan kademelerini okutur
         cam_dist = max(view_w * (lens_val / sensor_w_eff), view_h * (lens_val / sensor_h_eff)) * 1.004
-        _ensure_studio_grazing_area_rig(cz, bh)
+        _ensure_studio_grazing_area_rig(cz, bh, bw)
         cam_obj.location = (cx, front_y - cam_dist, cz)
         cam_obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
 
