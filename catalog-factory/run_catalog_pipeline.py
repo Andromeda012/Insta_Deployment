@@ -91,6 +91,8 @@ def run_blender_stage(
     series_json_path: Path,
     out_dir: Path,
     samples: int,
+    max_px: int = 2400,
+    lens_mm: float = 80.0,
     only_doors_rgba: bool = False,
     skip_kitchen_maps: bool = False,
 ) -> None:
@@ -109,6 +111,10 @@ def run_blender_stage(
         str(out_dir),
         "--samples",
         str(samples),
+        "--max-px",
+        str(max_px),
+        "--lens-mm",
+        str(lens_mm),
     ]
     if only_doors_rgba:
         cmd.append("--only-doors-rgba")
@@ -207,7 +213,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--agy-exe", default=None, help="Antigravity CLI (agy) çalıştırıcı yolu (opsiyonel)")
     parser.add_argument("--gemini-key", default=None, help="Gemini API Key (opsiyonel)")
     parser.add_argument("--comfy-url", default=None, help="ComfyUI API adresi (varsayılan http://127.0.0.1:8188)")
-    parser.add_argument("--samples", type=int, default=STUDIO_RENDER_SETTINGS["samples"])
+    parser.add_argument("--samples", type=int, default=None, help="Blender Cycles sample (önizleme: 128, final: 512)")
+    parser.add_argument("--max-px", type=int, default=STUDIO_RENDER_SETTINGS.get("piece_max_px", 2400), help="Parça render uzun kenar piksel boyutu")
+    parser.add_argument("--lens-mm", type=float, default=STUDIO_RENDER_SETTINGS.get("camera_lens_mm", 80.0), help="Telefoto kamera odak uzaklığı (mm)")
     parser.add_argument("--force", action="store_true", help="Mevcut çıktıları silmeden baştan üret")
     parser.add_argument("--skip-ai", action="store_true", help="AI sahne üretimini atla (yalnızca Blender + PDF)")
     parser.add_argument("--skip-comfy", action="store_true", help="Geriye dönük: AI sahne üretimini atla")
@@ -228,6 +236,9 @@ def main() -> int:
     out_root.mkdir(parents=True, exist_ok=True)
     ai_engine = str(args.ai_engine or AI_ENGINE_DEFAULT).lower()
     skip_ai = bool(args.skip_ai or args.skip_comfy or ai_engine == "none")
+    effective_samples = int(args.samples) if args.samples is not None else int(
+        STUDIO_RENDER_SETTINGS["preview_samples"] if skip_ai else STUDIO_RENDER_SETTINGS["samples"]
+    )
 
     rooms = discover_room_templates()
     series_dirs = scan_input_series(in_dir)
@@ -293,7 +304,9 @@ def main() -> int:
                     blender_exe,
                     series_json,
                     series_out,
-                    args.samples,
+                    effective_samples,
+                    max_px=int(args.max_px),
+                    lens_mm=float(args.lens_mm),
                     only_doors_rgba=only_doors_rgba,
                     skip_kitchen_maps=skip_kitchen_maps,
                 )

@@ -6635,8 +6635,8 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
     logBox.textContent = onlyPdf
       ? 'Mevcut renderlardan sadece kare PDF yenileniyor (~2 sn)...\n'
       : (previewOnly
-        ? `Şablon ${form.templateType} için hızlı Blender 3B parça renderı & kare PDF başlatılıyor...\n`
-        : `Şablon ${form.templateType} için üretim (Blender 3B + Antigravity + Kare PDF) başlatılıyor...\n`);
+        ? `Şablon ${form.templateType} için yüksek kaliteli 3B önizleme (Cycles AgX 128s / 2400px / 80mm) & kare PDF başlatılıyor...\n`
+        : `Şablon ${form.templateType} için maksimum kalite üretim (Cycles AgX 512s / 2400px / 80mm + Antigravity + Kare PDF) başlatılıyor...\n`);
   }
 
   try {
@@ -6682,6 +6682,7 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
       aiEngine: previewOnly ? 'none' : 'antigravity',
       skipAi: Boolean(previewOnly),
       skipComfy: Boolean(previewOnly),
+      samples: previewOnly ? 128 : 512,
       force: form.force,
       items: itemsPayload
     });

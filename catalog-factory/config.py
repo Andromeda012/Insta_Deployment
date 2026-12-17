@@ -200,7 +200,10 @@ PIECE_ORDER = ["boy_kapak", "camli_kapak", "cekmece", "standart_kapak"]
 STUDIO_RENDER_SETTINGS = {
     "width": 2400,
     "height": 3200,
-    "samples": int(os.environ.get("BLENDER_STUDIO_SAMPLES", "64")),
+    "piece_max_px": int(os.environ.get("BLENDER_PIECE_MAX_PX", "2400")),
+    "samples": int(os.environ.get("BLENDER_STUDIO_SAMPLES", "512")),
+    "preview_samples": int(os.environ.get("BLENDER_PREVIEW_SAMPLES", "128")),
+    "camera_lens_mm": float(os.environ.get("BLENDER_CAMERA_LENS_MM", "80.0")),
     "engine": os.environ.get("BLENDER_ENGINE", "CYCLES"),
 }
 

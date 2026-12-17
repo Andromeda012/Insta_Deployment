@@ -1286,13 +1286,15 @@ def start_catalog_job(
     skip_merge: bool = True,
     ai_engine: str = "antigravity",
     gemini_api_key: str = "",
+    samples: int | None = None,
 ):
     job_id = f"cf_{uuid.uuid4().hex[:10]}"
     py_exe = find_catalog_python(factory_dir)
     blender_exe = find_blender_exe_local()
     script_path = factory_dir / "run_catalog_pipeline.py"
 
-    cmd = [py_exe, str(script_path), "--ai-engine", ai_engine or "antigravity"]
+    resolved_samples = int(samples) if samples and int(samples) > 0 else (128 if skip_comfy else 512)
+    cmd = [py_exe, str(script_path), "--ai-engine", ai_engine or "antigravity", "--samples", str(resolved_samples)]
     if target_series:
         cmd.extend(["--series", target_series])
     if blender_exe:
@@ -2173,6 +2175,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     skip_merge=True,
                     ai_engine=ai_engine,
                     gemini_api_key=gkey,
+                    samples=body.get("samples"),
                 )
                 self.send_json(200, {"ok": True, "job_id": job_id, "series": target_series or "ALL"})
                 return

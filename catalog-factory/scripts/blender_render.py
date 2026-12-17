@@ -34,6 +34,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from config import (
+    ASSETS_DIR,
     CONTROL_MAP_SETTINGS,
     DOOR_SPECS,
     DRAWER_DOOR_FAMILY,
@@ -55,6 +56,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--samples", type=int, default=STUDIO_RENDER_SETTINGS["samples"])
     parser.add_argument("--width", type=int, default=STUDIO_RENDER_SETTINGS["width"])
     parser.add_argument("--height", type=int, default=STUDIO_RENDER_SETTINGS["height"])
+    parser.add_argument("--max-px", type=int, default=STUDIO_RENDER_SETTINGS.get("piece_max_px", 2400))
+    parser.add_argument("--lens-mm", type=float, default=STUDIO_RENDER_SETTINGS.get("camera_lens_mm", 80.0))
     parser.add_argument("--only-doors-rgba", action="store_true", help="Yalnızca kitchen_doors_rgba.png üret (Depth/Canny atla)")
     parser.add_argument("--skip-kitchen-maps", action="store_true", help="Mutfak ön-giydirme ve haritaları atla (yalnızca stüdyo parça renderları üret)")
     return parser.parse_args(argv)
@@ -85,7 +88,7 @@ def reset_scene(scene_name: str = "Scene") -> bpy.types.Scene:
     return scene
 
 
-def configure_render_engine(scene: bpy.types.Scene, samples: int = 64, prefer_cycles: bool = True) -> None:
+def configure_render_engine(scene: bpy.types.Scene, samples: int = 512, prefer_cycles: bool = True) -> None:
     if prefer_cycles:
         try:
             scene.render.engine = "CYCLES"
@@ -113,9 +116,27 @@ def configure_render_engine(scene: bpy.types.Scene, samples: int = 64, prefer_cy
 
             scene.cycles.samples = max(16, int(samples))
             scene.cycles.use_adaptive_sampling = True
+            if hasattr(scene.cycles, "adaptive_threshold"):
+                scene.cycles.adaptive_threshold = 0.008
             scene.cycles.use_denoising = True
             if hasattr(scene.cycles, "denoiser"):
                 scene.cycles.denoiser = "OPENIMAGEDENOISE"
+            if hasattr(scene.cycles, "denoising_input_passes"):
+                scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+            if hasattr(scene.cycles, "denoising_prefilter"):
+                scene.cycles.denoising_prefilter = "ACCURATE"
+            # Yumuşak stüdyo + cam yansımaları için temiz sıçrama (bounce) limitleri
+            for attr, val in (
+                ("max_bounces", 8),
+                ("diffuse_bounces", 4),
+                ("glossy_bounces", 4),
+                ("transmission_bounces", 6),
+                ("transparent_max_bounces", 8),
+                ("sample_clamp_direct", 12.0),
+                ("sample_clamp_indirect", 4.0),
+            ):
+                if hasattr(scene.cycles, attr):
+                    setattr(scene.cycles, attr, val)
             return
         except Exception as exc:
             print(f"[Blender] Cycles başlatılamadı ({exc}), EEVEE deneniyor.")
@@ -566,14 +587,52 @@ def _remap_1d_preserve_borders(val: float, v_min: float, v_max: float, target_le
     return (out_min + new_margin) + t * inner_target_span
 
 
-def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 22.0) -> None:
-    """Ham CAD STL üçgenlerinde çapraz/sivri gölge lekelerini (terminator/sliver spike) sıfırlamak için düz yüzey gölgelendirmesi uygular."""
-    if obj.type != "MESH":
+def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 28.0) -> None:
+    """Ham CAD STL üçgenlerinde çapraz gölge lekelerini önlerken tüm profillere 3 segmentli gerçek pah (Bevel) ekler."""
+    if obj.type != "MESH" or not obj.data or len(obj.data.polygons) == 0:
         return
-    for p in obj.data.polygons:
-        p.use_smooth = False
-    if "EdgeSplit_Catalog" in obj.modifiers:
-        obj.modifiers.remove(obj.modifiers["EdgeSplit_Catalog"])
+
+    n_polys = len(obj.data.polygons)
+    if hasattr(obj.data.polygons, "foreach_set"):
+        obj.data.polygons.foreach_set("use_smooth", [True] * n_polys)
+    else:
+        for p in obj.data.polygons:
+            p.use_smooth = True
+
+    for mname in ("EdgeSplit_Catalog", "CatalogBevel", "CatalogWeightedNormal"):
+        if mname in obj.modifiers:
+            obj.modifiers.remove(obj.modifiers[mname])
+
+    bmin, bmax = local_bounds(obj)
+    dims = bmax - bmin
+    bevel_w = max(0.00022, min(0.00068, float(min(dims.x, dims.z)) * 0.0024, float(dims.y) * 0.04))
+
+    bev = obj.modifiers.new(name="CatalogBevel", type="BEVEL")
+    bev.offset_type = "OFFSET"
+    bev.width = bevel_w
+    bev.segments = 3
+    bev.limit_method = "ANGLE"
+    bev.angle_limit = math.radians(float(angle_deg))
+    if hasattr(bev, "use_clamp_overlap"):
+        bev.use_clamp_overlap = True
+    if hasattr(bev, "harden_normals"):
+        bev.harden_normals = True
+    if hasattr(bev, "miter_outer"):
+        bev.miter_outer = "MITER_ARC"
+    if hasattr(bev, "face_strength_mode"):
+        bev.face_strength_mode = "FSTR_AFFECTED"
+
+    wn = obj.modifiers.new(name="CatalogWeightedNormal", type="WEIGHTED_NORMAL")
+    wn.mode = "FACE_AREA_WITH_ANGLE"
+    wn.weight = 100
+    wn.keep_sharp = True
+    if hasattr(wn, "use_face_influence"):
+        wn.use_face_influence = True
+
+    if hasattr(obj.data, "use_auto_smooth"):
+        obj.data.use_auto_smooth = True
+        if hasattr(obj.data, "auto_smooth_angle"):
+            obj.data.auto_smooth_angle = math.radians(38.0)
 
 
 def build_glass_material(name: str = "Glazed_Door_Glass", flush_tint: bool = False) -> bpy.types.Material:
@@ -759,7 +818,25 @@ def clone_and_resize_door(
         # Arka yüzey Y=0, ön CNC yüzeyi Y=-target_d
         ny = (p.y / d0) * target_d if bmax.y == 0 else ((p.y - bmax.y) / d0) * target_d
         v.co = Vector((nx, ny, nz))
-    bm.normal_update()
+    # STL üçgen kopukluklarını kaynakla, düzlem içi diyagonal kenarları erit ve normalleri dışa doğru temizle
+    try:
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    except Exception:
+        pass
+    try:
+        bmesh.ops.dissolve_limit(
+            bm,
+            angle_limit=math.radians(0.25),
+            use_dissolve_boundaries=False,
+            verts=list(bm.verts),
+            edges=list(bm.edges),
+        )
+    except Exception:
+        pass
+    try:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    except Exception:
+        bm.normal_update()
     bm.to_mesh(new_obj.data)
     bm.free()
 
@@ -854,10 +931,55 @@ def clone_and_resize_door(
     return new_obj, extras
 
 
-def _attach_crevice_ao(nodes, links, color_socket_or_rgba, bsdf, factor: float = 0.30, distance: float = 0.015) -> None:
-    """Düz yüzlerin rengini hiç bozmadan yalnız ince CNC basamak/oyuk köşelerine temiz mikro derinlik gölgesi ekler."""
+def _clamp_rgb_tuple(rgba: tuple[float, float, float, float], factor: float) -> tuple[float, float, float, float]:
+    return (
+        max(0.0, min(1.0, rgba[0] * factor)),
+        max(0.0, min(1.0, rgba[1] * factor)),
+        max(0.0, min(1.0, rgba[2] * factor)),
+        1.0,
+    )
+
+
+def _mix_rgba_multiply(nodes, links, color_socket_or_rgba, other_socket, factor: float, target_input) -> None:
+    """Blender 3.x/4.x/5.x uyumlu RGBA çarpım harmanlama."""
+    try:
+        mix_node = nodes.new("ShaderNodeMix")
+        mix_node.data_type = "RGBA"
+        mix_node.blend_type = "MULTIPLY"
+        mix_node.clamp_result = True
+        mix_node.inputs[0].default_value = factor
+        if hasattr(color_socket_or_rgba, "type"):
+            links.new(color_socket_or_rgba, mix_node.inputs[6])
+        else:
+            mix_node.inputs[6].default_value = color_socket_or_rgba
+        links.new(other_socket, mix_node.inputs[7])
+        links.new(mix_node.outputs[2], target_input)
+    except Exception:
+        mix_rgb = nodes.new("ShaderNodeMixRGB")
+        mix_rgb.blend_type = "MULTIPLY"
+        mix_rgb.use_clamp = True
+        mix_rgb.inputs["Fac"].default_value = factor
+        if hasattr(color_socket_or_rgba, "type"):
+            links.new(color_socket_or_rgba, mix_rgb.inputs["Color1"])
+        else:
+            mix_rgb.inputs["Color1"].default_value = color_socket_or_rgba
+        links.new(other_socket, mix_rgb.inputs["Color2"])
+        links.new(mix_rgb.outputs["Color"], target_input)
+
+
+def _attach_crevice_ao(
+    nodes,
+    links,
+    color_socket_or_rgba,
+    bsdf,
+    base_roughness_socket_or_val: float | object = 0.34,
+    factor: float = 0.44,
+    distance: float = 0.035,
+    crevice_rough_boost: float = 0.08,
+) -> None:
+    """Oyuk ve profil köşelerinde 0.02-0.05m AO derinliğini Base Color ve Roughness ile hafifçe harmanlar."""
     ao = nodes.new("ShaderNodeAmbientOcclusion")
-    ao.samples = 6
+    ao.samples = 8
     ao.only_local = True
     ao.inputs["Distance"].default_value = distance
     if hasattr(color_socket_or_rgba, "type"):
@@ -866,38 +988,41 @@ def _attach_crevice_ao(nodes, links, color_socket_or_rgba, bsdf, factor: float =
         ao.inputs["Color"].default_value = color_socket_or_rgba
 
     ramp = nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.25
-    ramp.color_ramp.elements[0].color = (0.58, 0.58, 0.58, 1.0)
-    ramp.color_ramp.elements[1].position = 0.95
+    ramp.color_ramp.interpolation = "EASE"
+    ramp.color_ramp.elements[0].position = 0.12
+    ramp.color_ramp.elements[0].color = (0.64, 0.64, 0.64, 1.0)
+    ramp.color_ramp.elements[1].position = 0.92
     ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
     links.new(ao.outputs["AO"], ramp.inputs["Fac"])
+    _mix_rgba_multiply(nodes, links, color_socket_or_rgba, ramp.outputs["Color"], factor, bsdf.inputs["Base Color"])
 
-    # Mix node: Blender 4.x+ ("ShaderNodeMix" RGBA MULTIPLY) veya geriye dönük ShaderNodeMixRGB
-    try:
-        mix_node = nodes.new("ShaderNodeMix")
-        mix_node.data_type = "RGBA"
-        mix_node.blend_type = "MULTIPLY"
-        mix_node.inputs[0].default_value = factor
-        if hasattr(color_socket_or_rgba, "type"):
-            links.new(color_socket_or_rgba, mix_node.inputs[6])
+    if "Roughness" in bsdf.inputs:
+        if crevice_rough_boost > 0.0:
+            crevice_map = nodes.new("ShaderNodeMapRange")
+            crevice_map.clamp = True
+            crevice_map.inputs["From Min"].default_value = 0.25
+            crevice_map.inputs["From Max"].default_value = 0.95
+            crevice_map.inputs["To Min"].default_value = crevice_rough_boost
+            crevice_map.inputs["To Max"].default_value = 0.0
+            links.new(ao.outputs["AO"], crevice_map.inputs["Value"])
+
+            add_r = nodes.new("ShaderNodeMath")
+            add_r.operation = "ADD"
+            add_r.use_clamp = True
+            if hasattr(base_roughness_socket_or_val, "type"):
+                links.new(base_roughness_socket_or_val, add_r.inputs[0])
+            else:
+                add_r.inputs[0].default_value = float(base_roughness_socket_or_val)
+            links.new(crevice_map.outputs["Result"], add_r.inputs[1])
+            links.new(add_r.outputs["Value"], bsdf.inputs["Roughness"])
+        elif hasattr(base_roughness_socket_or_val, "type"):
+            links.new(base_roughness_socket_or_val, bsdf.inputs["Roughness"])
         else:
-            mix_node.inputs[6].default_value = color_socket_or_rgba
-        links.new(ramp.outputs["Color"], mix_node.inputs[7])
-        links.new(mix_node.outputs[2], bsdf.inputs["Base Color"])
-    except Exception:
-        mix_rgb = nodes.new("ShaderNodeMixRGB")
-        mix_rgb.blend_type = "MULTIPLY"
-        mix_rgb.inputs["Fac"].default_value = factor
-        if hasattr(color_socket_or_rgba, "type"):
-            links.new(color_socket_or_rgba, mix_rgb.inputs["Color1"])
-        else:
-            mix_rgb.inputs["Color1"].default_value = color_socket_or_rgba
-        links.new(ramp.outputs["Color"], mix_rgb.inputs["Color2"])
-        links.new(mix_rgb.outputs["Color"], bsdf.inputs["Base Color"])
+            bsdf.inputs["Roughness"].default_value = float(base_roughness_socket_or_val)
 
 
 def build_door_pbr_material(meta: dict) -> bpy.types.Material:
-    """meta.json içindeki renk (color_hex) ve yüzey bitişlerine göre gerçekçi PBR lake/membran materyal üretir."""
+    """meta.json içindeki renk (color_hex) ve yüzey bitişlerine göre Soft Touch / Parlak / Hareli PBR materyal üretir."""
     finishes = meta.get("finishes") or {}
     is_parlak = bool(finishes.get("parlak", False))
     is_hareli = bool(finishes.get("hareli", False))
@@ -910,23 +1035,63 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
     links = nt.links
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
 
-    if is_parlak:
-        set_bsdf_input(bsdf, ("Roughness",), 0.06)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.65)
-        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.92)
-        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.03)
-    elif is_soft:
-        # Soft-Touch yüzey: pürüzlülük 0.50 (0.45-0.55) ve mikro-pütürlü doku ile CNC detaylarını netleştirir
-        set_bsdf_input(bsdf, ("Roughness",), 0.50)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.48)
-        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.06)
-        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.35)
-    else:
-        set_bsdf_input(bsdf, ("Roughness",), 0.36)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.50)
-
     tex_coord = nodes.new("ShaderNodeTexCoord")
-    if is_hareli:
+
+    # Gövdeli, ışık altında yıkanmayan taban renk + ColorRamp ile hafif makro ton geçişi
+    tone_noise = nodes.new("ShaderNodeTexNoise")
+    tone_noise.inputs["Scale"].default_value = 3.2
+    tone_noise.inputs["Detail"].default_value = 2.0
+    tone_noise.inputs["Roughness"].default_value = 0.50
+    links.new(tex_coord.outputs["Object"], tone_noise.inputs["Vector"])
+
+    tone_ramp = nodes.new("ShaderNodeValToRGB")
+    tone_ramp.color_ramp.interpolation = "EASE"
+    tone_ramp.color_ramp.elements[0].position = 0.25
+    tone_ramp.color_ramp.elements[0].color = _clamp_rgb_tuple(base_rgba, 0.955)
+    tone_ramp.color_ramp.elements[1].position = 0.78
+    tone_ramp.color_ramp.elements[1].color = _clamp_rgb_tuple(base_rgba, 1.025)
+    links.new(tone_noise.outputs["Fac"], tone_ramp.inputs["Fac"])
+
+    bevel = nodes.new("ShaderNodeBevel")
+    bevel.samples = 8
+    bevel.inputs["Radius"].default_value = 0.00032
+
+    if is_parlak:
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.65)
+        set_bsdf_input(bsdf, ("IOR",), 1.50)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.92)
+        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.025)
+
+        gloss_noise = nodes.new("ShaderNodeTexNoise")
+        gloss_noise.inputs["Scale"].default_value = 240.0
+        gloss_noise.inputs["Detail"].default_value = 3.0
+        links.new(tex_coord.outputs["Object"], gloss_noise.inputs["Vector"])
+
+        rough_map = nodes.new("ShaderNodeMapRange")
+        rough_map.clamp = True
+        rough_map.inputs["From Min"].default_value = 0.25
+        rough_map.inputs["From Max"].default_value = 0.75
+        rough_map.inputs["To Min"].default_value = 0.04
+        rough_map.inputs["To Max"].default_value = 0.08
+        links.new(gloss_noise.outputs["Fac"], rough_map.inputs["Value"])
+
+        _attach_crevice_ao(
+            nodes,
+            links,
+            tone_ramp.outputs["Color"],
+            bsdf,
+            base_roughness_socket_or_val=rough_map.outputs["Result"],
+            factor=0.22,
+            distance=0.030,
+            crevice_rough_boost=0.04,
+        )
+        links.new(bevel.outputs["Normal"], bsdf.inputs["Normal"])
+
+    elif is_hareli:
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.50)
+        set_bsdf_input(bsdf, ("IOR",), 1.49)
+        set_bsdf_input(bsdf, ("Sheen Weight", "Sheen"), 0.04)
+
         mapping = nodes.new("ShaderNodeMapping")
         mapping.inputs["Scale"].default_value = (12.0, 12.0, 1.4)
         wave = nodes.new("ShaderNodeTexWave")
@@ -937,77 +1102,220 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
         wave.inputs["Detail"].default_value = 4.0
 
         ramp = nodes.new("ShaderNodeValToRGB")
-        ramp.color_ramp.elements[0].color = (
-            max(0.0, base_rgba[0] * 0.91),
-            max(0.0, base_rgba[1] * 0.91),
-            max(0.0, base_rgba[2] * 0.91),
-            1.0,
-        )
-        ramp.color_ramp.elements[1].color = (
-            min(1.0, base_rgba[0] * 1.05),
-            min(1.0, base_rgba[1] * 1.05),
-            min(1.0, base_rgba[2] * 1.05),
-            1.0,
-        )
+        ramp.color_ramp.elements[0].color = _clamp_rgb_tuple(base_rgba, 0.90)
+        ramp.color_ramp.elements[1].color = _clamp_rgb_tuple(base_rgba, 1.04)
+
+        rough_map = nodes.new("ShaderNodeMapRange")
+        rough_map.clamp = True
+        rough_map.inputs["From Min"].default_value = 0.0
+        rough_map.inputs["From Max"].default_value = 1.0
+        rough_map.inputs["To Min"].default_value = 0.28
+        rough_map.inputs["To Max"].default_value = 0.42
 
         bump = nodes.new("ShaderNodeBump")
         bump.inputs["Strength"].default_value = 0.045
-        bump.inputs["Distance"].default_value = 0.002
+        bump.inputs["Distance"].default_value = 0.0018
 
         links.new(tex_coord.outputs["Object"], mapping.inputs["Vector"])
         links.new(mapping.outputs["Vector"], wave.inputs["Vector"])
         links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
-        _attach_crevice_ao(nodes, links, ramp.outputs["Color"], bsdf, factor=0.65, distance=0.032)
-        bevel = nodes.new("ShaderNodeBevel")
-        bevel.samples = 6
-        bevel.inputs["Radius"].default_value = 0.0007
+        links.new(wave.outputs["Fac"], rough_map.inputs["Value"])
+        _attach_crevice_ao(
+            nodes,
+            links,
+            ramp.outputs["Color"],
+            bsdf,
+            base_roughness_socket_or_val=rough_map.outputs["Result"],
+            factor=0.38,
+            distance=0.035,
+            crevice_rough_boost=0.07,
+        )
         links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
         links.new(wave.outputs["Fac"], bump.inputs["Height"])
         links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
     else:
-        _attach_crevice_ao(nodes, links, base_rgba, bsdf, factor=0.65, distance=0.032)
-        bevel = nodes.new("ShaderNodeBevel")
-        bevel.samples = 6
-        bevel.inputs["Radius"].default_value = 0.0007
-        if is_soft:
-            noise = nodes.new("ShaderNodeTexNoise")
-            noise.inputs["Scale"].default_value = 420.0
-            noise.inputs["Detail"].default_value = 6.0
-            bump = nodes.new("ShaderNodeBump")
-            bump.inputs["Strength"].default_value = 0.02
-            bump.inputs["Distance"].default_value = 0.0005
-            links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
-            links.new(noise.outputs["Fac"], bump.inputs["Height"])
-            links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
-            links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
-        else:
-            links.new(bevel.outputs["Normal"], bsdf.inputs["Normal"])
+        # Soft Touch (varsayılan) & standart saten membran: Roughness 0.28-0.40 mikro varyasyon + ince Bump
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.44 if is_soft else 0.50)
+        set_bsdf_input(bsdf, ("IOR",), 1.49)
+        set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.0 if is_soft else 0.05)
+        set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.30)
+        set_bsdf_input(bsdf, ("Sheen Weight", "Sheen"), 0.05 if is_soft else 0.0)
+        set_bsdf_input(bsdf, ("Sheen Roughness",), 0.48)
+
+        micro_noise = nodes.new("ShaderNodeTexNoise")
+        micro_noise.inputs["Scale"].default_value = 380.0
+        micro_noise.inputs["Detail"].default_value = 5.0
+        micro_noise.inputs["Roughness"].default_value = 0.55
+        links.new(tex_coord.outputs["Object"], micro_noise.inputs["Vector"])
+
+        rough_map = nodes.new("ShaderNodeMapRange")
+        rough_map.clamp = True
+        rough_map.inputs["From Min"].default_value = 0.25
+        rough_map.inputs["From Max"].default_value = 0.75
+        rough_map.inputs["To Min"].default_value = 0.28 if is_soft else 0.26
+        rough_map.inputs["To Max"].default_value = 0.40 if is_soft else 0.38
+        links.new(micro_noise.outputs["Fac"], rough_map.inputs["Value"])
+
+        _attach_crevice_ao(
+            nodes,
+            links,
+            tone_ramp.outputs["Color"],
+            bsdf,
+            base_roughness_socket_or_val=rough_map.outputs["Result"],
+            factor=0.44,
+            distance=0.035,
+            crevice_rough_boost=0.08,
+        )
+
+        bump = nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.032 if is_soft else 0.018
+        bump.inputs["Distance"].default_value = 0.0004
+        links.new(micro_noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
+        links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
     return mat
 
 
-def _ensure_studio_grazing_area_rig(center_z: float = 0.35) -> None:
-    """Önden dik ışığı kaldırır; sol-üst 35-45° yanal Area Softbox + sağ-alt %17 Fill Area ışık kurar."""
+def _build_studio_hdri_world(scene: bpy.types.Scene) -> None:
+    """Harici veya prosedürel softbox HDRI dünya ortamı kurar; kamera ışını saf beyaz/şeffaf kalır."""
+    world = bpy.data.worlds.new("StudioHDRIWorld")
+    wnt = ensure_node_tree(world)
+    wnt.nodes.clear()
+
+    lp = wnt.nodes.new("ShaderNodeLightPath")
+    bg_cam = wnt.nodes.new("ShaderNodeBackground")
+    bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
+    bg_cam.inputs[1].default_value = 1.0
+
+    custom_hdri = next(
+        (p for p in (ASSETS_DIR / "studio.hdr", ASSETS_DIR / "studio.exr") if p.exists() and p.is_file()),
+        None,
+    )
+    if custom_hdri is not None:
+        tc = wnt.nodes.new("ShaderNodeTexCoord")
+        env = wnt.nodes.new("ShaderNodeTexEnvironment")
+        env.image = bpy.data.images.load(str(custom_hdri), check_existing=True)
+        bg_light = wnt.nodes.new("ShaderNodeBackground")
+        bg_light.inputs[1].default_value = 0.35
+        wnt.links.new(tc.outputs["Generated"], env.inputs["Vector"])
+        wnt.links.new(env.outputs["Color"], bg_light.inputs["Color"])
+    else:
+        # Prosedürel Stüdyo Softbox & Pencere Geçişli HDRI Kubbesi (parlama yapmayan yönlü stüdyo kontrastı)
+        tc = wnt.nodes.new("ShaderNodeTexCoord")
+        dir_vec = tc.outputs["Generated"]
+
+        def add_studio_panel(
+            acc_socket,
+            dir_xyz: tuple[float, float, float],
+            dot_min: float,
+            dot_max: float,
+            rgb: tuple[float, float, float],
+            intensity: float,
+        ):
+            vlen = math.sqrt(dir_xyz[0] ** 2 + dir_xyz[1] ** 2 + dir_xyz[2] ** 2) or 1.0
+            nx, ny, nz = dir_xyz[0] / vlen, dir_xyz[1] / vlen, dir_xyz[2] / vlen
+            dot_node = wnt.nodes.new("ShaderNodeVectorMath")
+            dot_node.operation = "DOT_PRODUCT"
+            dot_node.inputs[1].default_value = (nx, ny, nz)
+            wnt.links.new(dir_vec, dot_node.inputs[0])
+
+            mrange = wnt.nodes.new("ShaderNodeMapRange")
+            mrange.interpolation_type = "SMOOTHSTEP"
+            mrange.clamp = True
+            mrange.inputs["From Min"].default_value = dot_min
+            mrange.inputs["From Max"].default_value = dot_max
+            mrange.inputs["To Min"].default_value = 0.0
+            mrange.inputs["To Max"].default_value = 1.0
+            wnt.links.new(dot_node.outputs["Value"], mrange.inputs["Value"])
+
+            scale_node = wnt.nodes.new("ShaderNodeVectorMath")
+            scale_node.operation = "SCALE"
+            scale_node.inputs[0].default_value = (rgb[0] * intensity, rgb[1] * intensity, rgb[2] * intensity)
+            wnt.links.new(mrange.outputs["Result"], scale_node.inputs["Scale"])
+
+            add_node = wnt.nodes.new("ShaderNodeVectorMath")
+            add_node.operation = "ADD"
+            if hasattr(acc_socket, "type"):
+                wnt.links.new(acc_socket, add_node.inputs[0])
+            else:
+                add_node.inputs[0].default_value = acc_socket
+            wnt.links.new(scale_node.outputs["Vector"], add_node.inputs[1])
+            return add_node.outputs["Vector"]
+
+        # Koyu negatif dolgu odası + yanal sol-üst pencere softbox + dar sağ kenar yansıma şeridi + üst yayıcı
+        acc = (0.045, 0.048, 0.055)
+        acc = add_studio_panel(acc, (-0.75, -0.42, 0.50), 0.74, 0.96, (1.0, 0.992, 0.98), 2.1)
+        acc = add_studio_panel(acc, (0.88, -0.32, 0.34), 0.78, 0.97, (0.90, 0.95, 1.0), 1.35)
+        acc = add_studio_panel(acc, (0.0, -0.25, 0.97), 0.65, 0.95, (0.92, 0.94, 0.97), 0.45)
+        acc = add_studio_panel(acc, (0.0, -0.35, -0.94), 0.55, 0.92, (0.96, 0.96, 0.95), 0.18)
+
+        bg_light = wnt.nodes.new("ShaderNodeBackground")
+        bg_light.inputs[1].default_value = 0.13
+        wnt.links.new(acc, bg_light.inputs["Color"])
+
+    mix_sh = wnt.nodes.new("ShaderNodeMixShader")
+    w_out = wnt.nodes.new("ShaderNodeOutputWorld")
+    wnt.links.new(lp.outputs["Is Camera Ray"], mix_sh.inputs["Fac"])
+    wnt.links.new(bg_light.outputs["Background"], mix_sh.inputs[1])
+    wnt.links.new(bg_cam.outputs["Background"], mix_sh.inputs[2])
+    wnt.links.new(mix_sh.outputs["Shader"], w_out.inputs["Surface"])
+    scene.world = world
+
+
+def _configure_color_management(scene: bpy.types.Scene, look_name: str = "AgX - High Contrast", exposure: float = 0.0) -> None:
+    try:
+        scene.view_settings.view_transform = "AgX"
+        try:
+            scene.view_settings.look = look_name
+        except Exception:
+            scene.view_settings.look = "AgX - Medium High Contrast"
+    except Exception:
+        scene.view_settings.view_transform = "Standard"
+        scene.view_settings.look = "None"
+    scene.view_settings.exposure = float(exposure)
+    if hasattr(scene.view_settings, "gamma"):
+        scene.view_settings.gamma = 1.0
+    if hasattr(scene.view_settings, "use_curve_mapping"):
+        scene.view_settings.use_curve_mapping = False
+
+
+def _ensure_studio_grazing_area_rig(center_z: float = 0.35, target_h: float = 0.60) -> None:
+    """Kalibreli orta boy Ana Işık (Key, Spread 66°) + dar sıyırma Grazing Işık (Spread 38°) + hafif alt dolgu kurar."""
     target = Vector((0.0, 0.0, float(center_z)))
+    k = min(1.80, max(1.0, float(target_h) / 0.72))
+    k2 = k * k
     specs = (
         (
             "Area_Key_Grazing_UpperLeft",
-            Vector((-2.35, -2.15, float(center_z) + 1.55)),
-            3.8,
-            4.2,
-            225.0,
-            (1.0, 0.998, 0.995),
+            Vector((-1.72 * k, -1.52 * k, float(center_z) + 1.08 * k)),
+            0.72 * k,
+            1.02 * k,
+            11.5 * k2,
+            66.0,
+            (1.0, 0.994, 0.986),
+        ),
+        (
+            "Area_Rim_Grazing_Right",
+            Vector((2.05 * k, -0.48 * k, float(center_z) + 0.36 * k)),
+            0.34 * k,
+            0.86 * k,
+            7.5 * k2,
+            38.0,
+            (0.94, 0.97, 1.0),
         ),
         (
             "Area_Fill_BottomRight",
-            Vector((2.25, -2.35, float(center_z) - 1.25)),
-            4.2,
-            4.2,
-            38.25,
-            (0.99, 0.996, 1.0),
+            Vector((0.88 * k, -2.05 * k, float(center_z) - 0.85 * k)),
+            1.10 * k,
+            0.85 * k,
+            1.6 * k2,
+            100.0,
+            (0.96, 0.98, 1.0),
         ),
     )
-    for name, loc, size_x, size_y, energy, color in specs:
+    for name, loc, size_x, size_y, energy, spread_deg, color in specs:
         lobj = bpy.data.objects.get(name)
         if lobj is None or lobj.type != "LIGHT":
             ldata = bpy.data.lights.new(name=name, type="AREA")
@@ -1021,57 +1329,22 @@ def _ensure_studio_grazing_area_rig(center_z: float = 0.35) -> None:
         ldata.size_y = size_y
         ldata.energy = energy
         ldata.color = color
+        if hasattr(ldata, "spread"):
+            ldata.spread = math.radians(spread_deg)
         lobj.location = loc
         direction = target - loc
         lobj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
 
 def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transparent_bg: bool = True) -> None:
-    """Boyuttan bağımsız homojen SUN stüdyo ışığı: 1800mm Boy Kapak ile 200mm Çekmece aynı renk ve keskin 3 kademe rölyefine sahip olur."""
+    """Cycles + AgX + Studio HDRI çevre + yönlü softbox & grazing ışık kurulumunu uygular."""
     configure_render_engine(scene, samples=samples, prefer_cycles=True)
-    world = bpy.data.worlds.new("StudioWhiteWorld")
-    wnt = ensure_node_tree(world)
-    wnt.nodes.clear()
-    lp = wnt.nodes.new("ShaderNodeLightPath")
-    bg_light = wnt.nodes.new("ShaderNodeBackground")
-    bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_light.inputs[1].default_value = 0.18
-    bg_cam = wnt.nodes.new("ShaderNodeBackground")
-    bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_cam.inputs[1].default_value = 1.0
-    mix_sh = wnt.nodes.new("ShaderNodeMixShader")
-    w_out = wnt.nodes.new("ShaderNodeOutputWorld")
-    wnt.links.new(lp.outputs["Is Camera Ray"], mix_sh.inputs["Fac"])
-    wnt.links.new(bg_light.outputs["Background"], mix_sh.inputs[1])
-    wnt.links.new(bg_cam.outputs["Background"], mix_sh.inputs[2])
-    wnt.links.new(mix_sh.outputs["Shader"], w_out.inputs["Surface"])
-    scene.world = world
-    try:
-        scene.view_settings.view_transform = "AgX"
-        try:
-            scene.view_settings.look = "AgX - Medium High Contrast"
-        except Exception:
-            scene.view_settings.look = "None"
-    except Exception:
-        scene.view_settings.view_transform = "Standard"
-        scene.view_settings.look = "None"
-    scene.view_settings.exposure = 0.32
+    _build_studio_hdri_world(scene)
+    _configure_color_management(scene, look_name="AgX - High Contrast", exposure=0.0)
     scene.render.film_transparent = bool(transparent_bg)
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
-
-    def add_sun_light(name: str, ray_dir: tuple[float, float, float], energy: float, angle_deg: float, color=(1, 1, 1)):
-        ldata = bpy.data.lights.new(name=name, type="SUN")
-        ldata.energy = energy
-        ldata.angle = math.radians(angle_deg)
-        ldata.color = color
-        lobj = bpy.data.objects.new(name, ldata)
-        dvec = Vector(ray_dir).normalized()
-        lobj.rotation_euler = dvec.to_track_quat("-Z", "Y").to_euler()
-        bpy.context.collection.objects.link(lobj)
-
-    # Önden dik ışığı kaldır: sol-üst 35-45° yanal Area Softbox + sağ-alt %17 Fill Area ışık kur
-    _ensure_studio_grazing_area_rig(0.35)
+    _ensure_studio_grazing_area_rig(0.35, 0.60)
 
 
 def _clear_lights_and_cameras() -> None:
@@ -1085,6 +1358,8 @@ def prepare_and_render_variation_items(
     meta: dict,
     out_dir: Path,
     samples: int,
+    max_px: int = 2400,
+    lens_mm: float = 80.0,
 ) -> tuple[list[dict], dict[str, list[tuple[bpy.types.Object, list[bpy.types.Object]]]]]:
     """meta['items'] içindeki her varyasyonu/modeli ayrı şeffaf stüdyo PNG olarak render eder
     ve mutfak yerleştirme için varyasyon tipine göre gruplanmış 3D objeleri döndürür."""
@@ -1138,11 +1413,7 @@ def prepare_and_render_variation_items(
         apply_piece_manual_transform(raw, tf)
 
         is_derived = bool(it.get("derived_from_master"))
-        make_glazed = bool(
-            it.get("is_glazed")
-            or VARIATION_SPECS.get(vtype, {}).get("is_glazed")
-            or ("cam" in vtype.lower())
-        )
+        # Camlı modellerde görsel üstüne kare blok/oyma atılmaz: yüklenen .stl/.glb modeli doğrudan yerleştirilir
         obj, extras = clone_and_resize_door(
             raw,
             w_mm / 1000.0,
@@ -1150,7 +1421,7 @@ def prepare_and_render_variation_items(
             d_mm / 1000.0,
             f"Var_{idx}_{item_id}_{vtype}",
             preserve_frame_9slice=is_derived,
-            make_glazed=make_glazed,
+            make_glazed=False,
             variation_type=vtype,
             door_mat=door_mat,
             insert_pane=False,
@@ -1169,19 +1440,24 @@ def prepare_and_render_variation_items(
         by_type.setdefault(vtype, []).append((obj, extras))
         print(f"[Blender] Varyasyon hazır ({idx + 1}/{len(items)}: {vtype} | {int(w_mm)}x{int(h_mm)}mm)")
 
-    # Stüdyo ışıklarını kur
+    # Stüdyo HDRI ve ışıkları kur
     _clear_lights_and_cameras()
     _setup_studio_lights_and_world(scene, samples=samples, transparent_bg=True)
 
-    cam_data = bpy.data.cameras.new("PieceOrthoCam")
-    cam_data.type = "ORTHO"
+    lens_val = max(50.0, min(85.0, float(lens_mm or 80.0)))
+    cam_data = bpy.data.cameras.new("PieceTelephotoCam")
+    cam_data.type = "PERSP"
+    cam_data.lens = lens_val
     cam_data.sensor_fit = "AUTO"
-    cam_obj = bpy.data.objects.new("PieceOrthoCam", cam_data)
+    cam_data.sensor_width = 36.0
+    cam_data.clip_start = 0.05
+    cam_data.clip_end = 100.0
+    cam_obj = bpy.data.objects.new("PieceTelephotoCam", cam_data)
     bpy.context.collection.objects.link(cam_obj)
     scene.camera = cam_obj
 
     manifest_items: list[dict] = []
-    max_px = 1400  # Kare katalog (210mm x 210mm) baskısı için 300+ DPI + Boy Kapak yüksek çözünürlük
+    max_px_val = max(600, int(max_px or 2400))
 
     for idx, it, obj, extras in built_items:
         item_id = str(it.get("id") or f"v{idx + 1}")
@@ -1202,6 +1478,10 @@ def prepare_and_render_variation_items(
         bmin, bmax = world_bounds(obj)
         bw = max(0.02, float(bmax.x - bmin.x))
         bh = max(0.02, float(bmax.z - bmin.z))
+        cx = float(bmin.x + bmax.x) * 0.5
+        cz = float(bmin.z + bmax.z) * 0.5
+        front_y = float(bmin.y)
+
         # Sıkı temiz kenar payı (%1.2) -> yan ölçü çizgileri doğrudan kapağa hizalanır
         pad_x = bw * 0.012
         pad_z = bh * 0.012
@@ -1209,17 +1489,20 @@ def prepare_and_render_variation_items(
         view_h = bh + 2.0 * pad_z
 
         if view_w >= view_h:
-            res_w = max_px
-            res_h = max(120, int(round(max_px * (view_h / view_w))))
+            res_w = max_px_val
+            res_h = max(160, int(round(max_px_val * (view_h / view_w))))
+            sensor_w_eff = 36.0
+            sensor_h_eff = 36.0 * (res_h / res_w)
         else:
-            res_h = max_px
-            res_w = max(120, int(round(max_px * (view_w / view_h))))
+            res_h = max_px_val
+            res_w = max(160, int(round(max_px_val * (view_w / view_h))))
+            sensor_h_eff = 36.0
+            sensor_w_eff = 36.0 * (res_w / res_h)
 
-        # sensor_fit='HORIZONTAL' -> ortho_scale = view_w
-        cam_data.sensor_fit = "HORIZONTAL"
-        cam_data.ortho_scale = view_w
-        _ensure_studio_grazing_area_rig(bh * 0.5)
-        cam_obj.location = (0.0, -3.0, bh * 0.5)
+        # 80mm telefoto kamera mesafesi: perspektif bozulmasını en aza indirirken 3B CNC yan kademelerini okutur
+        cam_dist = max(view_w * (lens_val / sensor_w_eff), view_h * (lens_val / sensor_h_eff)) * 1.004
+        _ensure_studio_grazing_area_rig(cz, bh)
+        cam_obj.location = (cx, front_y - cam_dist, cz)
         cam_obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
 
         scene.render.resolution_x = res_w
@@ -1227,6 +1510,9 @@ def prepare_and_render_variation_items(
         scene.render.resolution_percentage = 100
         scene.render.image_settings.file_format = "PNG"
         scene.render.image_settings.color_mode = "RGBA"
+        scene.render.image_settings.color_depth = "8"
+        if hasattr(scene.render.image_settings, "compression"):
+            scene.render.image_settings.compression = 15
         scene.render.filepath = str(out_png)
 
         obj.hide_render = False
@@ -1243,7 +1529,7 @@ def prepare_and_render_variation_items(
             "pixel_width": res_w,
             "pixel_height": res_h,
         })
-        print(f"[Blender] Parça PNG kaydedildi: {out_png.name} ({res_w}x{res_h})")
+        print(f"[Blender] Parça PNG kaydedildi: {out_png.name} ({res_w}x{res_h} | {lens_val:.0f}mm | {samples}s)")
 
     manifest_path = out_dir / "pieces_manifest.json"
     manifest_path.write_text(json.dumps({"items": manifest_items}, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -1278,44 +1564,17 @@ def render_studio_doors(
     res_w: int,
     res_h: int,
     samples: int,
+    lens_mm: float = 80.0,
 ) -> dict:
     """Output A: Bembeyaz stüdyo fonda 4'lü teknik kapak sunumu (studio_doors.png + layout_coords.json)."""
     configure_render_engine(scene, samples=samples, prefer_cycles=True)
-
-    # Arka plan ve renk yönetimi: Saf beyaz (#FFFFFF) kamera fonu + 0.22 kontrollü ortam dolgu ışığı (Compositor gerektirmez)
-    world = bpy.data.worlds.new("StudioWhiteWorld")
-    wnt = ensure_node_tree(world)
-    wnt.nodes.clear()
-    lp = wnt.nodes.new("ShaderNodeLightPath")
-    bg_light = wnt.nodes.new("ShaderNodeBackground")
-    bg_light.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_light.inputs[1].default_value = 0.18
-    bg_cam = wnt.nodes.new("ShaderNodeBackground")
-    bg_cam.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-    bg_cam.inputs[1].default_value = 1.0
-    mix_sh = wnt.nodes.new("ShaderNodeMixShader")
-    w_out = wnt.nodes.new("ShaderNodeOutputWorld")
-    wnt.links.new(lp.outputs["Is Camera Ray"], mix_sh.inputs["Fac"])
-    wnt.links.new(bg_light.outputs["Background"], mix_sh.inputs[1])
-    wnt.links.new(bg_cam.outputs["Background"], mix_sh.inputs[2])
-    wnt.links.new(mix_sh.outputs["Shader"], w_out.inputs["Surface"])
-    scene.world = world
-    try:
-        scene.view_settings.view_transform = "AgX"
-        try:
-            scene.view_settings.look = "AgX - Medium High Contrast"
-        except Exception:
-            scene.view_settings.look = "None"
-    except Exception:
-        scene.view_settings.view_transform = "Standard"
-        scene.view_settings.look = "None"
-    scene.view_settings.exposure = 0.32
+    _build_studio_hdri_world(scene)
+    _configure_color_management(scene, look_name="AgX - Medium High Contrast", exposure=0.0)
     scene.render.film_transparent = False
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
 
     # Kapak yerleşimi: Sol tarafta Boy Kapak (2.10m), sağ tarafta üstten alta Camlı, Çekmece, Standart Kapak
-    boy_w = DOOR_SPECS["boy_kapak"]["width_mm"] / 1000.0
     boy_h = DOOR_SPECS["boy_kapak"]["height_mm"] / 1000.0
     std_h = DOOR_SPECS["standart_kapak"]["height_mm"] / 1000.0
     camli_h = DOOR_SPECS["camli_kapak"]["height_mm"] / 1000.0
@@ -1332,15 +1591,21 @@ def render_studio_doors(
     for key, (obj, _extras) in doors.items():
         obj.location = positions[key]
 
-    # Sol-üst 35-45° yanal Area Softbox + sağ-alt %17 Fill ışık kurulumu (önden dik ışık yok)
-    _ensure_studio_grazing_area_rig(boy_h * 0.5)
+    _ensure_studio_grazing_area_rig(boy_h * 0.5, boy_h)
 
-    # Ortografik stüdyo kamera: Perspektif bozulması olmadan teknik netlik
-    cam_data = bpy.data.cameras.new("StudioOrthoCam")
-    cam_data.type = "ORTHO"
-    cam_data.ortho_scale = 2.55
-    cam_obj = bpy.data.objects.new("StudioOrthoCam", cam_data)
-    cam_obj.location = (0.02, -3.5, boy_h * 0.5)
+    lens_val = max(50.0, min(85.0, float(lens_mm or 80.0)))
+    cam_data = bpy.data.cameras.new("StudioTelephotoCam")
+    cam_data.type = "PERSP"
+    cam_data.lens = lens_val
+    cam_data.sensor_fit = "AUTO"
+    cam_data.sensor_width = 36.0
+    cam_obj = bpy.data.objects.new("StudioTelephotoCam", cam_data)
+    view_w = 2.55
+    view_h = view_w * (res_h / max(1, res_w))
+    sensor_h_eff = 36.0 if res_h >= res_w else 36.0 * (res_h / max(1, res_w))
+    sensor_w_eff = 36.0 * (res_w / max(1, res_h)) if res_h >= res_w else 36.0
+    cam_dist = max(view_w * (lens_val / sensor_w_eff), view_h * (lens_val / sensor_h_eff))
+    cam_obj.location = (0.02, -cam_dist, boy_h * 0.5)
     cam_obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
     bpy.context.collection.objects.link(cam_obj)
     scene.camera = cam_obj
@@ -1351,6 +1616,9 @@ def render_studio_doors(
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGB"
+    scene.render.image_settings.color_depth = "8"
+    if hasattr(scene.render.image_settings, "compression"):
+        scene.render.image_settings.compression = 15
     scene.render.filepath = str(out_png)
     render_still_safe(scene)
 
@@ -1534,15 +1802,18 @@ def build_template_door_meshes(
     for idx, sl in enumerate(slots):
         piece_key = str(sl.get("piece", "standart_kapak")).strip().lower()
         is_vitrine = piece_key in {"camli_kapak", "camli", "4karecam", "6karecam", "8karecam"} or bool(sl.get("vitrine_frame_only"))
-        if is_vitrine:
-            # Vitrin yuvalarında arkadaki rafları korumak için solid kapak çerçevesini temiz oyup camı açık bırak
+        # Eğer kullanıcı camlı STL yüklediyse doğrudan o modeli kullan ve üzerine kare blok/kesim atma
+        has_uploaded_glazed = any(k in by_type for k in ("camli", "camli_kapak", "4karecam", "6karecam", "8karecam"))
+        if is_vitrine and not has_uploaded_glazed:
             picked = (
                 by_type.get("kapak", [None])[0]
                 or by_type.get("standart_kapak", [None])[0]
                 or pick_room_slot_source(sl, idx, slots, by_type)
             )
+            should_carve_glazed = True
         else:
             picked = pick_room_slot_source(sl, idx, slots, by_type)
+            should_carve_glazed = False
         if not picked:
             continue
         src_obj, _ = picked
@@ -1565,7 +1836,7 @@ def build_template_door_meshes(
             target_d,
             f"RoomSlot_{idx}_{piece_key}",
             preserve_frame_9slice=(piece_key != "davlumbaz"),
-            make_glazed=is_vitrine,
+            make_glazed=should_carve_glazed,
             variation_type="6karecam" if piece_key == "6karecam" else ("4karecam" if piece_key == "4karecam" else "camli"),
             door_mat=base_mat,
             insert_pane=False,
@@ -1653,16 +1924,7 @@ def render_controlnet_maps(
     add_room_light("Room_Fill_Left", (-1.8, -1.8, 0.15), (84, 0, -42), 18.0, 1.8, (0.96, 0.98, 1.0))
     add_room_light("Room_Top_Ceiling", (0.0, -0.9, 1.8), (30, 0, 0), 16.0, 1.6, (1.0, 0.98, 0.95))
 
-    try:
-        scene.view_settings.view_transform = "AgX"
-        try:
-            scene.view_settings.look = "AgX - Medium High Contrast"
-        except Exception:
-            scene.view_settings.look = "None"
-    except Exception:
-        scene.view_settings.view_transform = "Standard"
-        scene.view_settings.look = "None"
-    scene.view_settings.exposure = 0.32
+    _configure_color_management(scene, look_name="AgX - Medium High Contrast", exposure=0.0)
     scene.render.film_transparent = True
     doors_rgba_path = out_dir / "kitchen_doors_rgba.png"
     scene.render.image_settings.file_format = "PNG"
@@ -1793,7 +2055,14 @@ def main() -> None:
     meta = json.loads(Path(args.series_json).read_text(encoding="utf-8-sig"))
 
     scene = reset_scene("StudioScene")
-    _manifest_items, by_type = prepare_and_render_variation_items(scene, meta, out_dir, args.samples)
+    _manifest_items, by_type = prepare_and_render_variation_items(
+        scene,
+        meta,
+        out_dir,
+        args.samples,
+        max_px=args.max_px,
+        lens_mm=args.lens_mm,
+    )
 
     tpl_type = str(meta.get("template_type") or "A").upper()
     items = list(meta.get("items") or [])

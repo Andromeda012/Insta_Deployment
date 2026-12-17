@@ -1121,7 +1121,7 @@ def render_page1_preview_only(series_json_path: Path, out_dir: Path) -> Path:
         except Exception:
             browser = p.chromium.launch(channel="msedge", headless=True)
         try:
-            page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=2)
+            page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=3)
             page.goto(html_path.resolve().as_uri(), wait_until="load")
             page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
             page.locator("#page-left").screenshot(path=str(left_png))
@@ -1156,7 +1156,7 @@ def build_series_catalog_pdf(series_json_path: Path, out_dir: Path) -> Path:
         except Exception:
             browser = p.chromium.launch(channel="msedge", headless=True)
         try:
-            page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=2)
+            page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=3)
             page.goto(html_path.resolve().as_uri(), wait_until="load")
             page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
             page.pdf(
