@@ -145,6 +145,44 @@ def _adapt_room_mood_for_options(room_key: str, kitchen_island: str) -> str:
     return _ROOM_MOOD_DESCRIPTIONS.get(room_key, _ROOM_MOOD_DESCRIPTIONS["mutfak_05_simetrik_galeri"])
 
 
+_RESERVED_PIPELINE_FILENAMES = {
+    "page_left.png",
+    "page_right.png",
+    "page1_models_only.png",
+    "page1_models_alpha.png",
+    "page1_studio_lit.png",
+    "page1_print.png",
+    "kitchen_print.png",
+    "kitchen_doors_rgba.png",
+    "kitchen_precomp.png",
+    "depth_map.png",
+    "canny_map.png",
+    "studio_doors.png",
+    ".kitchen_scene_backup.png",
+}
+
+
+def is_white_studio_backdrop_image(p: Path) -> bool:
+    """Sayfa 1 beyaz zeminli stüdyo kapak görselinin yanlışlıkla Sayfa 2 mutfak diye alınmasını engeller."""
+    if not p or not p.exists() or not p.is_file():
+        return False
+    try:
+        import numpy as np
+
+        with Image.open(p) as im:
+            rgb = im.convert("RGB").resize((160, 160), Image.Resampling.BILINEAR)
+            arr = np.asarray(rgb, dtype=np.uint8)
+        pure_white = (arr[..., 0] >= 247) & (arr[..., 1] >= 247) & (arr[..., 2] >= 247)
+        top_band = pure_white[:14, :]
+        left_band = pure_white[:, :14]
+        right_band = pure_white[:, -14:]
+        edge_white_ratio = float(np.mean(np.concatenate([top_band.ravel(), left_band.ravel(), right_band.ravel()])))
+        total_white_ratio = float(np.mean(pure_white))
+        return edge_white_ratio >= 0.88 and total_white_ratio >= 0.52
+    except Exception:
+        return False
+
+
 def find_agy_executable(explicit: str | None = None) -> str:
     """Bilgisayardaki resmî Antigravity CLI (agy) yürütücüsünü bulur."""
     candidates: list[str] = []
@@ -428,7 +466,9 @@ def build_antigravity_scene_prompt(
         elif vt == "8karecam":
             glazed_locks.append(f"{lbl} MUST stay a single {w_mm}x{h_mm}mm frame divided into 2x4 = 8 panes (NEVER split vertically)")
         elif "cam" in vt or bool(it.get("is_glazed")):
-            glazed_locks.append(f"{lbl} ({w_mm}x{h_mm}mm) MUST preserve the EXACT mullion/pane grid seen in Page 1 without splitting or altering pane counts")
+            glazed_locks.append(
+                f"{lbl} ({w_mm}x{h_mm}mm) MUST preserve the EXACT pane opening / mullion pattern visible in Page 1 (if Page 1 shows an open rectangular glass frame with no bars, keep a clean clear glass frame; if panes exist, match pane count exactly)"
+            )
 
     allowed_summary = ", ".join(allowed_list) if allowed_list else "Standart Kapak (400x600mm)"
     ratio_summary = "; ".join(allowed_ratios) if allowed_ratios else "Standart Kapak=400x600mm (~2:3 vertical ONLY)"
@@ -548,6 +588,15 @@ def _is_valid_image_file(p: Path) -> bool:
         return False
 
 
+def _is_reserved_pipeline_path(p: Path) -> bool:
+    name_l = p.name.lower()
+    if name_l in _RESERVED_PIPELINE_FILENAMES:
+        return True
+    if name_l.startswith(("page1_", "page_left", "page_right", "piece_", "depth_", "canny_")):
+        return True
+    return False
+
+
 def _extract_image_candidates_from_text(raw_text: str, out_dir: Path) -> list[Path]:
     candidates: list[Path] = []
     if not raw_text:
@@ -558,11 +607,11 @@ def _extract_image_candidates_from_text(raw_text: str, out_dir: Path) -> list[Pa
         flags=re.IGNORECASE,
     )
     for raw_p in win_or_posix:
-        clean_p = raw_p.strip().strip('",.;:)]}')
+        clean_p = raw_p.strip().strip('",.;:)]}').replace("\\\\", "\\")
         p = Path(clean_p)
         if not p.is_absolute():
             p = (out_dir / p).resolve()
-        if _is_valid_image_file(p):
+        if _is_valid_image_file(p) and not _is_reserved_pipeline_path(p):
             candidates.append(p)
     return candidates
 
@@ -589,21 +638,31 @@ def _find_recent_brain_images(started_at: float) -> list[Path]:
             if not conv_dir.is_dir():
                 continue
             try:
-                if conv_dir.stat().st_mtime < started_at - 120.0:
+                if conv_dir.stat().st_mtime < started_at - 30.0:
                     continue
             except OSError:
                 continue
-            for cand in conv_dir.iterdir():
-                if not cand.is_file():
-                    continue
-                if cand.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
-                    continue
-                try:
-                    st = cand.stat()
-                    if st.st_mtime >= started_at - 1.5 and _is_valid_image_file(cand):
-                        hits.append(cand)
-                except OSError:
-                    continue
+            scan_dirs = [conv_dir] + [
+                d for d in conv_dir.iterdir()
+                if d.is_dir() and not d.name.startswith(".")
+            ]
+            for sdir in scan_dirs:
+                for cand in sdir.iterdir():
+                    if not cand.is_file():
+                        continue
+                    if cand.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                        continue
+                    try:
+                        st = cand.stat()
+                        if (
+                            st.st_mtime >= started_at - 0.25
+                            and not _is_reserved_pipeline_path(cand)
+                            and _is_valid_image_file(cand)
+                            and not is_white_studio_backdrop_image(cand)
+                        ):
+                            hits.append(cand)
+                    except OSError:
+                        continue
     except Exception:
         pass
     return hits
@@ -616,26 +675,72 @@ def _harvest_generated_kitchen_image(
     started_at: float,
     raw_log_text: str,
     excluded_paths: set[Path],
+    pre_existing_mtimes: dict[Path, int] | None = None,
 ) -> Path | None:
-    if _is_valid_image_file(target_out):
+    pre_map = pre_existing_mtimes or {}
+
+    def _is_fresh_non_reserved(cand: Path) -> bool:
+        try:
+            rp = cand.resolve()
+        except Exception:
+            rp = cand
+        if rp in excluded_paths or _is_reserved_pipeline_path(cand):
+            return False
+        if not _is_valid_image_file(cand):
+            return False
+        try:
+            st = cand.stat()
+        except OSError:
+            return False
+        prev_ns = pre_map.get(rp)
+        if prev_ns is not None and st.st_mtime_ns <= prev_ns:
+            return False
+        if is_white_studio_backdrop_image(cand):
+            return False
+        return True
+
+    if _is_valid_image_file(target_out) and not is_white_studio_backdrop_image(target_out):
         return target_out
-    if out_kitchen.exists() and out_kitchen.stat().st_mtime >= started_at - 1.0 and _is_valid_image_file(out_kitchen):
+
+    try:
+        out_res = out_kitchen.resolve()
+    except Exception:
+        out_res = out_kitchen
+    if (
+        out_kitchen.exists()
+        and out_kitchen.stat().st_mtime_ns > pre_map.get(out_res, 0)
+        and out_kitchen.stat().st_mtime >= started_at
+        and _is_valid_image_file(out_kitchen)
+        and not is_white_studio_backdrop_image(out_kitchen)
+    ):
         return out_kitchen
 
-    found_paths = _extract_image_candidates_from_text(raw_log_text, out_dir)
-    valid_hits = [p for p in found_paths if p.resolve() not in excluded_paths]
+    # 1) Log metninde geçen üretilmiş yeni görsel yolları
+    text_hits = [p for p in _extract_image_candidates_from_text(raw_log_text, out_dir) if _is_fresh_non_reserved(p)]
+    if text_hits:
+        return max(text_hits, key=lambda x: x.stat().st_mtime_ns)
 
-    for cand_f in sorted(out_dir.glob("*.*"), key=lambda x: x.stat().st_mtime, reverse=True):
-        if cand_f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and cand_f.stat().st_mtime >= started_at - 1.5:
-            if cand_f.resolve() not in excluded_paths and _is_valid_image_file(cand_f):
-                valid_hits.append(cand_f)
+    # 2) Brain artifact dizinine yazılmış taze mutfak görselleri
+    brain_hits = [
+        p for p in _find_recent_brain_images(started_at)
+        if p.resolve() not in excluded_paths and not _is_reserved_pipeline_path(p)
+    ]
+    if brain_hits:
+        return max(brain_hits, key=lambda x: x.stat().st_mtime_ns)
 
-    if not valid_hits:
-        valid_hits.extend([p for p in _find_recent_brain_images(started_at) if p.resolve() not in excluded_paths])
+    # 3) Son çare: out_dir içinde çalışma sonrası yeni oluşturulan ayrılmamış görseller
+    out_hits: list[Path] = []
+    for cand_f in sorted(out_dir.glob("*.*"), key=lambda x: x.stat().st_mtime_ns, reverse=True):
+        if cand_f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and _is_fresh_non_reserved(cand_f):
+            try:
+                if cand_f.stat().st_mtime >= started_at:
+                    out_hits.append(cand_f)
+            except OSError:
+                continue
 
-    if not valid_hits:
+    if not out_hits:
         return None
-    return max(valid_hits, key=lambda x: x.stat().st_mtime)
+    return max(out_hits, key=lambda x: x.stat().st_mtime_ns)
 
 
 def _run_agy_streaming(
@@ -752,7 +857,15 @@ def run_antigravity_scene_generation(
     target_tmp = out_dir / "kitchen_scene_agy_tmp.png"
     log_path = out_dir / "agy_last_run.log"
 
-    if _is_valid_image_file(out_kitchen):
+    if out_kitchen.exists() and is_white_studio_backdrop_image(out_kitchen):
+        print("[Antigravity] Mevcut kitchen_scene.png hatalı beyaz stüdyo kesiti olarak tespit edildi, temizleniyor...")
+        try:
+            out_kitchen.unlink(missing_ok=True)
+            (out_dir / "kitchen_print.png").unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    if _is_valid_image_file(out_kitchen) and not is_white_studio_backdrop_image(out_kitchen):
         shutil.copy2(out_kitchen, backup_kitchen)
     target_tmp.unlink(missing_ok=True)
 
@@ -764,6 +877,14 @@ def run_antigravity_scene_generation(
     )
     prompt_file = out_dir / "agy_scene_prompt.txt"
     prompt_file.write_text(full_prompt, encoding="utf-8")
+
+    pre_existing_mtimes: dict[Path, int] = {}
+    for cand in out_dir.glob("*.*"):
+        if cand.is_file() and cand.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+            try:
+                pre_existing_mtimes[cand.resolve()] = cand.stat().st_mtime_ns
+            except OSError:
+                pass
 
     started_at = time.time()
     mode = str(ANTIGRAVITY_CONFIG.get("mode") or "auto").strip()
@@ -795,6 +916,8 @@ def run_antigravity_scene_generation(
     )
 
     excluded = {page1_path.resolve(), target_tmp.resolve()} | {fp.resolve() for _, fp in piece_refs}
+    for rname in _RESERVED_PIPELINE_FILENAMES:
+        excluded.add((out_dir / rname).resolve())
     if backup_kitchen.exists():
         excluded.add(backup_kitchen.resolve())
     if out_kitchen.exists():
@@ -817,6 +940,10 @@ def run_antigravity_scene_generation(
                     "Antigravity CLI oturumu açık değil. Şirket bilgisayarında PowerShell veya CMD açıp 'agy login' çalıştırın (sonra terminali kapatabilirsiniz)."
                 )
 
+            if idx < 2 and last_rc != 0 and any(tok in combined for tok in ("unknown option", "unknown flag", "unrecognized", "invalid option", "unexpected argument")):
+                print(f"[Antigravity] CLI flag uyumluluk modu ({profile} -> sonraki profil) deneniyor...")
+                continue
+
             rescued_src = _harvest_generated_kitchen_image(
                 target_tmp,
                 out_kitchen,
@@ -824,14 +951,12 @@ def run_antigravity_scene_generation(
                 started_at,
                 f"{last_out}\n{last_err}",
                 excluded,
+                pre_existing_mtimes=pre_existing_mtimes,
             )
             if rescued_src is not None:
                 break
             if timed_out:
                 break
-            if idx < 2 and any(tok in combined for tok in ("unknown option", "unknown flag", "unrecognized", "invalid option", "unexpected argument")):
-                print(f"[Antigravity] CLI flag uyumluluk modu ({profile} -> sonraki profil) deneniyor...")
-                continue
             break
 
         if rescued_src is not None:

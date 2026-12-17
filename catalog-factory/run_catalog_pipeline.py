@@ -238,7 +238,11 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     ensure_runtime_packages(need_merge=not bool(args.skip_merge))
-    from scripts.antigravity_generate import AntigravityUnavailableError, run_antigravity_scene_generation
+    from scripts.antigravity_generate import (
+        AntigravityUnavailableError,
+        is_white_studio_backdrop_image,
+        run_antigravity_scene_generation,
+    )
     from scripts.build_catalog import (
         build_series_catalog_pdf,
         render_page1_preview_only,
@@ -373,6 +377,13 @@ def main() -> int:
                 print(f"[Atlandı] Stüdyo ışıklı Sayfa 1 zaten mevcut: {page1_lit_png.name}")
 
         # 2. Sayfa 2 Mutfak Sahnesi (Varsayılan: Antigravity CLI ile Sayfa 1'den sıfırdan mutfak üretimi)
+        if kitchen_png.exists() and is_white_studio_backdrop_image(kitchen_png):
+            print("[Sistem] Eski hatalı Sayfa 2 (beyaz stüdyo görseli) tespit edilip temizlendi; mutfak yeniden üretilecek.")
+            kitchen_png.unlink(missing_ok=True)
+            kitchen_print_png.unlink(missing_ok=True)
+        if kitchen_print_png.exists() and is_white_studio_backdrop_image(kitchen_print_png):
+            kitchen_print_png.unlink(missing_ok=True)
+
         if needs_kitchen and not args.only_pdf and not skip_ai:
             if args.force or not kitchen_png.exists():
                 if ai_engine == "antigravity":
@@ -441,7 +452,7 @@ def main() -> int:
 
             hood_path = Path(meta["hood_image_path"]) if meta.get("hood_image_path") else None
             p2_src = None
-            if needs_kitchen and kitchen_png.exists() and kitchen_png.stat().st_size > 512:
+            if needs_kitchen and kitchen_png.exists() and kitchen_png.stat().st_size > 512 and not is_white_studio_backdrop_image(kitchen_png):
                 p2_src = kitchen_png
             elif tpl_type == "C" and hood_path and hood_path.exists():
                 p2_src = hood_path

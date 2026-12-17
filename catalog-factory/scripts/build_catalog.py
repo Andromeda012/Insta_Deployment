@@ -920,19 +920,19 @@ def render_catalog_html(
       position: absolute;
       top: 7.5mm;
       left: 8mm;
-      background: rgba(255, 255, 255, 0.78);
+      background: rgba(255, 255, 255, 0.88);
       -webkit-backdrop-filter: blur(10px);
       backdrop-filter: blur(10px);
-      border: 0.22mm solid rgba(255, 255, 255, 0.68);
-      padding: 1.8mm 3.0mm;
-      border-radius: 1.2mm;
-      box-shadow: 0 2mm 6mm rgba(15, 18, 24, 0.10);
+      border: 0.22mm solid rgba(255, 255, 255, 0.78);
+      padding: 1.9mm 3.3mm;
+      border-radius: 1.3mm;
+      box-shadow: 0 1.6mm 4.5mm rgba(15, 18, 24, 0.14);
       display: inline-flex;
       align-items: center;
       justify-content: center;
     }}
     .kitchen-logo-badge img {{
-      height: 7.8mm;
+      height: 7.6mm;
       width: auto;
       display: block;
       mix-blend-mode: multiply;
@@ -942,8 +942,8 @@ def render_catalog_html(
       left: 0;
       right: 0;
       bottom: 0;
-      height: 22mm;
-      background: linear-gradient(to top, rgba(14, 16, 20, 0.34), rgba(14, 16, 20, 0));
+      height: 25mm;
+      background: linear-gradient(to top, rgba(14, 16, 20, 0.56) 0%, rgba(14, 16, 20, 0.22) 52%, rgba(14, 16, 20, 0) 100%);
       pointer-events: none;
     }}
     .kitchen-folio {{
@@ -952,8 +952,8 @@ def render_catalog_html(
       display: inline-flex;
       align-items: center;
       gap: 2.8mm;
-      color: rgba(255, 255, 255, 0.94);
-      text-shadow: 0 0.4mm 1.5mm rgba(0, 0, 0, 0.42);
+      color: rgba(255, 255, 255, 0.96);
+      text-shadow: 0 0.4mm 1.8mm rgba(0, 0, 0, 0.55);
       pointer-events: none;
     }}
     .kitchen-folio.folio-left {{
@@ -965,23 +965,23 @@ def render_catalog_html(
     }}
     .kitchen-folio .folio-num {{
       font-family: 'Cormorant Garamond', Georgia, serif;
-      font-size: 13pt;
+      font-size: 13.5pt;
       font-weight: 500;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
       line-height: 1;
     }}
     .kitchen-folio .folio-sep {{
       width: 0.24mm;
       height: 3.4mm;
-      background: rgba(255, 255, 255, 0.52);
+      background: rgba(255, 255, 255, 0.58);
     }}
     .kitchen-folio .folio-meta {{
       font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif;
-      font-size: 7.2pt;
-      font-weight: 400;
-      letter-spacing: 0.14em;
+      font-size: 7.4pt;
+      font-weight: 500;
+      letter-spacing: 0.08em;
       text-transform: lowercase;
-      color: rgba(255, 255, 255, 0.90);
+      color: rgba(255, 255, 255, 0.95);
     }}
     .piece-slot-flex {{
       width: 100%;
