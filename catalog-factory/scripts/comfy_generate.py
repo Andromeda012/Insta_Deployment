@@ -587,9 +587,9 @@ def build_qwen_studio_relight_workflow(
             },
         }
         model_src = ["2", 0]
-        eff_steps = 10
-        eff_cfg = 1.3
-        eff_denoise = max(float(denoise), 0.25)
+        eff_steps = 8
+        eff_cfg = 1.0
+        eff_denoise = max(float(denoise), 0.28)
     else:
         model_src = ["1", 0]
         eff_steps = int(steps)
@@ -1041,8 +1041,19 @@ def relight_pieces_with_comfy(
             cw, ch = pw + 2 * pad, ph + 2 * pad
             canvas = Image.new("RGB", (cw, ch), (255, 255, 255))
             canvas.paste(raw_rgba, (pad, pad), raw_rgba.getchannel("A"))
+            # ComfyUI yükleme ve VRAM hızı için geçici kopyayı en fazla 1280px uzun kenara indirge
+            # (2400px ham CNC yüksek-frekans detayı doğrudan raw_rgba'dan geri bindirilir)
+            max_up = 1280
+            if max(cw, ch) > max_up:
+                up_scale = max_up / float(max(cw, ch))
+                up_canvas = canvas.resize(
+                    (max(64, int(round(cw * up_scale))), max(64, int(round(ch * up_scale)))),
+                    Image.Resampling.LANCZOS,
+                )
+            else:
+                up_canvas = canvas
             tmp_pad_path = lit_dir / f".tmp_in_{p_idx}.png"
-            canvas.save(tmp_pad_path, format="PNG")
+            up_canvas.save(tmp_pad_path, format="PNG")
 
             try:
                 img_up = upload_image(url, tmp_pad_path, f"{prefix_base}{p_idx}.png")
@@ -1073,7 +1084,7 @@ def relight_pieces_with_comfy(
                         raise ComfyUnavailableError("ComfyUI içinde Qwen-Image-Edit veya Flux stüdyo ışıklandırma modeli bulunamadı.")
                     eng_tag = "Flux"
 
-                print(f"[ComfyUI-Parça {p_idx + 1}/{len(piece_paths)}] {pp.name} eşit stüdyo ışığı ({eng_tag})...")
+                print(f"[ComfyUI-Parça {p_idx + 1}/{len(piece_paths)}] {pp.name} eşit stüdyo ışığı ({eng_tag})...", flush=True)
                 gen_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
                 gen_full = Image.open(io.BytesIO(gen_bytes)).convert("RGB")
                 if gen_full.size != (cw, ch):

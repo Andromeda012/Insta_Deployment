@@ -605,10 +605,10 @@ def _remap_1d_preserve_borders(val: float, v_min: float, v_max: float, target_le
 
 
 def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 26.0) -> None:
-    """Düz kapak çerçevelerinde testere dişi üçgen gölgesini tamamen önleyip yalnız gerçek CNC kavislerini yumuşatır.
+    """Düz kapak çerçevelerinde testere dişi üçgen gölgesini önleyip yalnız gerçek CNC kavislerini yumuşatır.
 
-    Blender 4.1+/4.5+ sürümlerinde use_auto_smooth kaldırıldığı için, düzlemsel ana yüzeyleri (flat lock)
-    eğik pah ve kavislerden bmesh.ops.split_edges ile fiziksel olarak ayırır.
+    Yüksek poligonlu CAD STL'lerde kilitlenme yapmamak için bmesh.ops.split_edges / recalc_face_normals
+    yerine doğrusal O(N) düzlem kilidi + Blender'ın yerleşik C++ EDGE_SPLIT değiştiricisini kullanır.
     """
     if obj.type != "MESH" or not obj.data or len(obj.data.polygons) == 0:
         return
@@ -619,15 +619,8 @@ def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 26.0) -> None:
 
     bm = bmesh.new()
     bm.from_mesh(obj.data)
-    bm.verts.ensure_lookup_table()
     bm.edges.ensure_lookup_table()
     bm.faces.ensure_lookup_table()
-
-    # STL içindeki olası ters dönmüş üçgen normallerini dışa tutarlı hale getir
-    try:
-        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
-    except Exception:
-        pass
     bm.normal_update()
 
     min_curve_rad = math.radians(0.6)
@@ -635,14 +628,13 @@ def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 26.0) -> None:
     planar_tol_rad = math.radians(0.5)
 
     # Ön/arka/yan ana düzlemlerdeki düz çerçeve ve göbek üçgenlerini düzlem kilidine al (ASLA smooth yapma)
-    planar_faces = set()
-    for f in bm.faces:
-        n = f.normal
-        if abs(n.y) >= 0.994 or abs(n.x) >= 0.994 or abs(n.z) >= 0.994:
-            planar_faces.add(f)
+    planar_faces = {
+        f for f in bm.faces
+        if abs(f.normal.y) >= 0.994 or abs(f.normal.x) >= 0.994 or abs(f.normal.z) >= 0.994
+    }
 
     curved_edges = set()
-    sharp_edges = []
+    has_sharp_seam = False
 
     for e in bm.edges:
         if len(e.link_faces) == 2:
@@ -654,23 +646,26 @@ def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 26.0) -> None:
             if p0 and p1:
                 if ang >= planar_tol_rad:
                     e.smooth = False
-                    sharp_edges.append(e)
+                    has_sharp_seam = True
                 else:
-                    e.smooth = False
+                    # Aynı düzlemdeki komşu üçgenleri kaynaklı bırak (gereksiz bölme yok)
+                    e.smooth = True
             elif p0 or p1:
-                # Düz ön çerçeve ile iç cam pahı / oyma kenarı sınırı -> kesinlikle ayır (testere dişi imkansız)
-                e.smooth = False
+                # Düz ön çerçeve ile eğik iç cam pahı / CNC oyma kenarı sınırı -> kesin keskin ayrım
                 if ang >= planar_tol_rad:
-                    sharp_edges.append(e)
+                    e.smooth = False
+                    has_sharp_seam = True
+                else:
+                    e.smooth = True
             else:
                 if min_curve_rad < ang < max_curve_rad:
                     e.smooth = True
                     curved_edges.add(e)
                 elif ang >= max_curve_rad:
                     e.smooth = False
-                    sharp_edges.append(e)
+                    has_sharp_seam = True
                 else:
-                    e.smooth = False
+                    e.smooth = True
         else:
             e.smooth = False
 
@@ -680,16 +675,18 @@ def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 26.0) -> None:
         else:
             f.smooth = any(e in curved_edges for e in f.edges)
 
-    if sharp_edges:
-        try:
-            bmesh.ops.split_edges(bm, edges=sharp_edges)
-        except Exception:
-            pass
-
-    bm.normal_update()
     bm.to_mesh(obj.data)
     bm.free()
     obj.data.update()
+
+    # Blender 4.1+/4.5+ için milisaniye hızında C++ keskin kenar normal ayrımı
+    if has_sharp_seam and curved_edges:
+        try:
+            es_mod = obj.modifiers.new(name="EdgeSplit_Catalog", type="EDGE_SPLIT")
+            es_mod.use_edge_angle = False
+            es_mod.use_edge_sharp = True
+        except Exception:
+            pass
 
 
 def build_glass_material(name: str = "Glazed_Door_Glass", flush_tint: bool = False) -> bpy.types.Material:
@@ -1485,7 +1482,7 @@ def prepare_and_render_variation_items(
 
         built_items.append((idx, it, obj, extras))
         by_type.setdefault(vtype, []).append((obj, extras))
-        print(f"[Blender] Varyasyon hazır ({idx + 1}/{len(items)}: {vtype} | {int(w_mm)}x{int(h_mm)}mm | {len(obj.data.vertices)}v/{len(obj.data.polygons)}f)")
+        print(f"[Blender] Varyasyon hazır ({idx + 1}/{len(items)}: {vtype} | {int(w_mm)}x{int(h_mm)}mm | {len(obj.data.vertices)}v/{len(obj.data.polygons)}f)", flush=True)
 
     # Stüdyo HDRI ve ışıkları kur
     _clear_lights_and_cameras()
@@ -1577,7 +1574,7 @@ def prepare_and_render_variation_items(
             "pixel_width": res_w,
             "pixel_height": res_h,
         })
-        print(f"[Blender] Parça PNG kaydedildi: {out_png.name} ({res_w}x{res_h} | {lens_val:.0f}mm | {samples}s)")
+        print(f"[Blender] Parça PNG kaydedildi: {out_png.name} ({res_w}x{res_h} | {lens_val:.0f}mm | {samples}s)", flush=True)
 
     manifest_path = out_dir / "pieces_manifest.json"
     manifest_path.write_text(json.dumps({"items": manifest_items}, indent=2, ensure_ascii=False), encoding="utf-8")
