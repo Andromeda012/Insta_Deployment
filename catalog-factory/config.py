@@ -304,6 +304,25 @@ COMFY_CONFIG = {
     ],
 }
 
+COMFY_PRINT_ENHANCE_CONFIG = {
+    "enable": os.environ.get("CATALOG_COMFY_ENHANCE", "1").strip() != "0",
+    "server_url": os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/"),
+    "relight_denoise": float(os.environ.get("COMFY_RELIGHT_DENOISE", "0.28")),
+    "relight_steps": int(os.environ.get("COMFY_RELIGHT_STEPS", "16")),
+    "relight_cfg": float(os.environ.get("COMFY_RELIGHT_CFG", "2.5")),
+    "kitchen_refine_denoise": float(os.environ.get("COMFY_KITCHEN_REFINE_DENOISE", "0.14")),
+    "kitchen_refine_steps": int(os.environ.get("COMFY_KITCHEN_REFINE_STEPS", "12")),
+    "print_target_px": int(os.environ.get("COMFY_PRINT_TARGET_PX", "3500")),
+    "upscale_model_candidates": [
+        os.environ.get("COMFY_UPSCALE_MODEL", "").strip(),
+        "4x-UltraSharp.pth",
+        "RealESRGAN_x4plus.pth",
+        "4x_NMKD-Siax_200k.pth",
+        "4x_foolhardy_Remacri.pth",
+        "SwinIR_4x.pth",
+    ],
+}
+
 BLENDER_SEARCH_PATHS = [
     os.environ.get("BLENDER_EXE", "").strip(),
     r"C:\Program Files\Blender Foundation\Blender 5.0\blender.exe",

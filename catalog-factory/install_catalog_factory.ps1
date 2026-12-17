@@ -158,6 +158,32 @@ if (-not $agyCmd) {
   Write-Host "  [TAMAM] Antigravity CLI hazir: $($agyCmd.Source)" -ForegroundColor DarkGreen
 }
 
+if (Test-Path $ComfyApp) {
+  $upscaleDir = Join-Path $ComfyApp "models\upscale_models"
+  New-Item -ItemType Directory -Force -Path $upscaleDir | Out-Null
+  $ultraPath = Join-Path $upscaleDir "4x-UltraSharp.pth"
+  if (-not (Test-Path $ultraPath) -or ((Get-Item $ultraPath).Length -lt 60000000)) {
+    Write-Host "  [GPU Upscale] 4x-UltraSharp.pth indiriliyor (~67 MB)..." -ForegroundColor Cyan
+    $ultraUrl = "https://huggingface.co/lokCX/4x-Ultrasharp/resolve/main/4x-UltraSharp.pth"
+    $dlOk = $false
+    if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+      & curl.exe -L -f --retry 5 -C - -o $ultraPath $ultraUrl
+      if ($LASTEXITCODE -eq 0 -and (Test-Path $ultraPath) -and ((Get-Item $ultraPath).Length -ge 60000000)) {
+        $dlOk = $true
+      }
+    }
+    if (-not $dlOk) {
+      try {
+        Invoke-WebRequest -Uri $ultraUrl -OutFile $ultraPath -UseBasicParsing
+      } catch {
+        Write-Host "  [UYARI] 4x-UltraSharp.pth indirilemedi (ComfyUI yerlesik ImageScale + ImageSharpen yedegi kullanilacak)." -ForegroundColor Yellow
+      }
+    }
+  } else {
+    Write-Host "  [TAMAM] 4x-UltraSharp baski modeli hazir." -ForegroundColor DarkGreen
+  }
+}
+
 if ($IncludeComfyFlux -and (Test-Path $ComfyApp)) {
   $ModelsDir = Join-Path $ComfyApp "models"
   Write-Host "  Not: Opsiyonel Flux modelleri (~24 GB) indiriliyor..." -ForegroundColor Gray

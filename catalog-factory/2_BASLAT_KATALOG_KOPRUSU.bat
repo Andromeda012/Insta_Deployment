@@ -33,6 +33,20 @@ if errorlevel 1 (
 
 for /f "delims=" %%B in ('dir /b /s "C:\ComfyUI\blender\blender.exe" 2^>nul') do set "BLENDER_EXE=%%B"
 
+echo [0/3] ComfyUI GPU sunucusu (127.0.0.1:8188) kontrol ediliyor...
+curl.exe -s -m 2 "http://127.0.0.1:8188/system_stats" >nul 2>nul
+if errorlevel 1 (
+    if exist "C:\ComfyUI\ComfyUI_windows_portable\ComfyUI\main.py" if exist "C:\ComfyUI\ComfyUI_windows_portable\python_embeded\python.exe" (
+        echo       ComfyUI arka planda baslatiliyor ^(RTX 5070 Ti GPU^)...
+        start "ComfyUI RTX 5070 Ti" /min /D "C:\ComfyUI\ComfyUI_windows_portable" "C:\ComfyUI\ComfyUI_windows_portable\python_embeded\python.exe" -s ComfyUI\main.py --windows-standalone-build --listen 127.0.0.1 --port 8188
+        timeout /t 2 /nobreak >nul
+    ) else (
+        echo       [Bilgi] C:\ComfyUI\ComfyUI_windows_portable bulunamadi; ComfyUI katmanlari kuruluysa manuel baslatin.
+    )
+) else (
+    echo       [TAMAM] ComfyUI GPU API hazir: http://127.0.0.1:8188
+)
+
 echo [1/3] Antigravity CLI (agy) kontrol ediliyor...
 set "AGY_FOUND="
 where agy >nul 2>&1 && set "AGY_FOUND=agy"

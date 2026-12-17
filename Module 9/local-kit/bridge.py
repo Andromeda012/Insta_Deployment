@@ -1346,7 +1346,7 @@ def start_catalog_job(
                 with _CATALOG_JOBS_LOCK:
                     _CATALOG_JOBS[job_id]["logs"].append("[Sistem] Eksik Python paketleri (pypdf / playwright / Pillow) otomatik yükleniyor...")
                 subprocess.run(
-                    [py_exe, "-m", "pip", "install", "-q", "pypdf", "pillow", "requests", "playwright", "websocket-client"],
+                    [py_exe, "-m", "pip", "install", "-q", "pypdf", "pillow", "numpy", "requests", "playwright", "websocket-client"],
                     cwd=str(factory_dir),
                     capture_output=True,
                     text=True,

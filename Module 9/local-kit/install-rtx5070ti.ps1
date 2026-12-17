@@ -159,6 +159,12 @@ Download-WithResume `
   700000000 `
   "Qwen-Image Lightning 8-Step LoRA (~810 MB)"
 
+Download-WithResume `
+  "https://huggingface.co/lokCX/4x-Ultrasharp/resolve/main/4x-UltraSharp.pth" `
+  "$modelsDir\upscale_models\4x-UltraSharp.pth" `
+  60000000 `
+  "4x-UltraSharp Baski Yukseltme Modeli (~67 MB)"
+
 Write-Step "6/6: Modul 9 yerel kopru dosyalari kopyalaniyor..."
 $kitDest = "$InstallRoot\modul9_yerel"
 Ensure-Dir $kitDest

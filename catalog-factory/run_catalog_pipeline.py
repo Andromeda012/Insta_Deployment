@@ -25,6 +25,7 @@ if str(ROOT_DIR) not in sys.path:
 from config import (
     AI_ENGINE_DEFAULT,
     BLENDER_SEARCH_PATHS,
+    COMFY_PRINT_ENHANCE_CONFIG,
     INPUT_DIR,
     MERGED_PDF_NAME,
     MIN_VARIATIONS_FOR_KITCHEN_PAGE,
@@ -37,8 +38,13 @@ from utils.series_loader import resolve_series_metadata, scan_input_series
 
 
 def ensure_runtime_packages(need_merge: bool = False) -> None:
-    """Pillow, requests, playwright (ve birleştirme gerekirse pypdf) eksikse otomatik kurar."""
-    checks = [("PIL", "Pillow"), ("requests", "requests"), ("playwright", "playwright")]
+    """Pillow, numpy, requests, playwright (ve birleştirme gerekirse pypdf) eksikse otomatik kurar."""
+    checks = [
+        ("PIL", "Pillow"),
+        ("numpy", "numpy"),
+        ("requests", "requests"),
+        ("playwright", "playwright"),
+    ]
     if need_merge:
         checks.append(("pypdf", "pypdf"))
     missing = []
@@ -219,6 +225,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--force", action="store_true", help="Mevcut çıktıları silmeden baştan üret")
     parser.add_argument("--skip-ai", action="store_true", help="AI sahne üretimini atla (yalnızca Blender + PDF)")
     parser.add_argument("--skip-comfy", action="store_true", help="Geriye dönük: AI sahne üretimini atla")
+    parser.add_argument(
+        "--skip-comfy-enhance",
+        action="store_true",
+        help="ComfyUI GPU stüdyo ışıklandırma ve baskı netliği yükseltme katmanlarını atla",
+    )
     parser.add_argument("--only-pdf", action="store_true", help="Sadece HTML-to-PDF aşamasını ve sayfa önizlemelerini çalıştır")
     parser.add_argument("--skip-merge", action="store_true", help="Birleşik PDF oluşturma (yalnızca tekli model PDF'leri çıkar)")
     return parser.parse_args()
@@ -228,7 +239,16 @@ def main() -> int:
     args = parse_args()
     ensure_runtime_packages(need_merge=not bool(args.skip_merge))
     from scripts.antigravity_generate import AntigravityUnavailableError, run_antigravity_scene_generation
-    from scripts.build_catalog import build_series_catalog_pdf, render_page1_preview_only
+    from scripts.build_catalog import (
+        build_series_catalog_pdf,
+        render_page1_preview_only,
+        render_page1_textless_for_comfy,
+    )
+    from scripts.comfy_generate import (
+        ComfyUnavailableError,
+        run_comfy_page1_studio_relight,
+        run_comfy_print_upscale,
+    )
     from scripts.gemini_generate import GeminiQuotaError, run_gemini_scene_generation
 
     in_dir = Path(args.input_dir).resolve()
@@ -236,6 +256,12 @@ def main() -> int:
     out_root.mkdir(parents=True, exist_ok=True)
     ai_engine = str(args.ai_engine or AI_ENGINE_DEFAULT).lower()
     skip_ai = bool(args.skip_ai or args.skip_comfy or ai_engine == "none")
+    comfy_enhance_enabled = (
+        bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable", True))
+        and not bool(args.skip_comfy_enhance)
+        and not skip_ai
+    )
+    comfy_url = str(args.comfy_url or COMFY_PRINT_ENHANCE_CONFIG.get("server_url") or "http://127.0.0.1:8188")
     effective_samples = int(args.samples) if args.samples is not None else int(
         STUDIO_RENDER_SETTINGS["preview_samples"] if skip_ai else STUDIO_RENDER_SETTINGS["samples"]
     )
@@ -289,8 +315,25 @@ def main() -> int:
         precomp_png = series_out / "kitchen_precomp.png"
         depth_png = series_out / "depth_map.png"
         canny_png = series_out / "canny_map.png"
+        page1_lit_png = series_out / "page1_studio_lit.png"
+        page1_print_png = series_out / "page1_print.png"
+        kitchen_png = series_out / "kitchen_scene.png"
+        kitchen_print_png = series_out / "kitchen_print.png"
         skip_kitchen_maps = (ai_engine == "antigravity") or skip_ai or (not needs_kitchen)
         only_doors_rgba = (ai_engine != "comfy")
+
+        if args.force and not args.only_pdf:
+            for stale_file in (
+                page1_lit_png,
+                page1_print_png,
+                kitchen_print_png,
+                series_out / "page1_models_only.png",
+                series_out / "page1_models_alpha.png",
+            ):
+                try:
+                    stale_file.unlink(missing_ok=True)
+                except Exception:
+                    pass
 
         if not args.only_pdf:
             if skip_kitchen_maps:
@@ -317,8 +360,19 @@ def main() -> int:
                     build_kitchen_precomposite(meta, series_out)
                 print("[Atlandı] Blender parça render'ları zaten mevcut.")
 
+        # 1.5 Katman 1 — ComfyUI GPU Sayfa 1 Yazısız Stüdyo Işıklandırma & Hafif 3B Gölge
+        if not args.only_pdf and not skip_ai and comfy_enhance_enabled:
+            if args.force or not page1_lit_png.exists():
+                print("\n[Katman 1 — ComfyUI GPU] Sayfa 1 yazısız ürün görseline stüdyo çekimi ışık & hafif 3B gölge uygulanıyor...")
+                try:
+                    render_page1_textless_for_comfy(series_json, series_out)
+                    run_comfy_page1_studio_relight(series_json, series_out, server_url=comfy_url)
+                except (ComfyUnavailableError, Exception) as cexc:
+                    print(f"[UYARI-COMFY] Katman 1 (Sayfa 1 Stüdyo Işık) atlandı, ham Blender render kullanılıyor: {cexc}")
+            else:
+                print(f"[Atlandı] Stüdyo ışıklı Sayfa 1 zaten mevcut: {page1_lit_png.name}")
+
         # 2. Sayfa 2 Mutfak Sahnesi (Varsayılan: Antigravity CLI ile Sayfa 1'den sıfırdan mutfak üretimi)
-        kitchen_png = series_out / "kitchen_scene.png"
         if needs_kitchen and not args.only_pdf and not skip_ai:
             if args.force or not kitchen_png.exists():
                 if ai_engine == "antigravity":
@@ -346,7 +400,7 @@ def main() -> int:
                         else:
                             raise
                 else:
-                    from scripts.comfy_generate import ComfyUnavailableError, run_comfy_scene_generation
+                    from scripts.comfy_generate import run_comfy_scene_generation
                     try:
                         run_comfy_scene_generation(series_json, series_out, args.comfy_url)
                     except (ComfyUnavailableError, Exception) as cexc:
@@ -358,10 +412,63 @@ def main() -> int:
             else:
                 print(f"[Atlandı] {ai_engine.upper()} mutfak sahnesi zaten mevcut.")
 
-        # 3. Playwright HTML-to-PDF Kare Dizgi (210×210 mm)
+        # 2.5 Katman 2 — ComfyUI GPU Baskı Netliği Yükseltme (Yazısız Sayfa 1 + Yazısız Sayfa 2)
+        if not args.only_pdf and not skip_ai and comfy_enhance_enabled:
+            print("\n[Katman 2 — ComfyUI GPU] Yazısız sayfalar baskı netliğine yükseltiliyor...")
+            p1_alpha = series_out / "page1_models_alpha.png"
+            p1_src = page1_lit_png if page1_lit_png.exists() else (series_out / "page1_models_only.png")
+            if not p1_src.exists() or not p1_alpha.exists():
+                try:
+                    raw_m, raw_a = render_page1_textless_for_comfy(series_json, series_out)
+                    if not p1_src.exists():
+                        p1_src = raw_m
+                    p1_alpha = raw_a
+                except Exception as r_exc:
+                    print(f"[UYARI-COMFY] Sayfa 1 yazısız tuval hazırlanamadı: {r_exc}")
+
+            if p1_src.exists() and (args.force or not page1_print_png.exists()):
+                try:
+                    run_comfy_print_upscale(
+                        p1_src,
+                        page1_print_png,
+                        is_studio_white_page=True,
+                        alpha_mask_path=p1_alpha if p1_alpha.exists() else None,
+                        meta=meta,
+                        server_url=comfy_url,
+                    )
+                except (ComfyUnavailableError, Exception) as uexc1:
+                    print(f"[UYARI-COMFY] Katman 2 (Sayfa 1 Baskı Yükseltme) atlandı: {uexc1}")
+
+            hood_path = Path(meta["hood_image_path"]) if meta.get("hood_image_path") else None
+            p2_src = None
+            if needs_kitchen and kitchen_png.exists() and kitchen_png.stat().st_size > 512:
+                p2_src = kitchen_png
+            elif tpl_type == "C" and hood_path and hood_path.exists():
+                p2_src = hood_path
+            elif needs_kitchen and precomp_png.exists():
+                p2_src = precomp_png
+
+            if p2_src and p2_src.exists() and (args.force or not kitchen_print_png.exists()):
+                try:
+                    run_comfy_print_upscale(
+                        p2_src,
+                        kitchen_print_png,
+                        is_studio_white_page=False,
+                        alpha_mask_path=None,
+                        meta=meta,
+                        server_url=comfy_url,
+                    )
+                except (ComfyUnavailableError, Exception) as uexc2:
+                    print(f"[UYARI-COMFY] Katman 2 (Sayfa 2/Mutfak Baskı Yükseltme) atlandı: {uexc2}")
+
+        # 3. Playwright HTML-to-PDF Kare Dizgi (210×210 mm, baskı görselleri üstüne vektör yazı bindirme)
         pdf_path = series_out / f"{meta['series_slug']}.pdf"
         if args.force or not pdf_path.exists() or args.only_pdf:
-            pdf_path = build_series_catalog_pdf(series_json, series_out)
+            pdf_path = build_series_catalog_pdf(
+                series_json,
+                series_out,
+                use_baked_enhance=not bool(skip_ai),
+            )
         else:
             print(f"[Atlandı] Seri PDF'i zaten mevcut: {pdf_path.name}")
 

@@ -260,17 +260,25 @@ def resolve_piece_items_with_uris(meta: dict, out_dir: Path) -> list[dict]:
 
 
 def resolve_kitchen_image_path(meta: dict, out_dir: Path) -> Path:
-    hood_custom = Path(str(meta.get("hood_image_path") or ""))
-    if str(meta.get("template_type") or "").upper() == "C" and hood_custom.is_file():
-        return hood_custom
-    for cand_name in ("kitchen_scene.png", "kitchen_precomp.png"):
+    for cand_name in ("kitchen_print.png", "kitchen_scene.png", "kitchen_precomp.png"):
         p = out_dir / cand_name
         if p.exists():
             return p
+    hood_custom = Path(str(meta.get("hood_image_path") or ""))
+    if str(meta.get("template_type") or "").upper() == "C" and hood_custom.is_file():
+        return hood_custom
     room_img = Path((meta.get("room_assets") or {}).get("image_path", ""))
     if room_img.exists():
         return room_img
     return out_dir / "studio_doors.png"
+
+
+def resolve_page1_baked_image_path(out_dir: Path) -> Path | None:
+    for cand_name in ("page1_print.png", "page1_studio_lit.png"):
+        p = out_dir / cand_name
+        if p.exists() and p.is_file():
+            return p
+    return None
 
 
 def render_callout_html(el: dict, item: dict) -> str:
@@ -374,17 +382,35 @@ def render_designed_page_html(
     logo_uri: str,
     page_number: int,
     page_dom_id: str,
+    render_mode: str = "full",
+    baked_bg_uri: str = "",
 ) -> str:
-    """Şablon JSON içindeki her öğeyi 210×210 mm kare sayfaya %100 WYSIWYG konumlandırır."""
+    """Şablon JSON içindeki her öğeyi 210×210 mm kare sayfaya %100 WYSIWYG konumlandırır.
+
+    render_mode:
+      - 'full'          : Parça görselleri + tüm yazılar birlikte
+      - 'models_only'   : Yalnız 3B kapak görselleri (ComfyUI stüdyo ışığı/gölgesi için yazısız ham katman)
+      - 'overlays_only' : Altta baked_bg_uri (ComfyUI baskı görseli), üstte vektörel yazılar & ölçü çizgileri
+    """
     bg_style = str(layout.get("background_style") or "clean_white")
     bg_color = str(layout.get("background_color") or "#FFFFFF")
-    grid_cls = "tech-grid-bg" if bg_style == "technical_grid" else ""
+    grid_cls = "tech-grid-bg" if (bg_style == "technical_grid" and render_mode != "overlays_only") else ""
+    models_only = render_mode == "models_only"
+    overlays_only = render_mode == "overlays_only" and bool(baked_bg_uri)
 
     chunks: list[str] = []
+    if overlays_only:
+        chunks.append(
+            f'<img class="full-baked-page1-bg" src="{baked_bg_uri}" alt="Stüdyo Katalog Sayfası" />'
+        )
+
     for el in layout.get("elements") or []:
         if el.get("visible") is False:
             continue
         kind = str(el.get("kind") or "text")
+        if models_only and kind != "piece_slot":
+            continue
+
         x = float(el.get("x", 0.05)) * 100.0
         y = float(el.get("y", 0.05)) * 100.0
         w = float(el.get("w", 0.20)) * 100.0
@@ -481,7 +507,7 @@ def render_designed_page_html(
                 continue
             item = items[s_idx]
             uri = item.get("uri") or ""
-            co_html = render_callout_html(el, item)
+            co_html = "" if models_only else render_callout_html(el, item)
             st_w = item.get("_stage_w_pct")
             st_h = item.get("_stage_h_pct")
             s_valign = item.get("_slot_valign")
@@ -489,11 +515,12 @@ def render_designed_page_html(
                 st_w, st_h, s_valign = _ACTIVE_SLOT_PROPORTIONS[s_idx]
             valign_mode = el.get("valign") or s_valign or "center"
             valign_css = "object-position:center bottom;" if valign_mode == "bottom" else ""
-            raw_inner = (
-                f'<img class="piece-img" src="{uri}" style="{valign_css}" alt="{html.escape(item.get("tr_label") or "")}" />'
-                if uri
-                else f'<div class="piece-placeholder">{html.escape(item.get("tr_label") or "")}</div>'
-            )
+            if overlays_only:
+                raw_inner = '<div class="piece-baked-spacer" style="width:100%;height:100%;"></div>'
+            elif uri:
+                raw_inner = f'<img class="piece-img" src="{uri}" style="{valign_css}" alt="{html.escape(item.get("tr_label") or "")}" />'
+            else:
+                raw_inner = f'<div class="piece-placeholder">{html.escape(item.get("tr_label") or "")}</div>'
             if st_w and st_h:
                 flex_justify = "flex-end" if valign_mode == "bottom" else ("flex-start" if valign_mode == "top" else "center")
                 img_tag = (
@@ -542,7 +569,12 @@ def render_kitchen_fullpage_html(
   </section>"""
 
 
-def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = False) -> str:
+def render_catalog_html(
+    meta: dict,
+    out_dir: Path,
+    force_page1_only: bool = False,
+    page1_render_mode: str = "auto",
+) -> str:
     tpl_type = str(meta.get("template_type") or "A").upper()
     page_order = str(meta.get("page_order") or "variations_first").lower()
     items = resolve_piece_items_with_uris(meta, out_dir)
@@ -555,6 +587,16 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
     logo_uri = encode_image_data_uri(LOGO_PATH)
     kitchen_logo_uri = encode_kitchen_logo_data_uri(LOGO_PATH)
 
+    baked_uri = ""
+    effective_p1_mode = page1_render_mode
+    if page1_render_mode == "auto":
+        baked_path = resolve_page1_baked_image_path(out_dir)
+        if baked_path is not None:
+            baked_uri = encode_image_data_uri(baked_path)
+            effective_p1_mode = "overlays_only" if baked_uri else "full"
+        else:
+            effective_p1_mode = "full"
+
     layout = load_active_layout(meta)
     layout = ensure_all_items_have_slots(layout, items, tpl_type)
 
@@ -563,17 +605,65 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
 
     pages_html: list[str] = []
     if force_page1_only:
-        pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
+        pages_html.append(
+            render_designed_page_html(
+                layout,
+                meta,
+                items,
+                kitchen_uri,
+                logo_uri,
+                page_1_no,
+                "page-left",
+                render_mode=effective_p1_mode,
+                baked_bg_uri=baked_uri,
+            )
+        )
     elif tpl_type == "A" and needs_kitchen:
         if page_order == "kitchen_first":
             pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, kitchen_logo_uri, page_1_no, "page-left"))
-            pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_2_no, "page-right"))
+            pages_html.append(
+                render_designed_page_html(
+                    layout,
+                    meta,
+                    items,
+                    kitchen_uri,
+                    logo_uri,
+                    page_2_no,
+                    "page-right",
+                    render_mode=effective_p1_mode,
+                    baked_bg_uri=baked_uri,
+                )
+            )
         else:
-            pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
+            pages_html.append(
+                render_designed_page_html(
+                    layout,
+                    meta,
+                    items,
+                    kitchen_uri,
+                    logo_uri,
+                    page_1_no,
+                    "page-left",
+                    render_mode=effective_p1_mode,
+                    baked_bg_uri=baked_uri,
+                )
+            )
             pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, kitchen_logo_uri, page_2_no, "page-right"))
     else:
         # Şablon A (<4 varyasyon) ve Şablon B, C, D: Tek kare sayfa (210×210 mm)
-        pages_html.append(render_designed_page_html(layout, meta, items, kitchen_uri, logo_uri, page_1_no, "page-left"))
+        pages_html.append(
+            render_designed_page_html(
+                layout,
+                meta,
+                items,
+                kitchen_uri,
+                logo_uri,
+                page_1_no,
+                "page-left",
+                render_mode=effective_p1_mode,
+                baked_bg_uri=baked_uri,
+            )
+        )
 
     pw_mm = float(CATALOG_PAGE_MM["width"])
     ph_mm = float(CATALOG_PAGE_MM["height"])
@@ -627,6 +717,17 @@ def render_catalog_html(meta: dict, out_dir: Path, force_page1_only: bool = Fals
     }}
     .el-abs {{
       position: absolute;
+      z-index: 2;
+    }}
+    .full-baked-page1-bg {{
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      z-index: 0;
+      pointer-events: none;
     }}
     .el-text {{
       display: flex;
@@ -1101,12 +1202,54 @@ def enrich_items_with_slot_proportions(meta: dict) -> dict:
     return meta
 
 
-def render_page1_preview_only(series_json_path: Path, out_dir: Path) -> Path:
-    """Antigravity'nin 1. sayfa ölçü ve görsellerini okuyabilmesi için page_left.png dosyasını önceden üretir."""
+def render_page1_textless_for_comfy(series_json_path: Path, out_dir: Path) -> tuple[Path, Path]:
+    """ComfyUI stüdyo ışık/gölge katmanı için 1. Sayfanın yazısız salt-model beyaz fon ve şeffaf alfa silüetini üretir."""
     meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
     meta = enrich_items_with_slot_proportions(meta)
     try:
-        html_str = render_catalog_html(meta, out_dir, force_page1_only=True)
+        html_str = render_catalog_html(meta, out_dir, force_page1_only=True, page1_render_mode="models_only")
+    finally:
+        _ACTIVE_SLOT_PROPORTIONS.clear()
+
+    html_path = out_dir / "catalog_page1_models_only.html"
+    models_png = out_dir / "page1_models_only.png"
+    alpha_png = out_dir / "page1_models_alpha.png"
+    html_path.write_text(html_str, encoding="utf-8")
+    px_sz = int(CATALOG_PAGE_MM["px_at_96dpi"])
+
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(headless=True)
+        except Exception:
+            browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=3)
+            page.goto(html_path.resolve().as_uri(), wait_until="load")
+            page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
+            page.locator("#page-left").screenshot(path=str(models_png))
+            # Şeffaf alfa silüetini çıkarmak için arka planı geçici şeffaf yap
+            page.evaluate(
+                "() => { document.documentElement.style.background='transparent'; document.body.style.background='transparent'; const el=document.getElementById('page-left'); if(el) el.style.backgroundColor='transparent'; }"
+            )
+            page.locator("#page-left").screenshot(path=str(alpha_png), omit_background=True)
+        finally:
+            browser.close()
+
+    print(f"[CatalogPDF] Yazısız 1. Sayfa model katmanı hazır: {models_png.name}, {alpha_png.name}")
+    return models_png, alpha_png
+
+
+def render_page1_preview_only(series_json_path: Path, out_dir: Path, force_raw_full: bool = False) -> Path:
+    """Antigravity'nin 1. sayfa ölçü ve görsellerini okuyabilmesi için page_left.png dosyasını üretir."""
+    meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
+    meta = enrich_items_with_slot_proportions(meta)
+    try:
+        html_str = render_catalog_html(
+            meta,
+            out_dir,
+            force_page1_only=True,
+            page1_render_mode="full" if force_raw_full else "auto",
+        )
     finally:
         _ACTIVE_SLOT_PROPORTIONS.clear()
 
@@ -1132,11 +1275,15 @@ def render_page1_preview_only(series_json_path: Path, out_dir: Path) -> Path:
     return left_png
 
 
-def build_series_catalog_pdf(series_json_path: Path, out_dir: Path) -> Path:
+def build_series_catalog_pdf(series_json_path: Path, out_dir: Path, use_baked_enhance: bool = True) -> Path:
     meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
     meta = enrich_items_with_slot_proportions(meta)
     try:
-        html_str = render_catalog_html(meta, out_dir)
+        html_str = render_catalog_html(
+            meta,
+            out_dir,
+            page1_render_mode="auto" if use_baked_enhance else "full",
+        )
     finally:
         _ACTIVE_SLOT_PROPORTIONS.clear()
 
