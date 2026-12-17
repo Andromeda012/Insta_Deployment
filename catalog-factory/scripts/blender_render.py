@@ -212,6 +212,10 @@ def import_3d_model(filepath: str, base_name: str) -> bpy.types.Object:
     for o in imported_meshes:
         o.select_set(True)
     bpy.context.view_layer.objects.active = imported_meshes[0]
+    try:
+        bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    except Exception:
+        pass
     if len(imported_meshes) > 1:
         bpy.ops.object.join()
 
@@ -541,18 +545,31 @@ def normalize_door_orientation(
             obj.rotation_euler = (0.0, math.radians(90.0), 0.0)
             apply_transforms(obj, rotation=True)
 
-    # Hangi yüzey (-Y mi +Y mi) CNC oyma detayına sahip? İç/ara derinlikteki köşe sayısı daha fazladır.
+    # Hangi yüzey (-Y mi +Y mi) CNC oyma detayına sahip? Hem poligon yönelim karmaşıklığı hem iç derinlik noktalarını kontrol et.
     bmin, bmax = world_bounds(obj)
     dy = max(1e-6, bmax.y - bmin.y)
     ymid = (bmin.y + bmax.y) * 0.5
+    mw3 = obj.matrix_world.to_3x3()
+    neg_faces = 0
+    pos_faces = 0
+    for poly in obj.data.polygons:
+        ny_world = float((mw3 @ poly.normal).normalized().y)
+        if ny_world < -0.45:
+            neg_faces += 1
+        elif ny_world > 0.45:
+            pos_faces += 1
+
     ys = np.array([(obj.matrix_world @ v.co).y for v in obj.data.vertices], dtype=np.float64)
+    front_neg = 0
+    front_pos = 0
     if ys.size > 0:
-        interior_mask = (ys > bmin.y + dy * 0.05) & (ys < bmax.y - dy * 0.05)
+        interior_mask = (ys > bmin.y + dy * 0.008) & (ys < bmax.y - dy * 0.008)
         front_neg = int(np.sum(interior_mask & (ys <= ymid)))
         front_pos = int(np.sum(interior_mask & (ys > ymid)))
-        if front_pos > front_neg * 1.15:
-            obj.rotation_euler = (0.0, 0.0, math.radians(180.0))
-            apply_transforms(obj, rotation=True)
+
+    if pos_faces > neg_faces * 1.20 or (abs(pos_faces - neg_faces) <= max(2, int(min(pos_faces, neg_faces) * 0.20)) and front_pos > front_neg * 1.15):
+        obj.rotation_euler = (0.0, 0.0, math.radians(180.0))
+        apply_transforms(obj, rotation=True)
 
     # Köşe orijinini hizala: X merkezi = 0, Y arka yüzeyi = 0 (oymalı ön yüzeyi -dy..0), Z tabanı = 0
     bmin, bmax = world_bounds(obj)
@@ -588,51 +605,40 @@ def _remap_1d_preserve_borders(val: float, v_min: float, v_max: float, target_le
 
 
 def set_smooth_sharp(obj: bpy.types.Object, angle_deg: float = 28.0) -> None:
-    """Ham CAD STL üçgenlerinde çapraz gölge lekelerini önlerken tüm profillere 3 segmentli gerçek pah (Bevel) ekler."""
+    """Düz kapak yüzlerinde üçgen gölge izi bırakmadan yalnız kavisli CNC yaylarını yumuşatır; geometriyi silmez/bozmaz."""
     if obj.type != "MESH" or not obj.data or len(obj.data.polygons) == 0:
         return
-
-    n_polys = len(obj.data.polygons)
-    if hasattr(obj.data.polygons, "foreach_set"):
-        obj.data.polygons.foreach_set("use_smooth", [True] * n_polys)
-    else:
-        for p in obj.data.polygons:
-            p.use_smooth = True
 
     for mname in ("EdgeSplit_Catalog", "CatalogBevel", "CatalogWeightedNormal"):
         if mname in obj.modifiers:
             obj.modifiers.remove(obj.modifiers[mname])
 
-    bmin, bmax = local_bounds(obj)
-    dims = bmax - bmin
-    bevel_w = max(0.00022, min(0.00068, float(min(dims.x, dims.z)) * 0.0024, float(dims.y) * 0.04))
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.edges.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
 
-    bev = obj.modifiers.new(name="CatalogBevel", type="BEVEL")
-    bev.offset_type = "OFFSET"
-    bev.width = bevel_w
-    bev.segments = 3
-    bev.limit_method = "ANGLE"
-    bev.angle_limit = math.radians(float(angle_deg))
-    if hasattr(bev, "use_clamp_overlap"):
-        bev.use_clamp_overlap = True
-    if hasattr(bev, "harden_normals"):
-        bev.harden_normals = True
-    if hasattr(bev, "miter_outer"):
-        bev.miter_outer = "MITER_ARC"
-    if hasattr(bev, "face_strength_mode"):
-        bev.face_strength_mode = "FSTR_AFFECTED"
+    min_curve_rad = math.radians(0.8)
+    max_curve_rad = math.radians(float(angle_deg))
+    curved_edges = set()
 
-    wn = obj.modifiers.new(name="CatalogWeightedNormal", type="WEIGHTED_NORMAL")
-    wn.mode = "FACE_AREA_WITH_ANGLE"
-    wn.weight = 100
-    wn.keep_sharp = True
-    if hasattr(wn, "use_face_influence"):
-        wn.use_face_influence = True
+    for e in bm.edges:
+        if len(e.link_faces) == 2:
+            ang = e.calc_face_angle(0.0)
+            if min_curve_rad < ang < max_curve_rad:
+                e.smooth = True
+                curved_edges.add(e)
+            else:
+                e.smooth = False
+        else:
+            e.smooth = False
 
-    if hasattr(obj.data, "use_auto_smooth"):
-        obj.data.use_auto_smooth = True
-        if hasattr(obj.data, "auto_smooth_angle"):
-            obj.data.auto_smooth_angle = math.radians(38.0)
+    for f in bm.faces:
+        f.smooth = any(e in curved_edges for e in f.edges)
+
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
 
 
 def build_glass_material(name: str = "Glazed_Door_Glass", flush_tint: bool = False) -> bpy.types.Material:
@@ -818,25 +824,7 @@ def clone_and_resize_door(
         # Arka yüzey Y=0, ön CNC yüzeyi Y=-target_d
         ny = (p.y / d0) * target_d if bmax.y == 0 else ((p.y - bmax.y) / d0) * target_d
         v.co = Vector((nx, ny, nz))
-    # STL üçgen kopukluklarını kaynakla, düzlem içi diyagonal kenarları erit ve normalleri dışa doğru temizle
-    try:
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-    except Exception:
-        pass
-    try:
-        bmesh.ops.dissolve_limit(
-            bm,
-            angle_limit=math.radians(0.25),
-            use_dissolve_boundaries=False,
-            verts=list(bm.verts),
-            edges=list(bm.edges),
-        )
-    except Exception:
-        pass
-    try:
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    except Exception:
-        bm.normal_update()
+    bm.normal_update()
     bm.to_mesh(new_obj.data)
     bm.free()
 
@@ -1053,8 +1041,8 @@ def build_door_pbr_material(meta: dict) -> bpy.types.Material:
     links.new(tone_noise.outputs["Fac"], tone_ramp.inputs["Fac"])
 
     bevel = nodes.new("ShaderNodeBevel")
-    bevel.samples = 8
-    bevel.inputs["Radius"].default_value = 0.00032
+    bevel.samples = 12
+    bevel.inputs["Radius"].default_value = 0.00060
 
     if is_parlak:
         set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.65)
@@ -1331,6 +1319,8 @@ def _ensure_studio_grazing_area_rig(center_z: float = 0.35, target_h: float = 0.
         ldata.color = color
         if hasattr(ldata, "spread"):
             ldata.spread = math.radians(spread_deg)
+        if hasattr(lobj, "visible_camera"):
+            lobj.visible_camera = False
         lobj.location = loc
         direction = target - loc
         lobj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
@@ -1369,6 +1359,8 @@ def prepare_and_render_variation_items(
 
     pieces_dir = out_dir / "pieces"
     pieces_dir.mkdir(parents=True, exist_ok=True)
+    for old_png in pieces_dir.glob("*.png"):
+        old_png.unlink(missing_ok=True)
     door_mat = build_door_pbr_material(meta)
     piece_transforms = dict(meta.get("piece_transforms") or {})
 
@@ -1438,7 +1430,7 @@ def prepare_and_render_variation_items(
 
         built_items.append((idx, it, obj, extras))
         by_type.setdefault(vtype, []).append((obj, extras))
-        print(f"[Blender] Varyasyon hazır ({idx + 1}/{len(items)}: {vtype} | {int(w_mm)}x{int(h_mm)}mm)")
+        print(f"[Blender] Varyasyon hazır ({idx + 1}/{len(items)}: {vtype} | {int(w_mm)}x{int(h_mm)}mm | {len(obj.data.vertices)}v/{len(obj.data.polygons)}f)")
 
     # Stüdyo HDRI ve ışıkları kur
     _clear_lights_and_cameras()
@@ -1518,6 +1510,7 @@ def prepare_and_render_variation_items(
         obj.hide_render = False
         for ex in extras:
             ex.hide_render = False
+        bpy.context.view_layer.update()
         render_still_safe(scene)
         obj.hide_render = True
         for ex in extras:
