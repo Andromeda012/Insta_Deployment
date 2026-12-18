@@ -1275,75 +1275,40 @@ def _configure_color_management(scene: bpy.types.Scene, look_name: str = "AgX - 
 
 
 def _ensure_studio_grazing_area_rig(center_z: float = 0.35, target_h: float = 0.60) -> None:
-    """Kalibreli orta boy Ana Işık (Key) + Grazing Işık + alt dolgu kurar.
-
-    Standart/Camlı/Çekmece (<=1.0m) için 10 saniyelik hızlı kalibrasyonu korur;
-    Boy Kapak (>1.0m) için üst/alt uçlarda koyu gölge bandı oluşmaması adına dikey şerit softbox kullanır.
-    """
+    """Tüm kapaklarda özdeş stüdyo açı ve kontrastını korur; Boy Kapak (>1.0m) için yalnızca softbox dikey boyunu hafif uzatır."""
     target = Vector((0.0, 0.0, float(center_z)))
-    is_tall = float(target_h) > 1.0
     k = max(1.0, float(target_h) / 0.72)
     k2 = k * k
-    if is_tall:
-        specs = (
-            (
-                "Area_Key_Grazing_UpperLeft",
-                Vector((-1.75 * k, -1.65 * k, float(center_z) + 0.62 * k)),
-                0.78 * k,
-                1.55 * k,
-                11.8 * k2,
-                86.0,
-                (1.0, 0.994, 0.986),
-            ),
-            (
-                "Area_Rim_Grazing_Right",
-                Vector((2.10 * k, -0.58 * k, float(center_z) + 0.24 * k)),
-                0.42 * k,
-                1.45 * k,
-                7.0 * k2,
-                68.0,
-                (0.94, 0.97, 1.0),
-            ),
-            (
-                "Area_Fill_BottomRight",
-                Vector((0.92 * k, -2.05 * k, float(center_z) - 0.58 * k)),
-                1.15 * k,
-                1.25 * k,
-                2.5 * k2,
-                105.0,
-                (0.96, 0.98, 1.0),
-            ),
-        )
-    else:
-        specs = (
-            (
-                "Area_Key_Grazing_UpperLeft",
-                Vector((-1.72 * k, -1.52 * k, float(center_z) + 1.08 * k)),
-                0.72 * k,
-                1.02 * k,
-                11.5 * k2,
-                66.0,
-                (1.0, 0.994, 0.986),
-            ),
-            (
-                "Area_Rim_Grazing_Right",
-                Vector((2.05 * k, -0.48 * k, float(center_z) + 0.36 * k)),
-                0.34 * k,
-                0.86 * k,
-                7.5 * k2,
-                38.0,
-                (0.94, 0.97, 1.0),
-            ),
-            (
-                "Area_Fill_BottomRight",
-                Vector((0.88 * k, -2.05 * k, float(center_z) - 0.85 * k)),
-                1.10 * k,
-                0.85 * k,
-                1.6 * k2,
-                100.0,
-                (0.96, 0.98, 1.0),
-            ),
-        )
+    v_stretch = 1.28 if float(target_h) > 1.0 else 1.0
+    specs = (
+        (
+            "Area_Key_Grazing_UpperLeft",
+            Vector((-1.72 * k, -1.52 * k, float(center_z) + 1.08 * k)),
+            0.72 * k,
+            1.02 * k * v_stretch,
+            11.5 * k2,
+            66.0,
+            (1.0, 0.994, 0.986),
+        ),
+        (
+            "Area_Rim_Grazing_Right",
+            Vector((2.05 * k, -0.48 * k, float(center_z) + 0.36 * k)),
+            0.34 * k,
+            0.86 * k * v_stretch,
+            7.5 * k2,
+            38.0,
+            (0.94, 0.97, 1.0),
+        ),
+        (
+            "Area_Fill_BottomRight",
+            Vector((0.88 * k, -2.05 * k, float(center_z) - 0.85 * k)),
+            1.10 * k,
+            0.85 * k * v_stretch,
+            1.6 * k2,
+            100.0,
+            (0.96, 0.98, 1.0),
+        ),
+    )
     for name, loc, size_x, size_y, energy, spread_deg, color in specs:
         lobj = bpy.data.objects.get(name)
         if lobj is None or lobj.type != "LIGHT":
@@ -1529,6 +1494,11 @@ def prepare_and_render_variation_items(
         else:
             res_h = max_px_val
             res_w = max(160, int(round(max_px_val * (view_w / view_h))))
+            # Boy Kapak gibi çok ince dikey parçalarda yatay CNC kabartma detayının keskin kalması için min kısa kenar 800px
+            if max_px_val >= 1600 and res_w < 800:
+                scale_up = min(1.5, 800.0 / max(1, res_w))
+                res_w = int(round(res_w * scale_up))
+                res_h = int(round(res_h * scale_up))
             sensor_h_eff = 36.0
             sensor_w_eff = 36.0 * (res_w / res_h)
 

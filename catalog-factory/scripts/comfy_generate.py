@@ -744,6 +744,45 @@ def _trimmed_door_stats(rgb_arr: np.ndarray, door_mask: np.ndarray) -> tuple[np.
     return np.mean(sel, axis=0).astype(np.float32), float(np.mean(sel_l))
 
 
+def _piece_highlight_contrast(rgb_arr: np.ndarray, door_mask: np.ndarray, base_luma: float) -> float:
+    """Kapağın pah parlaklık kontrastını (p99 - taban) ölçer."""
+    pixels = rgb_arr[door_mask]
+    if pixels.size == 0:
+        return 20.0
+    y = 0.299 * pixels[:, 0] + 0.587 * pixels[:, 1] + 0.114 * pixels[:, 2]
+    return float(max(4.0, float(np.percentile(y, 99.0)) - float(base_luma)))
+
+
+def _match_piece_bevel_highlights(
+    rgb_arr: np.ndarray,
+    door_mask: np.ndarray,
+    cur_luma: float,
+    target_spec_delta: float | None,
+) -> np.ndarray:
+    """Boy Kapak dahil tüm parçalarda CNC pah parıltı kontrastını serideki normal kapaklarla eşitler."""
+    if not target_spec_delta or target_spec_delta <= 4.0:
+        return rgb_arr
+    y_map = 0.299 * rgb_arr[..., 0] + 0.587 * rgb_arr[..., 1] + 0.114 * rgb_arr[..., 2]
+    cur_delta = _piece_highlight_contrast(rgb_arr, door_mask, cur_luma)
+    ratio = float(np.clip(float(target_spec_delta) / max(cur_delta, 4.0), 0.86, 1.32))
+    if abs(ratio - 1.0) < 0.03:
+        return rgb_arr
+
+    # Yalnız düz yüzeyden belirgin şekilde parlak pah/scroll parıltı piksellerini yumuşakça ölçekle
+    excess = y_map - (float(cur_luma) + 4.0)
+    weight = np.clip(excess / 18.0, 0.0, 1.0) * door_mask.astype(np.float32)
+    base_pt = np.mean(rgb_arr[door_mask], axis=0)
+    # Tabana değil kendi p50 rengine göre parlaklık artışı uygula
+    luma_vals = y_map[door_mask]
+    lo, hi = np.percentile(luma_vals, [40.0, 60.0])
+    mid = (luma_vals >= lo) & (luma_vals <= hi)
+    if np.any(mid):
+        base_pt = np.mean(rgb_arr[door_mask][mid], axis=0)
+    scaled_rgb = base_pt + (rgb_arr - base_pt) * ratio
+    w3 = weight[..., None]
+    return np.clip(rgb_arr * (1.0 - w3) + scaled_rgb * w3, 0.0, 255.0)
+
+
 def _apply_highlight_soft_knee(rgb_arr: np.ndarray, ref_luma: float) -> np.ndarray:
     """Pah kenarlarındaki parlamaları ne ham Blender gibi patlak ne çok sönük — tam orta stüdyo parlaklığında dengeler."""
     if ref_luma >= 224.0:
@@ -880,18 +919,21 @@ def equalize_blender_pieces_flat_field(out_dir: Path) -> None:
     if not loaded_pieces:
         return
 
-    # Referans parlaklığı Standart/Camlı/Çekmece (uzun olmayan) kapakların medyanından al
+    # Referans parlaklığı ve pah kontrastını Standart/Camlı/Çekmece (uzun olmayan) kapakların medyanından al
     ref_rgbs: list[np.ndarray] = []
     ref_lumas: list[float] = []
+    ref_specs: list[float] = []
     non_tall = [p for p in loaded_pieces if not p[3]]
     ref_pool = non_tall if non_tall else loaded_pieces
     for _, rgba, mask, _ in ref_pool:
         m_rgb, m_luma = _trimmed_door_stats(rgba[..., :3], mask)
         ref_rgbs.append(m_rgb)
         ref_lumas.append(m_luma)
+        ref_specs.append(_piece_highlight_contrast(rgba[..., :3], mask, m_luma))
 
     target_rgb = np.median(np.stack(ref_rgbs, axis=0), axis=0).astype(np.float32)
     target_luma = float(np.median(ref_lumas))
+    target_spec = float(np.median(ref_specs)) if ref_specs else None
 
     fixed_cnt = 0
     for pp, rgba, mask, _ in loaded_pieces:
@@ -900,8 +942,9 @@ def equalize_blender_pieces_flat_field(out_dir: Path) -> None:
             cur_rgb, cur_luma = _trimmed_door_stats(rgb, mask)
             luma_corr = float(np.clip(target_luma / max(cur_luma, 10.0), 0.72, 1.50))
             rgb = np.clip(rgb * luma_corr, 0.0, 255.0)
-            cur_rgb2, _ = _trimmed_door_stats(rgb, mask)
+            cur_rgb2, cur_luma2 = _trimmed_door_stats(rgb, mask)
             rgb = np.clip(rgb + (target_rgb - cur_rgb2) * 0.60, 0.0, 255.0)
+            rgb = _match_piece_bevel_highlights(rgb, mask, cur_luma2, target_spec)
             out_arr = np.empty_like(rgba, dtype=np.uint8)
             out_arr[..., :3] = np.clip(rgb, 0.0, 255.0).astype(np.uint8)
             out_arr[..., 3] = np.clip(rgba[..., 3], 0.0, 255.0).astype(np.uint8)
@@ -919,6 +962,7 @@ def _composite_single_piece_relight(
     gen_crop_rgb_pil: Image.Image,
     series_target_rgb: np.ndarray,
     series_target_luma: float,
+    series_target_spec: float | None = None,
 ) -> Image.Image:
     """Tek bir kapak parçasının CNC detayını %100 koruyup ortak seri ışığı ve yumuşak highlight kilidi uygular."""
     pw, ph = raw_rgba_pil.size
@@ -935,7 +979,8 @@ def _composite_single_piece_relight(
     if not np.any(door_mask):
         return raw_rgba_pil.copy()
 
-    blur_r = max(3.5, round(max(pw, ph) / 260.0, 1))
+    # Fiziksel mm ölçeğini tüm parçalarda özdeş tutmak için kısa kenarı (kapak eni) referans al
+    blur_r = max(2.5, round(min(pw, ph) / 175.0, 1))
     raw_env = _alpha_normalized_blur(raw_rgb, alpha_01, blur_r)
     gen_env = _alpha_normalized_blur(gen_rgb, alpha_01, blur_r)
 
@@ -944,28 +989,25 @@ def _composite_single_piece_relight(
     _, raw_mid_luma = _trimmed_door_stats(raw_env, door_mask)
     _, gen_mid_luma = _trimmed_door_stats(gen_env, door_mask)
 
-    is_tall = ph > pw * 1.65
     norm_raw = raw_luma_map / max(raw_mid_luma, 12.0)
     norm_gen = gen_luma_map / max(gen_mid_luma, 12.0)
-    gain_lo, gain_hi = (0.94, 1.06) if is_tall else (0.90, 1.10)
-    rel_gain = np.clip(norm_gen / np.maximum(norm_raw, 0.10), gain_lo, gain_hi)[..., None]
+    rel_gain = np.clip(norm_gen / np.maximum(norm_raw, 0.10), 0.92, 1.08)[..., None]
 
     # Yüksek frekanslı CNC oyma kanallarını ve keskin kabartmaları %100 Blender'dan koru
-    # (Ham Qwen pikselleri uzun kapak uçlarında kayma/hayalet gölge yaptığı için doğrudan piksel karıştırma kapalı)
     high_detail = raw_rgb - raw_env
-    gain_blend = 0.30 if is_tall else 0.42
-    relit_env = np.clip(raw_env * ((1.0 - gain_blend) + gain_blend * rel_gain), 0.0, 255.0)
+    relit_env = np.clip(raw_env * (0.64 + 0.36 * rel_gain), 0.0, 255.0)
     lit_rgb = np.clip(relit_env + high_detail, 0.0, 255.0)
 
     # Kapak yüzeyindeki tüm üst/alt/çapraz makro gölge eğimini 2B polinom ile sıfırla (CNC oymaları %100 korunur)
     lit_rgb = equalize_piece_2d_flat_field(lit_rgb, door_mask)
 
-    # Modeller arası tam ışık & ton eşitleme (Boy Kapak / Camlı / Çekmece / Standart birebir aynı parlaklıkta)
+    # Modeller arası tam ışık, ton VE pah parıltısı eşitlemesi
     cur_rgb, cur_luma = _trimmed_door_stats(lit_rgb, door_mask)
     luma_corr = float(np.clip(series_target_luma / max(cur_luma, 10.0), 0.72, 1.48))
     lit_rgb = np.clip(lit_rgb * luma_corr, 0.0, 255.0)
-    cur_rgb2, _ = _trimmed_door_stats(lit_rgb, door_mask)
+    cur_rgb2, cur_luma2 = _trimmed_door_stats(lit_rgb, door_mask)
     lit_rgb = np.clip(lit_rgb + (series_target_rgb - cur_rgb2) * 0.65, 0.0, 255.0)
+    lit_rgb = _match_piece_bevel_highlights(lit_rgb, door_mask, cur_luma2, series_target_spec)
 
     # Pah kenarlarında ne patlak ne sönük — tam orta seviye stüdyo parlaklığı
     lit_rgb = _apply_highlight_soft_knee(lit_rgb, series_target_luma)
@@ -1159,24 +1201,29 @@ def relight_pieces_with_comfy(
     if not piece_paths:
         raise FileNotFoundError(f"Işıklandırılacak parça PNG bulunamadı: {out_dir}")
 
-    # Tüm parçalarda eşit parlaklık ve ton için seri geneli referans RGB & luma tabanı hesapla
-    piece_rgbs: list[np.ndarray] = []
-    piece_lumas: list[float] = []
+    # Tüm parçalarda eşit parlaklık, ton ve pah parıltısı için normal kapakları referans tabanı al
+    non_tall_stats: list[tuple[np.ndarray, float, float]] = []
+    all_stats: list[tuple[np.ndarray, float, float]] = []
     for pp in piece_paths:
         with Image.open(pp) as pim:
             arr = np.asarray(pim.convert("RGBA"), dtype=np.float32)
         mask = (arr[..., 3] / 255.0) > 0.55
         if np.any(mask):
             m_rgb, m_luma = _trimmed_door_stats(arr[..., :3], mask)
-            piece_rgbs.append(m_rgb)
-            piece_lumas.append(m_luma)
+            m_spec = _piece_highlight_contrast(arr[..., :3], mask, m_luma)
+            all_stats.append((m_rgb, m_luma, m_spec))
+            if arr.shape[0] <= arr.shape[1] * 1.65:
+                non_tall_stats.append((m_rgb, m_luma, m_spec))
 
-    if piece_rgbs:
-        series_target_rgb = np.median(np.stack(piece_rgbs, axis=0), axis=0).astype(np.float32)
-        series_target_luma = float(np.median(piece_lumas))
+    stat_pool = non_tall_stats if non_tall_stats else all_stats
+    if stat_pool:
+        series_target_rgb = np.median(np.stack([s[0] for s in stat_pool], axis=0), axis=0).astype(np.float32)
+        series_target_luma = float(np.median([s[1] for s in stat_pool]))
+        series_target_spec: float | None = float(np.median([s[2] for s in stat_pool]))
     else:
         series_target_rgb = np.array([180.0, 180.0, 180.0], dtype=np.float32)
         series_target_luma = 180.0
+        series_target_spec = None
 
     url = (server_url or COMFY_PRINT_ENHANCE_CONFIG["server_url"]).rstrip("/")
     check_server_online(url)
@@ -1254,6 +1301,7 @@ def relight_pieces_with_comfy(
                     gen_crop,
                     series_target_rgb=series_target_rgb,
                     series_target_luma=series_target_luma,
+                    series_target_spec=series_target_spec,
                 )
                 lit_piece.save(lit_dir / pp.name, format="PNG", optimize=True)
             finally:
