@@ -2124,6 +2124,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         "color_hex": str(body.get("colorHex") or "#D8DCE0").strip(),
                         "finishes": body.get("finishes") if isinstance(body.get("finishes"), dict) else {"parlak": False, "soft_touch": True, "hareli": False},
                         "handle_style": str(body.get("handleStyle") or "none").strip(),
+                        "handle_color": str(body.get("handleColor") or "brushed_gold").strip(),
                         "template_type": str(body.get("templateType") or "A").upper(),
                         "layout_preset": str(body.get("layoutPreset") or "").strip(),
                         "page_order": str(body.get("pageOrder") or "variations_first").strip(),

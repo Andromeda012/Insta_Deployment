@@ -1231,11 +1231,27 @@
                 </select>
               </div>
               <div class="field" style="margin:0;" id="cfHandleStyleWrap">
-                <label for="cfHandleStyle">Mutfak Kulp Tercihi</label>
-                <select id="cfHandleStyle" class="select">
+                <label for="cfHandleStyle">Mutfak Kulp Yapısı</label>
+                <select id="cfHandleStyle" class="select" onchange="const hc=document.getElementById('cfHandleColor');if(hc){hc.disabled=(this.value==='none');hc.style.opacity=(this.value==='none')?'0.5':'1';}">
                   <option value="none">Kulpsuz (Sade Modern CNC)</option>
                   <option value="minimal_bar">İnce Modern Çubuk Kulp</option>
-                  <option value="classic_knob">Klasik Mat Pirinç Düğme Kulp</option>
+                  <option value="t_bar">Modern T-Bar Kulp</option>
+                  <option value="classic_knob">Klasik Yuvarlak Düğme Kulp</option>
+                  <option value="cup_pull">Klasik Çanak / Kabuk Kulp</option>
+                  <option value="arch_pull">Kavisli Köprü / Klasik Kulp</option>
+                  <option value="hidden_profile">Gizli Profil / Gola Kulp</option>
+                </select>
+              </div>
+              <div class="field" style="margin:0;" id="cfHandleColorWrap">
+                <label for="cfHandleColor">Kulp Rengi</label>
+                <select id="cfHandleColor" class="select" disabled style="opacity:0.5;">
+                  <option value="brushed_gold">Mat Pirinç / Gold</option>
+                  <option value="matte_black">Mat Siyah</option>
+                  <option value="brushed_nickel">Saten Nikel / İnox</option>
+                  <option value="antique_bronze">Antik Bronz / Eskitme</option>
+                  <option value="chrome">Parlak Krom</option>
+                  <option value="champagne">Şampanya / Açık Gold</option>
+                  <option value="anthracite">Füme / Antrasit Metal</option>
                 </select>
               </div>
             </div>
@@ -5107,6 +5123,7 @@ window.selectCatalogTemplateType = function (tpl) {
   const isD = cfTemplateType === 'D';
 
   const handleWrap = document.getElementById('cfHandleStyleWrap');
+  const handleColorWrap = document.getElementById('cfHandleColorWrap');
   const compatWrap = document.getElementById('cfCompatibleWrap');
   const notesWrap = document.getElementById('cfNotesWrap');
   const add4Btn = document.getElementById('btnCfAdd4Models');
@@ -5114,6 +5131,7 @@ window.selectCatalogTemplateType = function (tpl) {
   const roomLabel = document.getElementById('cfRoomSelectLabel');
 
   if (handleWrap) handleWrap.style.display = (isA || isC) ? 'block' : 'none';
+  if (handleColorWrap) handleColorWrap.style.display = (isA || isC) ? 'block' : 'none';
   if (compatWrap) compatWrap.style.display = (isC || isD) ? 'block' : 'none';
   if (notesWrap) notesWrap.style.display = (isC || isD) ? 'block' : 'none';
   const metaExtraWrap = document.getElementById('cfMetaExtraWrap');
@@ -5234,6 +5252,7 @@ function readCatalogFormMeta() {
   const pageOrder = String(document.getElementById('cfPageOrder')?.value || 'variations_first').trim();
   const pageStartNumber = parseInt(document.getElementById('cfPageStart')?.value || '6', 10) || 6;
   const handleStyle = String(document.getElementById('cfHandleStyle')?.value || 'none').trim();
+  const handleColor = String(document.getElementById('cfHandleColor')?.value || 'brushed_gold').trim();
   const compatibleDoors = String(document.getElementById('cfCompatibleDoors')?.value || '').trim();
   const notes = String(document.getElementById('cfNotesInput')?.value || '').trim();
   const kitchenCamera = String(document.getElementById('cfKitchenCamera')?.value || 'front').trim();
@@ -5258,6 +5277,7 @@ function readCatalogFormMeta() {
     roomTemplate,
     pageStartNumber,
     handleStyle,
+    handleColor,
     compatibleDoors,
     notes,
     kitchenCamera,
@@ -6405,6 +6425,7 @@ window.downloadCatalogSeriesInputZip = async function () {
     color_hex: form.colorHex,
     finishes: form.finishes,
     handle_style: form.handleStyle,
+    handle_color: form.handleColor,
     template_type: form.templateType,
     layout_preset: form.layoutPreset,
     page_order: form.pageOrder,
@@ -6666,6 +6687,7 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
       colorHex: form.colorHex,
       finishes: form.finishes,
       handleStyle: form.handleStyle,
+      handleColor: form.handleColor,
       templateType: form.templateType,
       layoutPreset: form.layoutPreset,
       pageOrder: form.pageOrder,

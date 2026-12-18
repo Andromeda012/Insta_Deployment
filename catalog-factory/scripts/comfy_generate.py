@@ -745,15 +745,15 @@ def _trimmed_door_stats(rgb_arr: np.ndarray, door_mask: np.ndarray) -> tuple[np.
 
 
 def _apply_highlight_soft_knee(rgb_arr: np.ndarray, ref_luma: float) -> np.ndarray:
-    """Pah kenarlarındaki aşırı beyaz parlamaları (blown highlights) kadifemsi şekilde yumuşatır."""
-    if ref_luma >= 218.0:
+    """Pah kenarlarındaki parlamaları ne ham Blender gibi patlak ne çok sönük — tam orta stüdyo parlaklığında dengeler."""
+    if ref_luma >= 224.0:
         return rgb_arr
-    knee = min(224.0, float(ref_luma) + 38.0)
+    knee = min(230.0, float(ref_luma) + 72.0)
     y = 0.299 * rgb_arr[..., 0] + 0.587 * rgb_arr[..., 1] + 0.114 * rgb_arr[..., 2]
     excess = np.maximum(0.0, y - knee)
     if not np.any(excess > 0.5):
         return rgb_arr
-    y_new = knee + (excess * 26.0) / (excess + 26.0)
+    y_new = knee + (excess * 56.0) / (excess + 56.0)
     scale = np.where(y > knee, y_new / np.maximum(y, 1.0), 1.0)[..., None]
     return np.clip(rgb_arr * scale, 0.0, 255.0)
 
@@ -847,7 +847,7 @@ def equalize_piece_2d_flat_field(rgb_arr: np.ndarray, door_mask: np.ndarray) -> 
 
 
 def equalize_blender_pieces_flat_field(out_dir: Path) -> None:
-    """Blender'dan çıkan tüm RGBA kapak parçalarının yüzeyindeki makro gölge/düşümü yerinde düzler (~0.1 sn)."""
+    """Blender'dan çıkan tüm RGBA kapak parçalarının yüzey gölge düşümünü sıfırlar ve tüm parçaları tek parlaklığa eşitler."""
     manifest_path = out_dir / "pieces_manifest.json"
     if not manifest_path.exists():
         return
@@ -855,7 +855,8 @@ def equalize_blender_pieces_flat_field(out_dir: Path) -> None:
         mdata = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
     except Exception:
         return
-    fixed_cnt = 0
+
+    loaded_pieces: list[tuple[Path, np.ndarray, np.ndarray, bool]] = []
     for it in mdata.get("items") or []:
         rel = str(it.get("png_relpath") or "").strip()
         if not rel:
@@ -870,15 +871,47 @@ def equalize_blender_pieces_flat_field(out_dir: Path) -> None:
             if not np.any(mask):
                 continue
             eq_rgb = equalize_piece_2d_flat_field(rgba[..., :3], mask)
+            rgba[..., :3] = eq_rgb
+            is_tall = rgba.shape[0] > rgba.shape[1] * 1.65
+            loaded_pieces.append((pp, rgba, mask, is_tall))
+        except Exception:
+            continue
+
+    if not loaded_pieces:
+        return
+
+    # Referans parlaklığı Standart/Camlı/Çekmece (uzun olmayan) kapakların medyanından al
+    ref_rgbs: list[np.ndarray] = []
+    ref_lumas: list[float] = []
+    non_tall = [p for p in loaded_pieces if not p[3]]
+    ref_pool = non_tall if non_tall else loaded_pieces
+    for _, rgba, mask, _ in ref_pool:
+        m_rgb, m_luma = _trimmed_door_stats(rgba[..., :3], mask)
+        ref_rgbs.append(m_rgb)
+        ref_lumas.append(m_luma)
+
+    target_rgb = np.median(np.stack(ref_rgbs, axis=0), axis=0).astype(np.float32)
+    target_luma = float(np.median(ref_lumas))
+
+    fixed_cnt = 0
+    for pp, rgba, mask, _ in loaded_pieces:
+        try:
+            rgb = rgba[..., :3]
+            cur_rgb, cur_luma = _trimmed_door_stats(rgb, mask)
+            luma_corr = float(np.clip(target_luma / max(cur_luma, 10.0), 0.72, 1.50))
+            rgb = np.clip(rgb * luma_corr, 0.0, 255.0)
+            cur_rgb2, _ = _trimmed_door_stats(rgb, mask)
+            rgb = np.clip(rgb + (target_rgb - cur_rgb2) * 0.60, 0.0, 255.0)
             out_arr = np.empty_like(rgba, dtype=np.uint8)
-            out_arr[..., :3] = np.clip(eq_rgb, 0.0, 255.0).astype(np.uint8)
+            out_arr[..., :3] = np.clip(rgb, 0.0, 255.0).astype(np.uint8)
             out_arr[..., 3] = np.clip(rgba[..., 3], 0.0, 255.0).astype(np.uint8)
             Image.fromarray(out_arr, mode="RGBA").save(pp, format="PNG", optimize=True)
             fixed_cnt += 1
         except Exception:
             continue
+
     if fixed_cnt:
-        print(f"[Işık-Denge] {fixed_cnt} kapak parçasının üst/alt/çapraz gölge düşümü 2B düz-alan filtresiyle sıfırlandı.", flush=True)
+        print(f"[Işık-Denge] {fixed_cnt} kapak parçası 2B düz-alan ve ortak parlaklık ({target_luma:.1f}) ile eşitlendi.", flush=True)
 
 
 def _composite_single_piece_relight(
@@ -930,12 +963,12 @@ def _composite_single_piece_relight(
 
     # Modeller arası tam ışık & ton eşitleme (Boy Kapak / Camlı / Çekmece / Standart birebir aynı parlaklıkta)
     cur_rgb, cur_luma = _trimmed_door_stats(lit_rgb, door_mask)
-    luma_corr = float(np.clip(series_target_luma / max(cur_luma, 10.0), 0.90, 1.12))
-    lit_rgb = np.clip(lit_rgb * (0.18 + 0.82 * luma_corr), 0.0, 255.0)
+    luma_corr = float(np.clip(series_target_luma / max(cur_luma, 10.0), 0.72, 1.48))
+    lit_rgb = np.clip(lit_rgb * luma_corr, 0.0, 255.0)
     cur_rgb2, _ = _trimmed_door_stats(lit_rgb, door_mask)
-    lit_rgb = np.clip(lit_rgb + (series_target_rgb - cur_rgb2) * 0.45, 0.0, 255.0)
+    lit_rgb = np.clip(lit_rgb + (series_target_rgb - cur_rgb2) * 0.65, 0.0, 255.0)
 
-    # Pah kenarlarında bembeyaz patlamayı önleyen yumuşak highlight tavanı
+    # Pah kenarlarında ne patlak ne sönük — tam orta seviye stüdyo parlaklığı
     lit_rgb = _apply_highlight_soft_knee(lit_rgb, series_target_luma)
 
     out_rgba = np.empty((ph, pw, 4), dtype=np.uint8)

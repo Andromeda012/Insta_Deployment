@@ -357,6 +357,7 @@ def build_antigravity_scene_prompt(
     color_hex = str(meta.get("color_hex") or "#D8DCE0").strip()
     finishes = meta.get("finishes") or {}
     handle_style = str(meta.get("handle_style") or "none").strip().lower()
+    handle_color = str(meta.get("handle_color") or "brushed_gold").strip().lower()
     room_key = str(meta.get("room_template") or "mutfak_05_simetrik_galeri").strip()
     compatible_doors = str(meta.get("compatible_doors") or "").strip()
     notes = str(meta.get("notes") or "").strip()
@@ -368,10 +369,45 @@ def build_antigravity_scene_prompt(
     else:
         finish_desc = "velvety matte soft-touch lacquered/membrane finish"
 
-    if handle_style == "minimal_bar":
-        handle_desc = "ultra-slim minimalist brushed satin bar handles on edges"
-    elif handle_style == "classic_knob":
-        handle_desc = "small satin brass cabinet knobs"
+    handle_color_map = {
+        "brushed_gold": "warm brushed satin brass / matte gold",
+        "matte_black": "deep matte black anodized metal",
+        "brushed_nickel": "brushed satin nickel / stainless steel inox",
+        "antique_bronze": "aged antique bronze / dark patinated brass",
+        "chrome": "polished mirror chrome",
+        "champagne": "soft champagne satin metallic gold",
+        "anthracite": "smoked anthracite / gunmetal brushed metal",
+    }
+    h_color_desc = handle_color_map.get(handle_color, "warm brushed satin brass / matte gold")
+
+    handle_style_map = {
+        "minimal_bar": (
+            f"sleek minimalist slim linear bar handles in {h_color_desc}, mounted cleanly vertically along the outer opening stiles "
+            f"of tall/wall/base doors and horizontally centered on drawers"
+        ),
+        "t_bar": (
+            f"modern architectural cylindrical T-bar handles in {h_color_desc}, mounted cleanly on the outer stiles of doors "
+            f"and centered horizontally on drawers"
+        ),
+        "classic_knob": (
+            f"refined classic round furniture knob handles in {h_color_desc}, mounted cleanly on the upper/lower outer frame stiles "
+            f"of every door and centered on drawers"
+        ),
+        "cup_pull": (
+            f"classic half-moon shell/cup pull handles in {h_color_desc} centered horizontally on drawers, paired with matching {h_color_desc} round knobs on tall and cabinet doors"
+        ),
+        "arch_pull": (
+            f"sculpted curved classic bridge/arch handles in {h_color_desc}, mounted vertically along door outer stiles and horizontally centered on drawers"
+        ),
+        "hidden_profile": (
+            f"sleek integrated recessed Gola / edge-lip profile handles in {h_color_desc} cleanly tucked along door/drawer edges"
+        ),
+    }
+    if handle_style in handle_style_map:
+        handle_desc = (
+            f"MANDATORY HARDWARE — {handle_style_map[handle_style]}. "
+            f"Every single cabinet door, tall pantry door, glazed door, and drawer MUST clearly show this exact {handle_style} hardware in consistent {h_color_desc} finish."
+        )
     else:
         handle_desc = "100% handleless architectural fronts (ZERO protruding handles)"
 

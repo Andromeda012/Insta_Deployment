@@ -375,6 +375,7 @@ def resolve_series_metadata(
         "custom_layout": None,
         "piece_transforms": {},
         "handle_style": "none",
+        "handle_color": "brushed_gold",
         "models": models_info,
         "has_manual_meta_json": False,
     }
@@ -392,6 +393,7 @@ def resolve_series_metadata(
             "color_hex",
             "room_template",
             "handle_style",
+            "handle_color",
             "template_type",
             "layout_preset",
             "page_order",
