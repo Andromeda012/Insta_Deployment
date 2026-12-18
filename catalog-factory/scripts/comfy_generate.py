@@ -758,50 +758,127 @@ def _apply_highlight_soft_knee(rgb_arr: np.ndarray, ref_luma: float) -> np.ndarr
     return np.clip(rgb_arr * scale, 0.0, 255.0)
 
 
-def _equalize_tall_piece_vertical_lighting(rgb_arr: np.ndarray, door_mask: np.ndarray) -> np.ndarray:
-    """Boy Kapak gibi uzun dikey kapaklarda üst/alt uçlara düşen istenmeyen ışık düşümünü ve gölge lekesini nötralize eder."""
+def equalize_piece_2d_flat_field(rgb_arr: np.ndarray, door_mask: np.ndarray) -> np.ndarray:
+    """Kapak yüzeyindeki makro ışık düşümünü (üst/alt koyulaşma, çapraz gölge bandı) CNC oymalarına dokunmadan 2B polinom ile sıfırlar."""
     ph, pw = door_mask.shape
-    if ph <= pw * 1.65:
+    if ph < 48 or pw < 48 or int(np.sum(door_mask)) < 400:
         return rgb_arr
+
+    is_tall = ph > pw * 1.65
+    ny_cells = 32 if is_tall else 16
+    nx_cells = 12
     y_map = 0.299 * rgb_arr[..., 0] + 0.587 * rgb_arr[..., 1] + 0.114 * rgb_arr[..., 2]
-    n_bins = 24
-    bin_vals = np.full(n_bins, np.nan, dtype=np.float32)
-    edges = np.linspace(0, ph, n_bins + 1, dtype=np.int32)
-    for b in range(n_bins):
-        y0, y1 = int(edges[b]), int(edges[b + 1])
-        if y1 <= y0:
-            continue
-        sub_m = door_mask[y0:y1, :]
-        if int(np.sum(sub_m)) < 32:
-            continue
-        vals = y_map[y0:y1, :][sub_m]
-        # Derin CNC oyuklarını dışlayarak düz kapak yüzeyinin (45.-80. yüzdelik) parlaklığını ölç
-        lo, hi = np.percentile(vals, [45.0, 80.0])
-        mid = vals[(vals >= lo) & (vals <= hi)]
-        bin_vals[b] = float(np.mean(mid)) if mid.size > 0 else float(np.median(vals))
 
-    valid_idx = np.where(~np.isnan(bin_vals))[0]
-    if valid_idx.size < 4:
+    ys_valid, xs_valid = np.where(door_mask)
+    y_min, y_max = int(ys_valid.min()), int(ys_valid.max()) + 1
+    x_min, x_max = int(xs_valid.min()), int(xs_valid.max()) + 1
+    span_y = max(1, y_max - y_min)
+    span_x = max(1, x_max - x_min)
+
+    gy_edges = np.linspace(y_min, y_max, ny_cells + 1, dtype=np.int32)
+    gx_edges = np.linspace(x_min, x_max, nx_cells + 1, dtype=np.int32)
+
+    pts_x: list[float] = []
+    pts_y: list[float] = []
+    pts_v: list[float] = []
+    for iy in range(ny_cells):
+        r0, r1 = int(gy_edges[iy]), int(gy_edges[iy + 1])
+        if r1 <= r0:
+            continue
+        for ix in range(nx_cells):
+            c0, c1 = int(gx_edges[ix]), int(gx_edges[ix + 1])
+            if c1 <= c0:
+                continue
+            sub_m = door_mask[r0:r1, c0:c1]
+            if int(np.sum(sub_m)) < 24:
+                continue
+            vals = y_map[r0:r1, c0:c1][sub_m]
+            # Koyu CNC oyukları ve parlak ince pahları dışlayıp düz gövde parlaklığını ölç (55.-82. yüzdelik)
+            lo, hi = np.percentile(vals, [55.0, 82.0])
+            sel = vals[(vals >= lo) & (vals <= hi)]
+            val = float(np.mean(sel)) if sel.size > 0 else float(np.median(vals))
+            pts_y.append((((r0 + r1) * 0.5 - y_min) / span_y) * 2.0 - 1.0)
+            pts_x.append((((c0 + c1) * 0.5 - x_min) / span_x) * 2.0 - 1.0)
+            pts_v.append(val)
+
+    min_pts = 16 if is_tall else 12
+    if len(pts_v) < min_pts:
         return rgb_arr
 
-    all_idx = np.arange(n_bins, dtype=np.float32)
-    filled = np.interp(all_idx, valid_idx.astype(np.float32), bin_vals[valid_idx]).astype(np.float32)
+    px = np.asarray(pts_x, dtype=np.float64)
+    py = np.asarray(pts_y, dtype=np.float64)
+    pv = np.asarray(pts_v, dtype=np.float64)
 
-    # Geniş 1D Gauss yumuşatma -> yalnız makro ışık düşümünü yakalar, CNC oymalarına dokunmaz
-    rad = 4
-    kx = np.arange(-rad, rad + 1, dtype=np.float32)
-    kern = np.exp(-0.5 * (kx / 2.0) ** 2)
-    kern /= np.sum(kern)
-    padded = np.pad(filled, (rad, rad), mode="edge")
-    smooth_bins = np.convolve(padded, kern, mode="valid").astype(np.float32)
+    if is_tall:
+        A = np.column_stack([np.ones_like(px), px, py, py * py, px * py, py * py * py, px * px])
+    else:
+        A = np.column_stack([np.ones_like(px), px, py, py * py, px * py])
 
-    bin_centers = (edges[:-1].astype(np.float32) + edges[1:].astype(np.float32)) * 0.5
-    row_coords = np.arange(ph, dtype=np.float32)
-    row_profile = np.interp(row_coords, bin_centers, smooth_bins).astype(np.float32)
-    ref_val = float(np.median(smooth_bins))
-    row_gain = np.clip(ref_val / np.maximum(row_profile, 12.0), 0.85, 1.24)
-    eff_gain = (0.12 + 0.88 * row_gain)[:, None, None]
-    return np.clip(rgb_arr * eff_gain, 0.0, 255.0)
+    try:
+        coef, *_ = np.linalg.lstsq(A, pv, rcond=None)
+    except Exception:
+        return rgb_arr
+
+    yy = (((np.arange(ph, dtype=np.float32) - y_min) / span_y) * 2.0 - 1.0)[:, None]
+    xx = (((np.arange(pw, dtype=np.float32) - x_min) / span_x) * 2.0 - 1.0)[None, :]
+    yy = np.clip(yy, -1.05, 1.05)
+    xx = np.clip(xx, -1.05, 1.05)
+
+    if is_tall:
+        surf = (
+            coef[0]
+            + coef[1] * xx
+            + coef[2] * yy
+            + coef[3] * (yy * yy)
+            + coef[4] * (xx * yy)
+            + coef[5] * (yy * yy * yy)
+            + coef[6] * (xx * xx)
+        ).astype(np.float32)
+        g_min, g_max = 0.72, 1.48
+    else:
+        surf = (coef[0] + coef[1] * xx + coef[2] * yy + coef[3] * (yy * yy) + coef[4] * (xx * yy)).astype(np.float32)
+        g_min, g_max = 0.84, 1.22
+
+    ref = float(np.median(surf[door_mask]))
+    if ref < 15.0:
+        return rgb_arr
+    gain = np.clip(ref / np.maximum(surf, 12.0), g_min, g_max)[..., None]
+    return np.clip(rgb_arr * gain, 0.0, 255.0)
+
+
+def equalize_blender_pieces_flat_field(out_dir: Path) -> None:
+    """Blender'dan çıkan tüm RGBA kapak parçalarının yüzeyindeki makro gölge/düşümü yerinde düzler (~0.1 sn)."""
+    manifest_path = out_dir / "pieces_manifest.json"
+    if not manifest_path.exists():
+        return
+    try:
+        mdata = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return
+    fixed_cnt = 0
+    for it in mdata.get("items") or []:
+        rel = str(it.get("png_relpath") or "").strip()
+        if not rel:
+            continue
+        pp = out_dir / rel
+        if not pp.exists():
+            continue
+        try:
+            with Image.open(pp) as pim:
+                rgba = np.asarray(pim.convert("RGBA"), dtype=np.float32)
+            mask = (rgba[..., 3] / 255.0) > 0.65
+            if not np.any(mask):
+                continue
+            eq_rgb = equalize_piece_2d_flat_field(rgba[..., :3], mask)
+            out_arr = np.empty_like(rgba, dtype=np.uint8)
+            out_arr[..., :3] = np.clip(eq_rgb, 0.0, 255.0).astype(np.uint8)
+            out_arr[..., 3] = np.clip(rgba[..., 3], 0.0, 255.0).astype(np.uint8)
+            Image.fromarray(out_arr, mode="RGBA").save(pp, format="PNG", optimize=True)
+            fixed_cnt += 1
+        except Exception:
+            continue
+    if fixed_cnt:
+        print(f"[Işık-Denge] {fixed_cnt} kapak parçasının üst/alt/çapraz gölge düşümü 2B düz-alan filtresiyle sıfırlandı.", flush=True)
 
 
 def _composite_single_piece_relight(
@@ -848,8 +925,8 @@ def _composite_single_piece_relight(
     gen_color_locked = np.clip(gen_rgb + (raw_mid_rgb - gen_mid_rgb) * 0.78, 0.0, 255.0)
     lit_rgb = np.clip(0.82 * relit_base + 0.18 * gen_color_locked, 0.0, 255.0)
 
-    # Uzun Boy Kapak'ta üst/alt uçlara düşen makro gölge/vignette eğimini tamamen düzle (CNC oymaları korunur)
-    lit_rgb = _equalize_tall_piece_vertical_lighting(lit_rgb, door_mask)
+    # Kapak yüzeyindeki tüm üst/alt/çapraz makro gölge eğimini 2B polinom ile sıfırla (CNC oymaları %100 korunur)
+    lit_rgb = equalize_piece_2d_flat_field(lit_rgb, door_mask)
 
     # Modeller arası tam ışık & ton eşitleme (Boy Kapak / Camlı / Çekmece / Standart birebir aynı parlaklıkta)
     cur_rgb, cur_luma = _trimmed_door_stats(lit_rgb, door_mask)

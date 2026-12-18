@@ -251,6 +251,7 @@ def main() -> int:
     from scripts.comfy_generate import (
         ComfyUnavailableError,
         apply_page1_3d_studio_shadows,
+        equalize_blender_pieces_flat_field,
         run_comfy_page1_studio_relight,
         run_comfy_print_upscale,
     )
@@ -365,6 +366,7 @@ def main() -> int:
                     only_doors_rgba=only_doors_rgba,
                     skip_kitchen_maps=skip_kitchen_maps,
                 )
+                equalize_blender_pieces_flat_field(series_out)
                 if needs_kitchen and not skip_kitchen_maps:
                     build_kitchen_precomposite(meta, series_out)
             else:
