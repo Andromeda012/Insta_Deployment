@@ -1182,7 +1182,8 @@ def relight_pieces_with_comfy(
     out_dir: Path,
     server_url: str | None = None,
 ) -> Path:
-    """Her kapak parçasını ComfyUI GPU'da ayrı ayrı, özdeş ışık ve ortak parlaklık kilidiyle işler."""
+    """Normal kapakları ComfyUI GPU'da eşit ışıklandırır; uzun Boy Kapak'ta Qwen uç kayması/gölgesi olmaması için
+    Boy Kapak'ın CNC detayını %100 Blender + 2B düz-alandan koruyup birebir post-Qwen kapak parlaklığına kilitler."""
     meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
     manifest_path = out_dir / "pieces_manifest.json"
     if not manifest_path.exists():
@@ -1201,18 +1202,21 @@ def relight_pieces_with_comfy(
     if not piece_paths:
         raise FileNotFoundError(f"Işıklandırılacak parça PNG bulunamadı: {out_dir}")
 
-    # Tüm parçalarda eşit parlaklık, ton ve pah parıltısı için normal kapakları referans tabanı al
+    # Tüm parçalarda eşit parlaklık, ton ve pah parıltısı için normal kapakları başlangıç referans tabanı al
     non_tall_stats: list[tuple[np.ndarray, float, float]] = []
     all_stats: list[tuple[np.ndarray, float, float]] = []
+    is_tall_flags: list[bool] = []
     for pp in piece_paths:
         with Image.open(pp) as pim:
             arr = np.asarray(pim.convert("RGBA"), dtype=np.float32)
+        is_t = arr.shape[0] > arr.shape[1] * 1.65
+        is_tall_flags.append(is_t)
         mask = (arr[..., 3] / 255.0) > 0.55
         if np.any(mask):
             m_rgb, m_luma = _trimmed_door_stats(arr[..., :3], mask)
             m_spec = _piece_highlight_contrast(arr[..., :3], mask, m_luma)
             all_stats.append((m_rgb, m_luma, m_spec))
-            if arr.shape[0] <= arr.shape[1] * 1.65:
+            if not is_t:
                 non_tall_stats.append((m_rgb, m_luma, m_spec))
 
     stat_pool = non_tall_stats if non_tall_stats else all_stats
@@ -1225,89 +1229,131 @@ def relight_pieces_with_comfy(
         series_target_luma = 180.0
         series_target_spec = None
 
-    url = (server_url or COMFY_PRINT_ENHANCE_CONFIG["server_url"]).rstrip("/")
-    check_server_online(url)
-    object_info = get_object_info(url)
-    qwen_info = _inspect_qwen_nodes(object_info)
-
-    prompt_text = build_page1_studio_relight_prompt(meta, single_piece=True)
     lit_dir = out_dir / "pieces_lit"
     lit_dir.mkdir(parents=True, exist_ok=True)
     for old_f in lit_dir.glob("*.png"):
         old_f.unlink(missing_ok=True)
 
-    fixed_seed = 202611 + int(meta.get("page_left_number", 6))
-    prefix_base = f"kcf_piece_{meta.get('series_slug', 'seri')}_"
+    regular_indices = [i for i, is_t in enumerate(is_tall_flags) if not is_t]
+    tall_indices = [i for i, is_t in enumerate(is_tall_flags) if is_t]
+    # Seride yalnızca Boy Kapak varsa tek başına referans sayılır; normal kapaklar varsa onları önce ComfyUI'den geçir
+    comfy_indices = regular_indices if regular_indices else list(range(len(piece_paths)))
 
-    try:
-        for p_idx, pp in enumerate(piece_paths):
-            raw_rgba = Image.open(pp).convert("RGBA")
-            pw, ph = raw_rgba.size
-            pad = max(48, int(round(max(pw, ph) * 0.16)))
-            cw, ch = pw + 2 * pad, ph + 2 * pad
-            canvas = Image.new("RGB", (cw, ch), (255, 255, 255))
-            canvas.paste(raw_rgba, (pad, pad), raw_rgba.getchannel("A"))
-            # ComfyUI yükleme ve VRAM hızı için geçici kopyayı en fazla 1280px uzun kenara indirge
-            # (2400px ham CNC yüksek-frekans detayı doğrudan raw_rgba'dan geri bindirilir)
-            max_up = 1280
-            if max(cw, ch) > max_up:
-                up_scale = max_up / float(max(cw, ch))
-                up_canvas = canvas.resize(
-                    (max(64, int(round(cw * up_scale))), max(64, int(round(ch * up_scale)))),
-                    Image.Resampling.LANCZOS,
-                )
-            else:
-                up_canvas = canvas
-            tmp_pad_path = lit_dir / f".tmp_in_{p_idx}.png"
-            up_canvas.save(tmp_pad_path, format="PNG")
+    if regular_indices:
+        url = (server_url or COMFY_PRINT_ENHANCE_CONFIG["server_url"]).rstrip("/")
+        check_server_online(url)
+        object_info = get_object_info(url)
+        qwen_info = _inspect_qwen_nodes(object_info)
 
-            try:
-                img_up = upload_image(url, tmp_pad_path, f"{prefix_base}{p_idx}.png")
-                if qwen_info is not None:
-                    workflow = build_qwen_studio_relight_workflow(
-                        img_name=img_up,
-                        prompt_text=prompt_text,
-                        qwen_info=qwen_info,
-                        seed=fixed_seed,
-                        denoise=float(COMFY_PRINT_ENHANCE_CONFIG.get("relight_denoise", 0.22)),
-                        steps=int(COMFY_PRINT_ENHANCE_CONFIG.get("relight_steps", 14)),
-                        cfg=float(COMFY_PRINT_ENHANCE_CONFIG.get("relight_cfg", 2.2)),
-                        prefix=f"{prefix_base}q{p_idx}",
-                        use_lightning=True,
+        prompt_text = build_page1_studio_relight_prompt(meta, single_piece=True)
+        fixed_seed = 202611 + int(meta.get("page_left_number", 6))
+        prefix_base = f"kcf_piece_{meta.get('series_slug', 'seri')}_"
+
+        post_qwen_stats: list[tuple[np.ndarray, float, float]] = []
+        try:
+            for step_i, p_idx in enumerate(comfy_indices):
+                pp = piece_paths[p_idx]
+                raw_rgba = Image.open(pp).convert("RGBA")
+                pw, ph = raw_rgba.size
+                pad = max(48, int(round(max(pw, ph) * 0.16)))
+                cw, ch = pw + 2 * pad, ph + 2 * pad
+                canvas = Image.new("RGB", (cw, ch), (255, 255, 255))
+                canvas.paste(raw_rgba, (pad, pad), raw_rgba.getchannel("A"))
+                max_up = 1280
+                if max(cw, ch) > max_up:
+                    up_scale = max_up / float(max(cw, ch))
+                    up_canvas = canvas.resize(
+                        (max(64, int(round(cw * up_scale))), max(64, int(round(ch * up_scale)))),
+                        Image.Resampling.LANCZOS,
                     )
-                    eng_tag = f"Qwen{'+Lightning' if qwen_info.get('lightning_lora') else ''}"
                 else:
-                    workflow = build_flux_img2img_relight_workflow(
-                        img_name=img_up,
-                        prompt_text=prompt_text,
-                        object_info=object_info,
-                        seed=fixed_seed,
-                        denoise=0.20,
-                        steps=16,
-                        prefix=f"{prefix_base}f{p_idx}",
-                    )
-                    if workflow is None:
-                        raise ComfyUnavailableError("ComfyUI içinde Qwen-Image-Edit veya Flux stüdyo ışıklandırma modeli bulunamadı.")
-                    eng_tag = "Flux"
+                    up_canvas = canvas
+                tmp_pad_path = lit_dir / f".tmp_in_{p_idx}.png"
+                up_canvas.save(tmp_pad_path, format="PNG")
 
-                print(f"[ComfyUI-Parça {p_idx + 1}/{len(piece_paths)}] {pp.name} eşit stüdyo ışığı ({eng_tag})...", flush=True)
-                gen_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
-                gen_full = Image.open(io.BytesIO(gen_bytes)).convert("RGB")
-                if gen_full.size != (cw, ch):
-                    gen_full = gen_full.resize((cw, ch), Image.Resampling.LANCZOS)
-                gen_crop = gen_full.crop((pad, pad, pad + pw, pad + ph))
-                lit_piece = _composite_single_piece_relight(
-                    raw_rgba,
-                    gen_crop,
-                    series_target_rgb=series_target_rgb,
-                    series_target_luma=series_target_luma,
-                    series_target_spec=series_target_spec,
-                )
-                lit_piece.save(lit_dir / pp.name, format="PNG", optimize=True)
-            finally:
-                tmp_pad_path.unlink(missing_ok=True)
-    finally:
-        free_vram(url)
+                try:
+                    img_up = upload_image(url, tmp_pad_path, f"{prefix_base}{p_idx}.png")
+                    if qwen_info is not None:
+                        workflow = build_qwen_studio_relight_workflow(
+                            img_name=img_up,
+                            prompt_text=prompt_text,
+                            qwen_info=qwen_info,
+                            seed=fixed_seed,
+                            denoise=float(COMFY_PRINT_ENHANCE_CONFIG.get("relight_denoise", 0.22)),
+                            steps=int(COMFY_PRINT_ENHANCE_CONFIG.get("relight_steps", 14)),
+                            cfg=float(COMFY_PRINT_ENHANCE_CONFIG.get("relight_cfg", 2.2)),
+                            prefix=f"{prefix_base}q{p_idx}",
+                            use_lightning=True,
+                        )
+                        eng_tag = f"Qwen{'+Lightning' if qwen_info.get('lightning_lora') else ''}"
+                    else:
+                        workflow = build_flux_img2img_relight_workflow(
+                            img_name=img_up,
+                            prompt_text=prompt_text,
+                            object_info=object_info,
+                            seed=fixed_seed,
+                            denoise=0.20,
+                            steps=16,
+                            prefix=f"{prefix_base}f{p_idx}",
+                        )
+                        if workflow is None:
+                            raise ComfyUnavailableError("ComfyUI içinde Qwen-Image-Edit veya Flux stüdyo ışıklandırma modeli bulunamadı.")
+                        eng_tag = "Flux"
+
+                    print(f"[ComfyUI-Parça {step_i + 1}/{len(comfy_indices)}] {pp.name} eşit stüdyo ışığı ({eng_tag})...", flush=True)
+                    gen_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
+                    gen_full = Image.open(io.BytesIO(gen_bytes)).convert("RGB")
+                    if gen_full.size != (cw, ch):
+                        gen_full = gen_full.resize((cw, ch), Image.Resampling.LANCZOS)
+                    gen_crop = gen_full.crop((pad, pad, pad + pw, pad + ph))
+                    lit_piece = _composite_single_piece_relight(
+                        raw_rgba,
+                        gen_crop,
+                        series_target_rgb=series_target_rgb,
+                        series_target_luma=series_target_luma,
+                        series_target_spec=series_target_spec,
+                    )
+                    lit_piece.save(lit_dir / pp.name, format="PNG", optimize=True)
+
+                    lit_arr = np.asarray(lit_piece.convert("RGBA"), dtype=np.float32)
+                    l_mask = (lit_arr[..., 3] / 255.0) > 0.55
+                    if np.any(l_mask):
+                        pq_rgb, pq_luma = _trimmed_door_stats(lit_arr[..., :3], l_mask)
+                        pq_spec = _piece_highlight_contrast(lit_arr[..., :3], l_mask, pq_luma)
+                        post_qwen_stats.append((pq_rgb, pq_luma, pq_spec))
+                finally:
+                    tmp_pad_path.unlink(missing_ok=True)
+        finally:
+            free_vram(url)
+
+        if post_qwen_stats:
+            series_target_rgb = np.median(np.stack([s[0] for s in post_qwen_stats], axis=0), axis=0).astype(np.float32)
+            series_target_luma = float(np.median([s[1] for s in post_qwen_stats]))
+            series_target_spec = float(np.median([s[2] for s in post_qwen_stats]))
+
+    # Boy Kapak'ları (ve varsa kalan uzun parçaları) post-Qwen normal kapakların tam renk/parlaklık/pah tonuna kilitle
+    # (Qwen'e gönderilmediği için üst/alt uç oyma kabartmalarında sıfır hayalet gölge oluşur)
+    for t_idx in (tall_indices if regular_indices else []):
+        pp = piece_paths[t_idx]
+        raw_rgba = Image.open(pp).convert("RGBA")
+        raw_arr = np.asarray(raw_rgba, dtype=np.float32)
+        rgb = raw_arr[..., :3]
+        alpha_u8 = raw_arr[..., 3]
+        mask = (alpha_u8 / 255.0) > 0.55
+        if np.any(mask):
+            rgb = equalize_piece_2d_flat_field(rgb, mask)
+            cur_rgb, cur_luma = _trimmed_door_stats(rgb, mask)
+            luma_corr = float(np.clip(series_target_luma / max(cur_luma, 10.0), 0.72, 1.50))
+            rgb = np.clip(rgb * luma_corr, 0.0, 255.0)
+            cur_rgb2, cur_luma2 = _trimmed_door_stats(rgb, mask)
+            rgb = np.clip(rgb + (series_target_rgb - cur_rgb2) * 0.75, 0.0, 255.0)
+            rgb = _match_piece_bevel_highlights(rgb, mask, cur_luma2, series_target_spec)
+            rgb = _apply_highlight_soft_knee(rgb, series_target_luma)
+        out_arr = np.empty_like(raw_arr, dtype=np.uint8)
+        out_arr[..., :3] = np.clip(rgb, 0.0, 255.0).astype(np.uint8)
+        out_arr[..., 3] = np.clip(alpha_u8, 0.0, 255.0).astype(np.uint8)
+        Image.fromarray(out_arr, mode="RGBA").save(lit_dir / pp.name, format="PNG", optimize=True)
+        print(f"[Işık-Kilit] {pp.name} -> sıfır hayalet gölge + birebir post-Qwen kapak tonu uygulandı.", flush=True)
 
     print(f"[ComfyUI-Parça] Tüm parçalar eşit stüdyo ışığıyla hazırlandı ({len(piece_paths)} adet).")
     return lit_dir
