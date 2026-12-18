@@ -944,19 +944,18 @@ def _composite_single_piece_relight(
     _, raw_mid_luma = _trimmed_door_stats(raw_env, door_mask)
     _, gen_mid_luma = _trimmed_door_stats(gen_env, door_mask)
 
+    is_tall = ph > pw * 1.65
     norm_raw = raw_luma_map / max(raw_mid_luma, 12.0)
     norm_gen = gen_luma_map / max(gen_mid_luma, 12.0)
-    rel_gain = np.clip(norm_gen / np.maximum(norm_raw, 0.10), 0.88, 1.10)[..., None]
+    gain_lo, gain_hi = (0.94, 1.06) if is_tall else (0.90, 1.10)
+    rel_gain = np.clip(norm_gen / np.maximum(norm_raw, 0.10), gain_lo, gain_hi)[..., None]
 
-    # Yüksek frekanslı CNC oyma kanallarını sıfır kayıpla koru
+    # Yüksek frekanslı CNC oyma kanallarını ve keskin kabartmaları %100 Blender'dan koru
+    # (Ham Qwen pikselleri uzun kapak uçlarında kayma/hayalet gölge yaptığı için doğrudan piksel karıştırma kapalı)
     high_detail = raw_rgb - raw_env
-    relit_env = np.clip(raw_env * (0.58 + 0.42 * rel_gain), 0.0, 255.0)
-    relit_base = np.clip(relit_env + high_detail, 0.0, 255.0)
-
-    gen_mid_rgb, _ = _trimmed_door_stats(gen_rgb, door_mask)
-    raw_mid_rgb, _ = _trimmed_door_stats(raw_rgb, door_mask)
-    gen_color_locked = np.clip(gen_rgb + (raw_mid_rgb - gen_mid_rgb) * 0.78, 0.0, 255.0)
-    lit_rgb = np.clip(0.82 * relit_base + 0.18 * gen_color_locked, 0.0, 255.0)
+    gain_blend = 0.30 if is_tall else 0.42
+    relit_env = np.clip(raw_env * ((1.0 - gain_blend) + gain_blend * rel_gain), 0.0, 255.0)
+    lit_rgb = np.clip(relit_env + high_detail, 0.0, 255.0)
 
     # Kapak yüzeyindeki tüm üst/alt/çapraz makro gölge eğimini 2B polinom ile sıfırla (CNC oymaları %100 korunur)
     lit_rgb = equalize_piece_2d_flat_field(lit_rgb, door_mask)

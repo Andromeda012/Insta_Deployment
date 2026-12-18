@@ -404,9 +404,20 @@ def build_antigravity_scene_prompt(
         ),
     }
     if handle_style in handle_style_map:
+        _has_tall_items = any(
+            str(it.get("variation_type") or "").lower() in {"boy_kapak", "boy"}
+            for it in (meta.get("items") or [pit for pit, _ in piece_refs])
+        )
+        tall_handle_note = (
+            " BOY KAPAK HANDLE PLACEMENT RULE: On tall Boy Kapak doors ONLY, ALWAYS mount the handle on the outer vertical opening stile "
+            "specifically aligned with the horizontal divider rail where the upper and lower panels meet (at the upper/lower split junction, NEVER at the geometric 50% vertical center of the door or over the center ornament)."
+            if _has_tall_items
+            else ""
+        )
         handle_desc = (
             f"MANDATORY HARDWARE — {handle_style_map[handle_style]}. "
             f"Every single cabinet door, tall pantry door, glazed door, and drawer MUST clearly show this exact {handle_style} hardware in consistent {h_color_desc} finish."
+            f"{tall_handle_note}"
         )
     else:
         handle_desc = "100% handleless architectural fronts (ZERO protruding handles)"
