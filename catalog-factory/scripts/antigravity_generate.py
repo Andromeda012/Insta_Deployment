@@ -450,12 +450,12 @@ def build_antigravity_scene_prompt(
         if f"{lbl} ({w_mm}x{h_mm}mm)" not in allowed_list:
             allowed_list.append(f"{lbl} ({w_mm}x{h_mm}mm)")
             ratio_desc = (
-                f"{lbl}={w_mm}x{h_mm}mm (2:1 wide horizontal drawer ONLY)"
+                f"{lbl}={w_mm}x{h_mm}mm (2:1 horizontal drawer matching EXACT SAME single-module width as Standart Kapak — NEVER stretched into extra-wide double drawers)"
                 if "cekmece" in vt
                 else (
-                    f"{lbl}={w_mm}x{h_mm}mm (full-height slender 2:9 tower panel matching exact Page 1 divider layout)"
+                    f"{lbl}={w_mm}x{h_mm}mm (ONE SINGLE CONTINUOUS UNSPLIT full-height vertical door slab — NEVER cut or split horizontally into two separate stacked doors)"
                     if vt in {"boy_kapak", "boy"}
-                    else f"{lbl}={w_mm}x{h_mm}mm (crisp ~2:3 vertical door panel ONLY)"
+                    else f"{lbl}={w_mm}x{h_mm}mm (crisp ~2:3 vertical door panel ONLY — exact uniform module width)"
                 )
             )
             allowed_ratios.append(ratio_desc)
@@ -501,28 +501,36 @@ def build_antigravity_scene_prompt(
             else "All cabinet doors must use solid carved panels matching Standart Kapak (ZERO glass panes)."
         )
         tall_rule = (
-            "Include full-height pantry/appliance tower door(s) matching Boy Kapak proportions from Page 1."
+            "MANDATORY SINGLE-PIECE UNSPLIT BOY KAPAK RULE (ZERO HORIZONTAL SPLIT): "
+            "Every tall pantry/tower door MUST be ONE SINGLE UNBROKEN CONTINUOUS FULL-HEIGHT VERTICAL DOOR matching Page 1 Boy Kapak verbatim! "
+            "NEVER cut, divide, or split Boy Kapak horizontally into two separate stacked doors (NO separate upper door + separate lower cabinet door seam/gap anywhere!). "
+            "Even if Page 1 Boy Kapak has two carved inner panels separated by an internal rail inside ONE continuous wooden perimeter, its outer vertical frame MUST remain ONE solid continuous floor-to-ceiling door with ZERO horizontal cut line."
             if has_tall
             else "Design ONLY upper wall cabinets and lower base/island cabinets using the allowed Page 1 modules (ZERO tall pantry towers)."
         )
         drawer_rule = (
-            "Include horizontal drawer fronts (400x200 mm) matching the EXACT horizontal concentric CNC ridge/step count and bevel profile of Çekmece in Page 1."
+            "MANDATORY DRAWER WIDTH & RATIO RULE: Include horizontal drawer fronts (400x200 mm, exact 2:1 aspect ratio) matching the EXACT SAME single-module width as ONE Standart Kapak and the exact CNC carving/bevel profile of Çekmece on Page 1. "
+            "NEVER invent extra-wide double-width drawers (NO 800mm/900mm wide 4:1 stretched drawers!)."
             if has_drawer
             else ""
         )
         fidelity_law = (
             "MANDATORY 100% CNC GEOMETRY & TIER FIDELITY (ZERO SIMPLIFICATION): "
-            "Carefully inspect and COUNT every concentric stepped frame ridge/protrusion, outer bevel, tier, inner groove, and fluted/tarama line in the Page 1 and 3D Studio close-up renders. "
+            "Carefully inspect and COUNT every concentric stepped frame ridge/protrusion, outer bevel, tier, inner groove, scrollwork ornament, and fluted/tarama line in the Page 1 and 3D Studio close-up renders. "
             "For example, if the door has 3 concentric stepped bevel ridges/tiers around its perimeter, EVERY cabinet door, tall pantry door, drawer, and island front in your kitchen MUST clearly show ALL 3 exact stepped ridges/tiers — "
-            "NEVER reduce 3 ridges into 2 ridges, 1 ridge, or a simple Shaker flat border! Keep exact edge spacing, exact moulding tier count, exact fluting, color {color_name} ({color_hex}), and {finish_desc} 100% identical to the model."
+            "NEVER reduce 3 ridges into 2 ridges, 1 ridge, or a simple Shaker flat border! Keep exact edge spacing, exact moulding tier count, exact fluting/scrollwork, color {color_name} ({color_hex}), and {finish_desc} 100% identical to the model."
         ).format(color_name=color_name, color_hex=color_hex, finish_desc=finish_desc)
         strict_inventory_law = (
-            f"STRICT ALLOWED CABINET INVENTORY & ASPECT RATIO LOCK (ZERO OFF-CATALOG DOOR SIZES): "
+            f"STRICT ALLOWED CABINET INVENTORY & ZERO OFF-CATALOG SIZES LAW: "
             f"Every visible cabinet door and drawer in the kitchen MUST belong EXCLUSIVELY to this exact Page 1 module inventory & ratio list: [{ratio_summary}]. "
             f"{forbidden_clause}"
-            f"NEVER invent 1:1 square doors, extra-wide double/horizontal flip-up doors, squashed half-height over-hood/over-oven/over-fridge doors, or narrow slim filler/spice-rack doors! "
-            f"Never stretch a 2:3 vertical door into a square or shrink a vertical door to fill a short gap — repeat uniform equal-width Page 1 modules only and end runs cleanly with plain plaster/stone wall or open backsplash! "
-            f"Re-verify before finalizing: every single door and drawer aspect ratio matches Page 1 verbatim."
+            f"ALL cabinet modules (Boy Kapak, Standart Kapak, Camlı Kapak, Çekmece) MUST share the EXACT SAME uniform single-module width (400 mm)! "
+            f"STRICTLY FORBIDDEN (ZERO TOLERANCE): "
+            f"(1) NEVER split Boy Kapak horizontally into two stacked separate doors (must be ONE single unbroken full-height door!); "
+            f"(2) NEVER invent extra-wide double drawers (drawers MUST match ONE Standart Kapak width, 2:1 ratio ONLY); "
+            f"(3) NEVER invent narrow slim filler doors, 1:1 square doors, half-height doors, or squashed over-hood/over-oven/over-fridge doors; "
+            f"(4) NEVER stretch, squash, or invent any cabinet size not shown on Page 1 — repeat identical equal-width Page 1 modules only and end runs cleanly with plain plaster/stone wall or open backsplash! "
+            f"Re-verify before finalizing: zero split tall doors and zero off-catalog door/drawer proportions anywhere in the image."
         )
         scene_goal = (
             f"Generate ONE brand-new 1:1 square ultra-photorealistic luxury European kitchen showroom photograph COMPLETELY FROM SCRATCH. "
@@ -552,7 +560,7 @@ TASK (be fast and direct; do NOT create markdown reports or extra files):
 3. Requirements:
 {scene_goal}
 - Photographic Quality: Architectural Digest daylight realism, natural ambient occlusion shadows, natural stone marble/travertine counters, realistic floor.
-- Visual Self-Audit before Delivery: Verify 100% match with Page 1 CNC ridge count, allowed cabinet aspect ratios ONLY (zero squashed hood/over-oven doors or slim filler doors), and intact glazed pane grid (never split across two doors).
+- Visual Self-Audit before Delivery: Verify 100% match with Page 1 CNC ridge/ornament count, ZERO horizontally split Boy Kapak doors (every tall door MUST be ONE unbroken full-height door), uniform single-module width across all doors & drawers (NO extra-wide double drawers, NO squashed/half-height doors, NO slim filler doors), and intact glazed pane grid.
 - Framing & Cleanliness: {aspect_hint}. ZERO text, ZERO numbers, ZERO watermarks, ZERO logos anywhere in the generated image.
 
 4. Delivery:
@@ -568,8 +576,9 @@ Reply ONLY with JSON: {{"status": "ok", "output_file": "{target_fwd}"}}
         f"2) Series {model_code} ({series_name}, {series_group}), Color {color_name} ({color_hex}), {finish_desc}, {handle_desc}. "
         f"STRICT ALLOWED INVENTORY: [{allowed_summary}]. Pieces: {', '.join(compact_specs)}. {('Notes: ' + notes + '. ') if notes else ''}"
         f"3) {_single_line(scene_goal)} Framing: {aspect_hint}, ZERO text/logos/watermarks. "
-        f"CRITICAL RULE: (A) 100% exact CNC step/ridge count fidelity (e.g. if 3 stepped ridges/tiers appear in reference, render ALL 3 ridges/tiers — NEVER drop from 3 to 2!). "
-        f"(B) ZERO invented off-catalog cabinet sizes (NO short square over-hood doors, NO slim filler doors, NO splitting multi-column glazed doors). "
+        f"CRITICAL RULE: (A) 100% exact CNC step/ridge/ornament count fidelity (NEVER simplify or drop bevel tiers!). "
+        f"(B) NEVER SPLIT BOY KAPAK INTO TWO DOORS: every tall pantry door MUST be ONE SINGLE UNBROKEN FULL-HEIGHT DOOR exactly like Page 1 (ZERO horizontal cut seam splitting it into upper+lower doors!). "
+        f"(C) ZERO OFF-CATALOG CABINET SIZES: every door and drawer MUST use ONLY exact Page 1 dimensions and uniform 400mm module width (NO extra-wide double drawers, NO slim narrow filler strips, NO short square/half-height doors, NO splitting glazed frames). "
         f"4) Call generate_image immediately with those visual cues and save the resulting PNG directly to {target_fwd}. "
         f"Do not create extra docs or run tests. Finally reply ONLY JSON status=ok and output_file={target_fwd}."
     )

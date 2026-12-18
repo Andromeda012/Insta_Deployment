@@ -1275,9 +1275,12 @@ def _configure_color_management(scene: bpy.types.Scene, look_name: str = "AgX - 
 
 
 def _ensure_studio_grazing_area_rig(center_z: float = 0.35, target_h: float = 0.60) -> None:
-    """Kalibreli orta boy Ana Işık (Key, Spread 66°) + dar sıyırma Grazing Işık (Spread 38°) + hafif alt dolgu kurar."""
+    """Kalibreli orta boy Ana Işık (Key, Spread 66°) + dar sıyırma Grazing Işık (Spread 38°) + hafif alt dolgu kurar.
+
+    Boy Kapak (1800-2100mm) üst ve alt uçlarında ışık düşümü/gölge lekesi olmaması için 1.80 tavanı kaldırılmıştır.
+    """
     target = Vector((0.0, 0.0, float(center_z)))
-    k = min(1.80, max(1.0, float(target_h) / 0.72))
+    k = max(1.0, float(target_h) / 0.72)
     k2 = k * k
     specs = (
         (

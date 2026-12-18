@@ -551,6 +551,7 @@ def build_page1_studio_relight_prompt(meta: dict, single_piece: bool = True) -> 
         f"or glazed frame cutout. Keep proportions and crisp straight edges 100% identical. "
         f"SOFT DIFFUSED STUDIO LIGHTING ONLY: Wrap the door in gentle, even, large-softbox studio daylight from upper-left with smooth velvety midtones, "
         f"delicate natural ambient occlusion inside stepped grooves, and NO harsh bright white blown-out bevel highlights. "
+        f"Keep completely uniform, even studio illumination across the full height from the very top edge to the very bottom edge with ZERO dark vignette, ZERO top/bottom light falloff, and ZERO cast shadows staining the door face. "
         f"Maintain authentic {finish_desc} in exact uniform {color_name} ({color_hex}) color tone across the entire door. "
         f"Zero text, zero labels, zero extra objects, spotless pure white studio background."
     )
@@ -757,6 +758,52 @@ def _apply_highlight_soft_knee(rgb_arr: np.ndarray, ref_luma: float) -> np.ndarr
     return np.clip(rgb_arr * scale, 0.0, 255.0)
 
 
+def _equalize_tall_piece_vertical_lighting(rgb_arr: np.ndarray, door_mask: np.ndarray) -> np.ndarray:
+    """Boy Kapak gibi uzun dikey kapaklarda üst/alt uçlara düşen istenmeyen ışık düşümünü ve gölge lekesini nötralize eder."""
+    ph, pw = door_mask.shape
+    if ph <= pw * 1.65:
+        return rgb_arr
+    y_map = 0.299 * rgb_arr[..., 0] + 0.587 * rgb_arr[..., 1] + 0.114 * rgb_arr[..., 2]
+    n_bins = 24
+    bin_vals = np.full(n_bins, np.nan, dtype=np.float32)
+    edges = np.linspace(0, ph, n_bins + 1, dtype=np.int32)
+    for b in range(n_bins):
+        y0, y1 = int(edges[b]), int(edges[b + 1])
+        if y1 <= y0:
+            continue
+        sub_m = door_mask[y0:y1, :]
+        if int(np.sum(sub_m)) < 32:
+            continue
+        vals = y_map[y0:y1, :][sub_m]
+        # Derin CNC oyuklarını dışlayarak düz kapak yüzeyinin (45.-80. yüzdelik) parlaklığını ölç
+        lo, hi = np.percentile(vals, [45.0, 80.0])
+        mid = vals[(vals >= lo) & (vals <= hi)]
+        bin_vals[b] = float(np.mean(mid)) if mid.size > 0 else float(np.median(vals))
+
+    valid_idx = np.where(~np.isnan(bin_vals))[0]
+    if valid_idx.size < 4:
+        return rgb_arr
+
+    all_idx = np.arange(n_bins, dtype=np.float32)
+    filled = np.interp(all_idx, valid_idx.astype(np.float32), bin_vals[valid_idx]).astype(np.float32)
+
+    # Geniş 1D Gauss yumuşatma -> yalnız makro ışık düşümünü yakalar, CNC oymalarına dokunmaz
+    rad = 4
+    kx = np.arange(-rad, rad + 1, dtype=np.float32)
+    kern = np.exp(-0.5 * (kx / 2.0) ** 2)
+    kern /= np.sum(kern)
+    padded = np.pad(filled, (rad, rad), mode="edge")
+    smooth_bins = np.convolve(padded, kern, mode="valid").astype(np.float32)
+
+    bin_centers = (edges[:-1].astype(np.float32) + edges[1:].astype(np.float32)) * 0.5
+    row_coords = np.arange(ph, dtype=np.float32)
+    row_profile = np.interp(row_coords, bin_centers, smooth_bins).astype(np.float32)
+    ref_val = float(np.median(smooth_bins))
+    row_gain = np.clip(ref_val / np.maximum(row_profile, 12.0), 0.85, 1.24)
+    eff_gain = (0.12 + 0.88 * row_gain)[:, None, None]
+    return np.clip(rgb_arr * eff_gain, 0.0, 255.0)
+
+
 def _composite_single_piece_relight(
     raw_rgba_pil: Image.Image,
     gen_crop_rgb_pil: Image.Image,
@@ -800,6 +847,9 @@ def _composite_single_piece_relight(
     raw_mid_rgb, _ = _trimmed_door_stats(raw_rgb, door_mask)
     gen_color_locked = np.clip(gen_rgb + (raw_mid_rgb - gen_mid_rgb) * 0.78, 0.0, 255.0)
     lit_rgb = np.clip(0.82 * relit_base + 0.18 * gen_color_locked, 0.0, 255.0)
+
+    # Uzun Boy Kapak'ta üst/alt uçlara düşen makro gölge/vignette eğimini tamamen düzle (CNC oymaları korunur)
+    lit_rgb = _equalize_tall_piece_vertical_lighting(lit_rgb, door_mask)
 
     # Modeller arası tam ışık & ton eşitleme (Boy Kapak / Camlı / Çekmece / Standart birebir aynı parlaklıkta)
     cur_rgb, cur_luma = _trimmed_door_stats(lit_rgb, door_mask)
