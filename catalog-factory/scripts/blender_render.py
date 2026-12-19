@@ -1451,6 +1451,22 @@ def prepare_and_render_variation_items(
         }
         apply_piece_manual_transform(raw, tf)
 
+        if skip_flip:
+            bmin_r, bmax_r = local_bounds(raw)
+            w_raw = max(1e-6, float(bmax_r.x - bmin_r.x))
+            h_raw = max(1e-6, float(bmax_r.z - bmin_r.z))
+            d_raw = max(1e-6, float(bmax_r.y - bmin_r.y))
+            if rot_deg_manual % 180 == 0 and (
+                (w_raw > h_raw * 1.15 and h_mm > w_mm * 1.15)
+                or (h_raw > w_raw * 1.15 and w_mm > h_mm * 1.15)
+            ):
+                w_mm, h_mm = h_mm, w_mm
+                it["width_mm"] = w_mm
+                it["height_mm"] = h_mm
+                it["dimensions"] = f"{int(round(w_mm))} × {int(round(h_mm))} mm"
+            scale_xz = max((w_mm / 1000.0) / w_raw, (h_mm / 1000.0) / h_raw)
+            d_mm = max(6.0, min(420.0, d_raw * scale_xz * 1000.0))
+
         is_derived = bool(it.get("derived_from_master"))
         # Camlı modellerde görsel üstüne kare blok/oyma atılmaz: yüklenen .stl/.glb modeli doğrudan yerleştirilir
         obj, extras = clone_and_resize_door(

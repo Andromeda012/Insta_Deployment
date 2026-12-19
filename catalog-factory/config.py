@@ -151,8 +151,8 @@ VARIATION_SPECS = {
         "is_glazed": False,
     },
     "davlumbaz": {
-        "width_mm": 900.0,
-        "height_mm": 720.0,
+        "width_mm": 700.0,
+        "height_mm": 300.0,
         "depth_mm": 240.0,
         "tr_label": "Davlumbaz",
         "en_label": "Range Hood Cover",
@@ -160,8 +160,8 @@ VARIATION_SPECS = {
         "is_glazed": False,
     },
     "rozet": {
-        "width_mm": 160.0,
-        "height_mm": 160.0,
+        "width_mm": 900.0,
+        "height_mm": 100.0,
         "depth_mm": 20.0,
         "tr_label": "Rozet",
         "en_label": "Rosette",

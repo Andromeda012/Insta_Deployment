@@ -1250,7 +1250,7 @@ def inspect_agy_cli_local() -> dict:
     return {"agy_ready": True, "agy_installed": True, "agy_logged_in": logged_in, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.19-v17"
+CATALOG_BRIDGE_VERSION = "2026.12.19-v18"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -2075,7 +2075,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 if not run_all:
                     raw_tpl_in = str(body.get("templateType") or "A1").strip().upper()
                     norm_tpl_in = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}.get(raw_tpl_in, raw_tpl_in)
-                    is_b_tpl = norm_tpl_in in ("B1", "B2", "B3")
+                    is_b_tpl = norm_tpl_in in ("B1", "B2", "B3", "C2", "D1")
 
                     items_in = body.get("items") if isinstance(body.get("items"), list) else []
                     # Geriye dönük uyumluluk: eski istemcilerden body['files'] gelirse items formatına dönüştür

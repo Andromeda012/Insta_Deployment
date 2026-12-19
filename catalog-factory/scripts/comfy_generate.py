@@ -550,10 +550,10 @@ def _resolve_item_finishes_for_relight(item: dict | None, meta: dict) -> dict:
 
 
 def _is_multi_color_catalog(meta: dict, items: list[dict] | None) -> bool:
-    """Şablon B1/B2/B3 veya birden fazla renk içeren sayfalarda her kapağın kendi rengini korur."""
+    """Şablon B1/B2/B3/C2/D1 veya birden fazla renk içeren sayfalarda her modelin kendi rengini korur."""
     t = str(meta.get("template_type") or "A1").strip().upper()
     t = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}.get(t, t)
-    if t in {"B1", "B2", "B3"}:
+    if t in {"B1", "B2", "B3", "C2", "D1"}:
         return True
     hexes = {
         str(it.get("color_hex") or "").strip().upper()
@@ -1266,7 +1266,7 @@ def relight_pieces_with_comfy(
     for pp in piece_paths:
         with Image.open(pp) as pim:
             arr = np.asarray(pim.convert("RGBA"), dtype=np.float32)
-        is_t = arr.shape[0] > arr.shape[1] * 1.65
+        is_t = (arr.shape[0] > arr.shape[1] * 1.65) or (arr.shape[1] > arr.shape[0] * 3.2)
         is_tall_flags.append(is_t)
         mask = (arr[..., 3] / 255.0) > 0.55
         if np.any(mask):
