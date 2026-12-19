@@ -1400,7 +1400,7 @@ def prepare_and_render_variation_items(
 
         raw = import_3d_model(model_path, f"Raw_{item_id}_{vtype}")
         expect_wide = w_mm > h_mm * 1.08
-        skip_flip = vtype in {"davlumbaz", "aksesuar"}
+        skip_flip = vtype in {"davlumbaz", "aksesuar", "rozet", "kulp"}
         normalize_door_orientation(raw, expect_wide_drawer=expect_wide, skip_aspect_flip=skip_flip)
 
         # Kullanıcı satır içi veya slot bazlı manuel döndürme vermişse uygula

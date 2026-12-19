@@ -1048,12 +1048,41 @@ def inspect_flux_comfy_status():
 def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override: str = ""):
     slug = slug_override or _series_slug_fold(folder_name)
     out_dir = factory_dir / "output_series" / slug
+    in_dir = factory_dir / "input_series" / folder_name
+
     def rel_url(fname: str):
         f = out_dir / fname
         if f.exists() and f.is_file():
             q = urllib.parse.urlencode({"action": "catalog-file", "path": f"{slug}/{fname}", "t": str(int(f.stat().st_mtime))})
             return f"/api/module9?{q}"
         return ""
+
+    tpl_type = "A1"
+    model_code = folder_name.split("_", 1)[0]
+    series_name = ""
+    color_name = ""
+    color_hex = "#D8DCE0"
+    for cand_meta in (out_dir / "series_resolved.json", in_dir / "meta.json"):
+        if cand_meta.exists():
+            try:
+                mjson = json.loads(cand_meta.read_text(encoding="utf-8-sig"))
+                raw_t = str(mjson.get("template_type") or "A1").strip().upper()
+                tpl_type = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}.get(raw_t, raw_t)
+                model_code = str(mjson.get("model_code") or model_code).strip()
+                series_name = str(mjson.get("series_name") or "").strip()
+                color_name = str(mjson.get("color_name") or "").strip()
+                color_hex = str(mjson.get("color_hex") or color_hex).strip()
+                break
+            except Exception:
+                pass
+
+    updated_ts = 0.0
+    for ts_f in (out_dir / f"{slug}.pdf", out_dir / "page_left.png", out_dir / "page_right.png", in_dir / "meta.json"):
+        try:
+            if ts_f.exists():
+                updated_ts = max(updated_ts, ts_f.stat().st_mtime)
+        except Exception:
+            pass
 
     piece_urls = []
     manifest_f = out_dir / "pieces_manifest.json"
@@ -1076,6 +1105,12 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
 
     return {
         "slug": slug,
+        "template_type": tpl_type,
+        "model_code": model_code,
+        "series_name": series_name,
+        "color_name": color_name,
+        "color_hex": color_hex,
+        "updated_ts": updated_ts,
         "studio_url": rel_url("studio_doors.png"),
         "precomp_url": rel_url("kitchen_precomp.png"),
         "kitchen_url": rel_url("kitchen_scene.png"),
@@ -1206,7 +1241,7 @@ def inspect_agy_cli_local() -> dict:
     return {"agy_ready": True, "agy_installed": True, "agy_logged_in": logged_in, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.15-v15"
+CATALOG_BRIDGE_VERSION = "2026.12.19-v16"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -1258,6 +1293,7 @@ def build_catalog_status(req_gemini_key: str = ""):
                 "has_pdf": bool(urls["series_pdf_url"]),
                 **urls,
             })
+        existing.sort(key=lambda item: float(item.get("updated_ts") or 0.0), reverse=True)
 
     merged_file = out_root / "Global_Kapak_Katalog_2026.pdf"
     merged_url = "/api/module9?action=catalog-file&path=Global_Kapak_Katalog_2026.pdf" if merged_file.exists() else ""
@@ -1985,6 +2021,28 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 })
                 return
 
+            if action == "catalog-delete":
+                factory_dir = find_catalog_factory_dir()
+                if not factory_dir:
+                    self.send_json(400, {"ok": False, "error": "Kapak Katalog Fabrikası klasörü bulunamadı."})
+                    return
+                folder_name = Path(str(body.get("folderName") or body.get("folder_name") or "").strip()).name
+                if not folder_name or folder_name in {".", ".."}:
+                    self.send_json(400, {"ok": False, "error": "Silinecek klasör adı geçersiz."})
+                    return
+                in_root = (factory_dir / "input_series").resolve()
+                out_root = (factory_dir / "output_series").resolve()
+                target_in = (in_root / folder_name).resolve()
+                slug = _series_slug_fold(str(body.get("slug") or folder_name))
+                target_out = (out_root / slug).resolve()
+                if str(target_in).startswith(str(in_root)) and target_in != in_root and target_in.exists():
+                    shutil.rmtree(target_in, ignore_errors=True)
+                if str(target_out).startswith(str(out_root)) and target_out != out_root and target_out.exists():
+                    shutil.rmtree(target_out, ignore_errors=True)
+                req_gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip()
+                self.send_json(200, build_catalog_status(req_gemini_key=req_gkey))
+                return
+
             if action == "catalog-start":
                 factory_dir = find_catalog_factory_dir()
                 if not factory_dir:
@@ -2116,16 +2174,18 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                             hood_filename = f"hood_custom{hext}"
                             (series_dir / hood_filename).write_bytes(hbytes)
 
+                    raw_tpl_in = str(body.get("templateType") or "A1").strip().upper()
+                    norm_tpl_in = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}.get(raw_tpl_in, raw_tpl_in)
                     meta_override = {
                         "model_code": model_code,
-                        "series_name": series_name_raw or model_code,
-                        "series_group": str(body.get("seriesGroup") or "Standart Seri").strip(),
+                        "series_name": series_name_raw or "Standart Seri",
+                        "series_group": str(body.get("seriesGroup") or series_name_raw or "Standart Seri").strip(),
                         "color_name": str(body.get("colorName") or "soft gri").strip(),
                         "color_hex": str(body.get("colorHex") or "#D8DCE0").strip(),
                         "finishes": body.get("finishes") if isinstance(body.get("finishes"), dict) else {"parlak": False, "soft_touch": True, "hareli": False},
                         "handle_style": str(body.get("handleStyle") or "none").strip(),
                         "handle_color": str(body.get("handleColor") or "brushed_gold").strip(),
-                        "template_type": str(body.get("templateType") or "A").upper(),
+                        "template_type": norm_tpl_in,
                         "layout_preset": str(body.get("layoutPreset") or "").strip(),
                         "page_order": str(body.get("pageOrder") or "variations_first").strip(),
                         "compatible_doors": str(body.get("compatibleDoors") or "").strip(),
@@ -2134,6 +2194,11 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         "kitchen_island": str(body.get("kitchenIsland") or "with_island").strip(),
                         "kitchen_atmosphere": str(body.get("kitchenAtmosphere") or "daylight_warm").strip(),
                         "kitchen_custom_prompt": str(body.get("kitchenCustomPrompt") or "").strip(),
+                        "bedroom_style": str(body.get("bedroomStyle") or "butik_gardrop").strip(),
+                        "bedroom_camera": str(body.get("bedroomCamera") or "front").strip(),
+                        "bedroom_island": str(body.get("bedroomIsland") or "with_island").strip(),
+                        "bedroom_atmosphere": str(body.get("bedroomAtmosphere") or "daylight_warm").strip(),
+                        "bedroom_custom_prompt": str(body.get("bedroomCustomPrompt") or "").strip(),
                     }
                     if hood_filename:
                         meta_override["hood_image"] = hood_filename
@@ -2145,7 +2210,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     if room_tpl and room_tpl != "auto":
                         meta_override["room_template"] = room_tpl
                     page_no = body.get("pageStartNumber")
-                    if page_no is not None and str(page_no).strip().isdigit():
+                    if page_no is not None and str(page_no).strip().isdigit() and int(str(page_no).strip()) > 0:
                         meta_override["page_start_number"] = int(str(page_no).strip())
 
                     # Eğer sadece PDF yenileniyorsa, diskteki önceki meta.items dosya adlarını koru

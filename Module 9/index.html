@@ -587,61 +587,29 @@
       border-radius: 8px;
       display: block;
     }
-    .cf-slots-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    @media (max-width: 720px) { .cf-slots-grid { grid-template-columns: 1fr; } }
-    .cf-slot-card {
-      background: var(--panel-2);
-      border: 1.5px dashed var(--border);
-      border-radius: 10px;
-      padding: 10px 11px;
-      display: grid;
-      gap: 6px;
-      cursor: pointer;
-      transition: border-color .15s, background .15s;
-    }
-    .cf-slot-card:hover, .cf-slot-card.drag-over { border-color: var(--gold); background: rgba(212,175,55,.06); }
-    .cf-slot-card.loaded { border-style: solid; border-color: #10b981; background: rgba(16,185,129,.06); }
-    .cf-slot-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #fff; }
-    .cf-slot-meta { font-size: 11px; color: var(--muted); word-break: break-all; }
-    .cf-slot-actions { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
     .cf-mini-btn {
       background: #0b0e14; color: #cbd5e1; border: 1px solid var(--border);
-      border-radius: 6px; padding: 2px 7px; font-size: 10.5px; cursor: pointer;
+      border-radius: 6px; padding: 3px 8px; font-size: 10.5px; cursor: pointer;
     }
     .cf-mini-btn:hover { border-color: var(--gold); color: #fff; }
     .cf-mini-btn.active { border-color: var(--gold); background: rgba(212,175,55,.18); color: var(--gold); }
-    .cf-room-preview-wrap {
-      background: #0b0e14; border: 1px solid var(--border); border-radius: 10px;
-      padding: 10px; display: grid; gap: 8px; min-width: 0; overflow: hidden;
-    }
-    .cf-room-preview-wrap canvas {
-      width: auto; max-width: 100%; max-height: 310px; height: auto; object-fit: contain; border-radius: 7px;
-      background: transparent; display: block; margin: 0 auto; cursor: pointer;
-    }
-    .cf-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: #cbd5e1; align-items: center; }
-    .cf-legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 4px; vertical-align: middle; }
-    .cf-editor-grid { display: grid; grid-template-columns: 1fr 270px; gap: 12px; align-items: start; }
-    @media (max-width: 860px) { .cf-editor-grid { grid-template-columns: 1fr; } }
-    .cf-editor-slots-list { max-height: 430px; overflow-y: auto; display: grid; gap: 6px; }
-    .cf-editor-slot-row {
-      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
-      padding: 6px 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px;
-    }
 
-    /* 4 Şablon Kartları + Dinamik Varyasyon Satırları + Kare WYSIWYG Editör */
-    .cf-tpl-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
-    @media (max-width: 900px) { .cf-tpl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    /* 10 Alt Şablon Kartları + Dinamik Varyasyon Satırları + Hazırlanan Modeller */
+    .cf-tpl-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin-bottom: 14px; }
+    @media (max-width: 1100px) { .cf-tpl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .cf-tpl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .cf-tpl-card {
-      background: var(--panel-2); border: 1.5px solid var(--border); border-radius: 10px;
-      padding: 9px 10px; cursor: pointer; display: grid; gap: 3px; text-align: left;
-      transition: border-color .15s, background .15s;
+      background: var(--panel-2); border: 1.5px solid var(--border); border-radius: 9px;
+      padding: 8px 9px; cursor: pointer; display: grid; gap: 3px; text-align: left;
+      transition: border-color .15s, background .15s; min-width: 0;
     }
     .cf-tpl-card:hover { border-color: rgba(212,175,55,.65); }
-    .cf-tpl-card.active { border-color: var(--gold); background: rgba(212,175,55,.10); }
-    .cf-tpl-title { font-size: 12px; font-weight: 800; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-    .cf-tpl-desc { font-size: 10.8px; color: var(--muted); line-height: 1.35; }
+    .cf-tpl-card.active { border-color: var(--gold); background: rgba(212,175,55,.11); box-shadow: 0 0 0 1px rgba(212,175,55,.3); }
+    .cf-tpl-title { font-size: 11.4px; font-weight: 800; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+    .cf-tpl-title .fix-badge { font-size: 9.5px; padding: 1px 6px; white-space: nowrap; }
+    .cf-tpl-desc { font-size: 10.2px; color: var(--muted); line-height: 1.3; }
 
-    .cf-var-list { display: grid; gap: 8px; max-height: 420px; overflow-y: auto; padding-right: 2px; }
+    .cf-var-list { display: grid; gap: 8px; max-height: 440px; overflow-y: auto; padding-right: 2px; }
     .cf-var-row {
       background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
       padding: 9px 10px; display: grid; gap: 7px;
@@ -650,48 +618,7 @@
     .cf-var-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
     .cf-var-sub { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11px; }
 
-    .cf-le-shell { display: grid; grid-template-columns: 1fr 330px; gap: 14px; align-items: start; }
-    @media (max-width: 980px) { .cf-le-shell { grid-template-columns: 1fr; } }
-    .cf-le-stage-wrap {
-      background: #07090d; border: 1px solid var(--border); border-radius: 10px;
-      padding: 12px; display: flex; align-items: center; justify-content: center; overflow: hidden;
-    }
-    .cf-le-scaler { position: relative; box-shadow: 0 12px 38px rgba(0,0,0,.55); flex-shrink: 0; }
-    .cf-le-page {
-      width: 794px; height: 794px; position: relative; overflow: hidden;
-      background: #ffffff; transform-origin: top left; user-select: none; color: #0F172A;
-    }
-    .cf-le-page.tech-grid-bg {
-      background-color: #F8FAFC;
-      background-image:
-        linear-gradient(to right, rgba(148,163,184,0.22) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(148,163,184,0.22) 1px, transparent 1px),
-        linear-gradient(to right, rgba(148,163,184,0.10) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(148,163,184,0.10) 1px, transparent 1px);
-      background-size: 56.7px 56.7px, 56.7px 56.7px, 11.3px 11.3px, 11.3px 11.3px;
-    }
-    .cf-le-el {
-      position: absolute; cursor: move; outline: 1px dashed rgba(59,130,246,0.32);
-      transition: outline-color .1s;
-    }
-    .cf-le-el:hover { outline: 1.5px solid #38bdf8; }
-    .cf-le-el.selected { outline: 2px solid #f59e0b !important; z-index: 40; }
-    .cf-le-resize {
-      position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px;
-      background: #f59e0b; border: 1.5px solid #0b0e14; border-radius: 2px;
-      cursor: nwse-resize; display: none; z-index: 50;
-    }
-    .cf-le-el.selected .cf-le-resize { display: block; }
-    .cf-le-guide-x { position: absolute; top: 0; bottom: 0; width: 1px; background: #06b6d4; pointer-events: none; z-index: 60; display: none; }
-    .cf-le-guide-y { position: absolute; left: 0; right: 0; height: 1px; background: #06b6d4; pointer-events: none; z-index: 60; display: none; }
-    .cf-le-panel {
-      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
-      padding: 11px; display: grid; gap: 9px; max-height: 76vh; overflow-y: auto;
-    }
-    .cf-le-field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-    .cf-le-label { font-size: 10.5px; color: var(--muted); display: grid; gap: 3px; }
-
-    /* Sadeleştirilmiş Sekme Çubuğu & Görsel Mutfak Kartları */
+    /* Sadeleştirilmiş Sekme Çubuğu & Mekan İlham Kartları */
     .m9-tabs {
       display: flex; gap: 8px; flex-wrap: wrap;
       background: var(--panel); border: 1px solid var(--border);
@@ -714,12 +641,8 @@
     .cf-room-cards {
       display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px;
     }
-    @media (max-width: 1180px) {
-      .cf-room-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    }
-    @media (max-width: 640px) {
-      .cf-room-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
+    @media (max-width: 1180px) { .cf-room-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .cf-room-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .cf-room-card {
       background: var(--panel-2); border: 1.5px solid var(--border); border-radius: 9px;
       padding: 4px; cursor: pointer; display: grid; gap: 4px; text-align: left;
@@ -736,21 +659,30 @@
     }
     .cf-room-card-name {
       font-size: 10.2px; font-weight: 700; color: #f1f5f9; line-height: 1.25;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px 2px;
     }
-    .cf-room-card-meta {
-      font-size: 9.5px; color: var(--muted); padding: 0 2px 2px;
+    .cf-bedroom-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .cf-bedroom-card {
+      background: var(--panel-2); border: 1.5px solid var(--border); border-radius: 8px;
+      padding: 7px 9px; cursor: pointer; text-align: left; display: grid; gap: 2px;
+      transition: border-color .15s, background .15s;
     }
-    .cf-advanced {
-      background: rgba(255,255,255,0.02); border: 1px solid var(--border);
-      border-radius: 10px; padding: 8px 11px;
+    .cf-bedroom-card:hover { border-color: rgba(212,175,55,.6); }
+    .cf-bedroom-card.active { border-color: var(--gold); background: rgba(212,175,55,.11); }
+
+    .cf-prepared-list { display: grid; gap: 8px; }
+    .cf-prepared-item {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 9px 12px; display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
     }
-    .cf-advanced summary {
-      cursor: pointer; font-size: 12px; font-weight: 700; color: #cbd5e1;
-      list-style: none; display: flex; align-items: center; justify-content: space-between;
+    .cf-prepared-thumbs { display: flex; gap: 6px; align-items: center; }
+    .cf-prepared-thumbs a {
+      display: block; width: 46px; height: 46px; border-radius: 6px; overflow: hidden;
+      border: 1px solid var(--border); background: #fff; flex-shrink: 0;
     }
-    .cf-advanced summary::-webkit-details-marker { display: none; }
-    .cf-advanced-body { margin-top: 10px; display: grid; gap: 10px; }
+    .cf-prepared-thumbs a:hover { border-color: var(--gold); }
+    .cf-prepared-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
   </style>
 </head>
 <body>
@@ -1097,17 +1029,17 @@
   </div><!-- /m9PaneTools -->
 
   <div class="m9-pane active" id="m9PaneCatalog">
-  <!-- 6. OTOMATİK KARE KAPAK KATALOG FABRİKASI (ŞABLON A / B / C / D + DİNAMİK VARYASYON + WYSIWYG EDİTÖR) -->
+  <!-- 6. OTOMATİK KARE KAPAK KATALOG FABRİKASI (ŞABLON A1..D2) -->
   <div class="card" id="catalogFactoryCard">
     <h2>
-      <span>📐 Kare Kapak Katalog Fabrikası (210×210 mm • Şablon A / B / C / D) <span id="cfStatusBadge" style="font-size:12px;color:#cbd5e1;font-weight:600;">(Kontrol ediliyor...)</span></span>
+      <span>📐 Kare Kapak Katalog Fabrikası (210×210 mm • A1–D2) <span id="cfStatusBadge" style="font-size:12px;color:#cbd5e1;font-weight:600;">(Kontrol ediliyor...)</span></span>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn btn-secondary btn-sm" onclick="refreshCatalogFactoryStatus()">🔄 Durumu Yenile</button>
       </div>
     </h2>
 
     <div class="m7-alert-banner" id="cfRemoteWarn">
-      <span>🖥️ <strong>Canlı ERP modundasınız:</strong> Katalog PDF üretimi (Blender 3B + Antigravity 2. Sayfa + Kare PDF) şirket bilgisayarınızdaki yerel köprüyle çalışır. Sağ üstten <strong>📐 Kapak Katalog Kiti (.zip)</strong> indirip <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> açtığınızda buradan tek tıkla PDF alabilirsiniz.</span>
+      <span>🖥️ <strong>Canlı ERP modundasınız:</strong> Katalog PDF üretimi şirket bilgisayarınızdaki yerel köprüyle çalışır. Sağ üstten <strong>📐 Kapak Katalog Kiti (.zip)</strong> indirip <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> açtığınızda tek tıkla PDF alabilirsiniz.</span>
       <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="downloadCatalogKitZip()">📐 Kiti İndir (.zip)</button>
     </div>
 
@@ -1115,43 +1047,72 @@
       <span>Durum bekleniyor...</span>
     </div>
 
-    <!-- ANA ŞABLON TÜRÜ SEÇİMİ (A / B / C / D) -->
+    <!-- 10 ŞABLON SEÇİMİ (A1, A2, A3, B1, B2, B3, C1, C2, D1, D2) -->
     <div class="cf-tpl-grid" id="cfTemplateCards">
-      <button type="button" class="cf-tpl-card active" data-tpl="A" onclick="selectCatalogTemplateType('A')">
-        <div class="cf-tpl-title"><span>Şablon A • Seri Sunum</span><span class="fix-badge ok" id="cfTplABadge">2 Kare Sayfa</span></div>
-        <div class="cf-tpl-desc">1. sayfada modelin varyasyonları; 4+ varyasyonda 2. sayfada Antigravity sıfırdan mutfak sahnesi.</div>
+      <button type="button" class="cf-tpl-card active" data-tpl="A1" onclick="selectCatalogTemplateType('A1')">
+        <div class="cf-tpl-title"><span>Şablon A1 • Mutfak</span><span class="fix-badge ok" id="cfTplA1Badge">2 Sayfa</span></div>
+        <div class="cf-tpl-desc">1. sayfa varyasyonlar; 2. sayfa Antigravity mutfak showroom sahnesi.</div>
       </button>
-      <button type="button" class="cf-tpl-card" data-tpl="B" onclick="selectCatalogTemplateType('B')">
-        <div class="cf-tpl-title"><span>Şablon B • Çoklu Grid</span><span class="fix-badge">1 Kare Sayfa</span></div>
-        <div class="cf-tpl-desc">4 model yan yana, altlarında yalnızca Model Kodu ve Ölçü (mm) — %100 3B oran.</div>
+      <button type="button" class="cf-tpl-card" data-tpl="A2" onclick="selectCatalogTemplateType('A2')">
+        <div class="cf-tpl-title"><span>Şablon A2 • Yatak Odası</span><span class="fix-badge ok" id="cfTplA2Badge">2 Sayfa</span></div>
+        <div class="cf-tpl-desc">1. sayfa varyasyonlar; 2. sayfa Antigravity yatak odası &amp; gardırop sunumu.</div>
       </button>
-      <button type="button" class="cf-tpl-card" data-tpl="C" onclick="selectCatalogTemplateType('C')">
-        <div class="cf-tpl-title"><span>Şablon C • Mimari Odak</span><span class="fix-badge">1 Kare Sayfa</span></div>
-        <div class="cf-tpl-desc">Davlumbaz modeli, detayları + uyumlu kapak kodları; sağ yarıda yakın odak mutfak.</div>
+      <button type="button" class="cf-tpl-card" data-tpl="A3" onclick="selectCatalogTemplateType('A3')">
+        <div class="cf-tpl-title"><span>Şablon A3 • Tek Sayfa</span><span class="fix-badge">1 Sayfa</span></div>
+        <div class="cf-tpl-desc">Örnek mekân görseli olmadan sadece Şablon A'nın 1. sunum sayfası.</div>
       </button>
-      <button type="button" class="cf-tpl-card" data-tpl="D" onclick="selectCatalogTemplateType('D')">
-        <div class="cf-tpl-title"><span>Şablon D • Teknik Grid</span><span class="fix-badge">1 Kare Sayfa</span></div>
-        <div class="cf-tpl-desc">Rozet, kulp ve detay parçalar için milimetrik teknik zeminli grid sayfa.</div>
+      <button type="button" class="cf-tpl-card" data-tpl="B1" onclick="selectCatalogTemplateType('B1')">
+        <div class="cf-tpl-title"><span>Şablon B1 • Standart</span><span class="fix-badge">4'lü / 5'li</span></div>
+        <div class="cf-tpl-desc">4 veya 5 standart kapak modeli yan yana (Model Kodu + ölçü).</div>
+      </button>
+      <button type="button" class="cf-tpl-card" data-tpl="B2" onclick="selectCatalogTemplateType('B2')">
+        <div class="cf-tpl-title"><span>Şablon B2 • Boy Kapak</span><span class="fix-badge">4'lü / 5'li</span></div>
+        <div class="cf-tpl-desc">4 veya 5 boy kapak modeli dikey yan yana (Model Kodu + ölçü).</div>
+      </button>
+      <button type="button" class="cf-tpl-card" data-tpl="B3" onclick="selectCatalogTemplateType('B3')">
+        <div class="cf-tpl-title"><span>Şablon B3 • Camlı</span><span class="fix-badge">4'lü / 5'li</span></div>
+        <div class="cf-tpl-desc">4 veya 5 camlı kapak modeli yan yana (Model Kodu + ölçü).</div>
+      </button>
+      <button type="button" class="cf-tpl-card" data-tpl="C1" onclick="selectCatalogTemplateType('C1')">
+        <div class="cf-tpl-title"><span>Şablon C1 • Davlumbaz</span><span class="fix-badge ok">Mutfaklı</span></div>
+        <div class="cf-tpl-desc">Yarım sayfada yakın odak mutfak davlumbazı, diğer yarıda 3B model.</div>
+      </button>
+      <button type="button" class="cf-tpl-card" data-tpl="C2" onclick="selectCatalogTemplateType('C2')">
+        <div class="cf-tpl-title"><span>Şablon C2 • Davlumbaz</span><span class="fix-badge">4'lü / 5'li</span></div>
+        <div class="cf-tpl-desc">Örnek mutfak görseli olmadan 4 veya 5 davlumbaz yan yana.</div>
+      </button>
+      <button type="button" class="cf-tpl-card" data-tpl="D1" onclick="selectCatalogTemplateType('D1')">
+        <div class="cf-tpl-title"><span>Şablon D1 • Rozetler</span><span class="fix-badge">Sıralı Grid</span></div>
+        <div class="cf-tpl-desc">Rozet modelleri için teknik zeminli sıralı dizilim sayfası.</div>
+      </button>
+      <button type="button" class="cf-tpl-card" data-tpl="D2" onclick="selectCatalogTemplateType('D2')">
+        <div class="cf-tpl-title"><span>Şablon D2 • Kulplar</span><span class="fix-badge">Sıralı Grid</span></div>
+        <div class="cf-tpl-desc">Kulp modelleri için eksen &amp; ölçü bilgili sıralı teknik dizilim.</div>
       </button>
     </div>
 
     <div class="grid-2" style="gap:16px;align-items:start;">
-      <!-- SOL SÜTUN: MODEL BİLGİLERİ + DİNAMİK VARYASYON LİSTESİ -->
+      <!-- SOL SÜTUN: ANA MODEL BİLGİLERİ + KULP DETAYI + PARÇA LİSTESİ -->
       <div id="cfLeftCol" style="display:grid;gap:11px;min-width:0;">
         <div class="cf-form-pair">
           <div class="field" style="margin:0;">
-            <label for="cfModelCode">Model Kodu * (Örn: GK-400)</label>
+            <label for="cfModelCode" id="cfModelCodeLabel">Model Kodu * (Örn: GK-400)</label>
             <input type="text" id="cfModelCode" class="input" placeholder="GK-400">
           </div>
           <div class="field" style="margin:0;">
-            <label for="cfSeriesName">Seri / Başlık Adı</label>
-            <input type="text" id="cfSeriesName" class="input" placeholder="standart seri">
+            <label for="cfSeriesName">Seri Adı *</label>
+            <select id="cfSeriesName" class="select">
+              <option value="Standart Seri">Standart Seri</option>
+              <option value="Country Seri">Country Seri</option>
+              <option value="Tarama Seri">Tarama Seri</option>
+              <option value="Özel Seri">Özel Seri</option>
+            </select>
           </div>
         </div>
 
         <div class="cf-form-pair">
           <div class="field" style="margin:0;">
-            <label for="cfColorName">Kapak Rengi Adı</label>
+            <label for="cfColorName">Renk Adı</label>
             <input type="text" id="cfColorName" class="input" value="soft gri">
           </div>
           <div class="field" style="margin:0;">
@@ -1163,112 +1124,71 @@
           </div>
         </div>
 
-        <div class="cf-form-pair">
-          <div class="field" style="margin:0;">
-            <label for="cfLayoutPreset">Alt Şablon (Kaydedilmiş Dizgi)</label>
-            <select id="cfLayoutPreset" class="select" onchange="onCatalogPresetChange()">
-              <option value="a_4lu_standart">Şablon A — 4'lü Klasik Set</option>
-            </select>
-          </div>
-          <div class="field" style="margin:0;">
-            <label>Yüzey Bitişi</label>
-            <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:#cbd5e1;min-height:38px;align-items:center;padding:0 2px;">
-              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-                <input type="checkbox" id="cfFinishParlak">
-                <span>Parlak</span>
-              </label>
-              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-                <input type="checkbox" id="cfFinishSoft" checked>
-                <span>Soft Touch</span>
-              </label>
-              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-                <input type="checkbox" id="cfFinishHareli">
-                <span>Hareli</span>
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <div class="cf-form-pair" id="cfMetaExtraWrap">
-          <div class="field" style="margin:0;" id="cfCompatibleWrap">
-            <label for="cfCompatibleDoors">Uyumlu Kapaklar / Kısa Not</label>
-            <input type="text" id="cfCompatibleDoors" class="input" placeholder="Örn: GK-400, GK-700 serileri ile uyumlu">
-          </div>
-          <div class="field" style="margin:0;display:none;" id="cfNotesWrap">
-            <label for="cfNotesInput">Teknik Detay Notu (Şablon C &amp; D)</label>
-            <input type="text" id="cfNotesInput" class="input" placeholder="Örn: 900 mm baca gizleme modülü, CNC profil">
-          </div>
-        </div>
-
-        <details class="cf-advanced">
-          <summary><span>⚙️ Gelişmiş Sayfa, Grup &amp; Kulp Ayarları</span><span style="font-size:11px;color:var(--muted);">Aç / Gizle ▾</span></summary>
-          <div class="cf-advanced-body">
-            <div class="cf-form-pair">
-              <div class="field" style="margin:0;">
-                <label for="cfSeriesGroup">Katalog Grubu / Seri Türü</label>
-                <select id="cfSeriesGroup" class="select">
-                  <option value="Özel Seri">Özel Seri (Blok 2)</option>
-                  <option value="Country Seri">Country Seri (Blok 2)</option>
-                  <option value="Standart Seri" selected>Standart Seri (Blok 2)</option>
-                  <option value="Tarama Seri">Tarama Seri (Blok 2)</option>
-                  <option value="Camlı Kapaklar">Camlı Kapaklar (Blok 3)</option>
-                  <option value="Boy Kapaklar">Boy Kapaklar (Blok 3)</option>
-                  <option value="Davlumbazlar">Davlumbazlar (Blok 3)</option>
-                  <option value="Detay & Aksesuar">Detay &amp; Aksesuar (Blok 4)</option>
-                </select>
-              </div>
-              <div class="field" style="margin:0;">
-                <label for="cfPageStart">Başlangıç Sayfa No</label>
-                <input type="number" id="cfPageStart" class="input" value="6" min="1" step="1">
-              </div>
-            </div>
-            <div class="cf-form-pair">
-              <div class="field" style="margin:0;" id="cfPageOrderWrap">
-                <label for="cfPageOrder">Şablon A Sayfa Sırası</label>
-                <select id="cfPageOrder" class="select">
-                  <option value="variations_first">1. Sayfa: Varyasyonlar → 2. Sayfa: Mutfak</option>
-                  <option value="kitchen_first">1. Sayfa: Mutfak → 2. Sayfa: Varyasyonlar</option>
-                </select>
-              </div>
-              <div class="field" style="margin:0;" id="cfHandleStyleWrap">
-                <label for="cfHandleStyle">Mutfak Kulp Yapısı</label>
-                <select id="cfHandleStyle" class="select" onchange="const hc=document.getElementById('cfHandleColor');if(hc){hc.disabled=(this.value==='none');hc.style.opacity=(this.value==='none')?'0.5':'1';}">
-                  <option value="none">Kulpsuz (Sade Modern CNC)</option>
-                  <option value="minimal_bar">İnce Modern Çubuk Kulp</option>
-                  <option value="t_bar">Modern T-Bar Kulp</option>
-                  <option value="classic_knob">Klasik Yuvarlak Düğme Kulp</option>
-                  <option value="cup_pull">Klasik Çanak / Kabuk Kulp</option>
-                  <option value="arch_pull">Kavisli Köprü / Klasik Kulp</option>
-                  <option value="hidden_profile">Gizli Profil / Gola Kulp</option>
-                </select>
-              </div>
-              <div class="field" style="margin:0;" id="cfHandleColorWrap">
-                <label for="cfHandleColor">Kulp Rengi</label>
-                <select id="cfHandleColor" class="select" disabled style="opacity:0.5;">
-                  <option value="brushed_gold">Mat Pirinç / Gold</option>
-                  <option value="matte_black">Mat Siyah</option>
-                  <option value="brushed_nickel">Saten Nikel / İnox</option>
-                  <option value="antique_bronze">Antik Bronz / Eskitme</option>
-                  <option value="chrome">Parlak Krom</option>
-                  <option value="champagne">Şampanya / Açık Gold</option>
-                  <option value="anthracite">Füme / Antrasit Metal</option>
-                </select>
-              </div>
-            </div>
-            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--muted);">
-              <input type="checkbox" id="cfForce" checked>
-              <span>Sıfırdan yenile (mevcut 3B render ve Antigravity sahnesini ez)</span>
+        <div class="field" style="margin:0;">
+          <label>Yüzey Bitişi</label>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#cbd5e1;min-height:32px;align-items:center;padding:0 2px;">
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="cfFinishParlak">
+              <span>Parlak</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="cfFinishSoft" checked>
+              <span>Soft Touch</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="cfFinishHareli">
+              <span>Hareli</span>
             </label>
           </div>
-        </details>
+        </div>
+
+        <!-- KULP YAPISI & RENGİ ARTIK DOĞRUDAN ANA FORMDA -->
+        <div class="cf-form-pair" id="cfHandleRow">
+          <div class="field" style="margin:0;" id="cfHandleStyleWrap">
+            <label for="cfHandleStyle">Kulp Yapısı (2. Sayfa Mekânı)</label>
+            <select id="cfHandleStyle" class="select" onchange="syncCatalogHandleColorState()">
+              <option value="none">Kulpsuz (Sade Modern CNC)</option>
+              <option value="minimal_bar">İnce Modern Çubuk Kulp</option>
+              <option value="t_bar">Modern T-Bar Kulp</option>
+              <option value="classic_knob">Klasik Yuvarlak Düğme Kulp</option>
+              <option value="cup_pull">Klasik Çanak / Kabuk Kulp</option>
+              <option value="arch_pull">Kavisli Köprü / Klasik Kulp</option>
+              <option value="hidden_profile">Gizli Profil / Gola Kulp</option>
+            </select>
+          </div>
+          <div class="field" style="margin:0;" id="cfHandleColorWrap">
+            <label for="cfHandleColor">Kulp Rengi</label>
+            <select id="cfHandleColor" class="select" disabled style="opacity:0.5;">
+              <option value="brushed_gold">Mat Pirinç / Gold</option>
+              <option value="matte_black">Mat Siyah</option>
+              <option value="brushed_nickel">Saten Nikel / İnox</option>
+              <option value="antique_bronze">Antik Bronz / Eskitme</option>
+              <option value="chrome">Parlak Krom</option>
+              <option value="champagne">Şampanya / Açık Gold</option>
+              <option value="anthracite">Füme / Antrasit Metal</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="cf-form-pair" id="cfMetaExtraWrap" style="display:none;">
+          <div class="field" style="margin:0;display:none;" id="cfCompatibleWrap">
+            <label for="cfCompatibleDoors">Uyumlu Kapaklar (Şablon C1)</label>
+            <input type="text" id="cfCompatibleDoors" class="input" placeholder="Örn: GK-400, GK-700 serileri">
+          </div>
+          <div class="field" style="margin:0;display:none;" id="cfNotesWrap">
+            <label for="cfNotesInput">Teknik Detay Notu</label>
+            <input type="text" id="cfNotesInput" class="input" placeholder="Örn: 900 mm baca gizleme modülü / 160 mm eksen">
+          </div>
+        </div>
 
         <!-- DİNAMİK VARYASYON / MODEL EKLEME LİSTESİ -->
         <div style="display:grid;gap:7px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <strong style="font-size:12.5px;color:var(--gold);" id="cfVarSectionTitle">📐 Model Varyasyonları (<span id="cfVarCountBadge">1</span> adet)</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="cf-mini-btn" id="btnCfAdd4Models" style="display:none;border-color:#38bdf8;color:#7dd3fc;" onclick="seedFourGridVariations()">⚡ 4 Model Satırı Aç</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="border-color:var(--gold);color:var(--gold);" onclick="addCatalogVariationRow()">+ Varyasyon Ekle</button>
+              <button type="button" class="cf-mini-btn" id="btnCfSeed4" style="display:none;border-color:#38bdf8;color:#7dd3fc;" onclick="seedGridVariations(4)">4'lü Satır</button>
+              <button type="button" class="cf-mini-btn" id="btnCfSeed5" style="display:none;border-color:#38bdf8;color:#7dd3fc;" onclick="seedGridVariations(5)">5'li Satır</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="border-color:var(--gold);color:var(--gold);" onclick="addCatalogVariationRow()">+ Ekle</button>
             </div>
           </div>
 
@@ -1276,225 +1196,166 @@
         </div>
       </div>
 
-      <!-- SAĞ SÜTUN: GÖRSEL MUTFAK ŞABLONU SEÇİCİ + KONUM HARİTASI + ÜRETİM -->
+      <!-- SAĞ SÜTUN: SADELEŞTİRİLMİŞ İLHAM + MUTFAK/YATAK ODASI AYARLARI + ÜRETİM -->
       <div id="cfRightCol" style="display:grid;gap:10px;align-content:start;min-width:0;">
         <div id="cfRoomControlsWrap" style="display:grid;gap:10px;min-width:0;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="font-size:12.5px;color:#fff;" id="cfRoomSelectLabel">🏠 2. Sayfa Mutfak Tarzı / İlhamı Seçin</strong>
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="cf-mini-btn" id="btnCfToggleLegacyRooms" onclick="toggleLegacyCatalogRooms()">Diğer</button>
-              <button type="button" class="cf-mini-btn" style="display:none;border-color:var(--gold);color:var(--gold);" onclick="openCatalogRoomEditor(false)">✏️ Konumlar</button>
-              <button type="button" class="cf-mini-btn" style="display:none;" onclick="openCatalogRoomEditor(true)">➕ Yeni Ekle</button>
-            </div>
-          </div>
+          <!-- MUTFAK İLHAM SEÇİMİ (A1 & C1) -->
+          <div id="cfKitchenInspWrap" style="display:grid;gap:8px;">
+            <strong style="font-size:12.5px;color:#fff;" id="cfRoomSelectLabel">🏠 Mutfak Tarzı / İlhamı Seçin</strong>
+            <div class="cf-room-cards" id="cfRoomCardGrid"></div>
+            <select id="cfRoomTemplate" class="select" style="display:none;">
+              <option value="mutfak_01_ada_vitrin">Modern Ada &amp; Vitrin</option>
+              <option value="mutfak_02_loft_mese">Endüstriyel Loft &amp; Meşe</option>
+              <option value="mutfak_03_ankastre_ada">Ankastre Kule &amp; Ada</option>
+              <option value="mutfak_04_monolitik_nis">Monolitik Traverten Niş</option>
+              <option value="mutfak_05_simetrik_galeri">Simetrik Galeri &amp; Ön Ada</option>
+              <option value="davlumbaz_odak_mutfak">Davlumbaz Odak</option>
+            </select>
 
-          <!-- Görsel Mutfak Kartları Galerisi -->
-          <div class="cf-room-cards" id="cfRoomCardGrid"></div>
-
-          <!-- Senkronize gizli select (tüm araçlar ve scriptlerle uyumluluk için) -->
-          <select id="cfRoomTemplate" class="select" style="display:none;" onchange="renderCatalogRoomPreview()">
-            <option value="mutfak_01_ada_vitrin">Modern Ada &amp; Vitrin</option>
-            <option value="mutfak_02_loft_mese">Endüstriyel Loft &amp; Meşe</option>
-            <option value="mutfak_03_ankastre_ada">Ankastre Kule &amp; Ada</option>
-            <option value="mutfak_04_monolitik_nis">Monolitik Traverten Niş</option>
-            <option value="mutfak_05_simetrik_galeri">Simetrik Galeri &amp; Ön Ada</option>
-            <option value="davlumbaz_odak_mutfak">Davlumbaz Odak (Yakın)</option>
-          </select>
-
-          <div id="cfCustomHoodUploadWrap" style="display:none;background:var(--panel-2);border:1px dashed var(--border);border-radius:9px;padding:8px 10px;font-size:11.5px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>🖼️ <strong>Opsiyonel Hazır Fotoğraf:</strong> Yüklenirse AI atlanıp doğrudan kullanılır.</span>
-              <div style="display:flex;gap:6px;">
-                <button type="button" class="cf-mini-btn" onclick="document.getElementById('cfHoodImageInput').click()">Fotoğraf Seç</button>
-                <button type="button" class="cf-mini-btn" onclick="clearCatalogCustomHoodImage()">Kaldır</button>
+            <div id="cfCustomHoodUploadWrap" style="display:none;background:var(--panel-2);border:1px dashed var(--border);border-radius:9px;padding:8px 10px;font-size:11.5px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span>🖼️ <strong>Opsiyonel Hazır Fotoğraf:</strong> Yüklenirse AI atlanıp doğrudan kullanılır.</span>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="cf-mini-btn" onclick="document.getElementById('cfHoodImageInput').click()">Fotoğraf Seç</button>
+                  <button type="button" class="cf-mini-btn" onclick="clearCatalogCustomHoodImage()">Kaldır</button>
+                </div>
               </div>
+              <div id="cfHoodImageStatus" style="margin-top:4px;color:var(--muted);">Hazır fotoğraf yüklenmedi — Antigravity yakın odak davlumbaz üretir.</div>
+              <input type="file" id="cfHoodImageInput" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="handleCatalogHoodImageSelect(this.files[0])">
             </div>
-            <div id="cfHoodImageStatus" style="margin-top:4px;color:var(--muted);">Hazır fotoğraf yüklenmedi — seçili Davlumbaz Mutfak Şablonu kullanılacak.</div>
-            <input type="file" id="cfHoodImageInput" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="handleCatalogHoodImageSelect(this.files[0])">
-          </div>
 
-          <div id="cfSceneControlsBox" style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:8px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <strong style="font-size:12px;color:var(--gold);">🎥 2. Sayfa Sahne, Ada &amp; Kamera Kontrolü (AI)</strong>
-            </div>
-            <div class="cf-form-pair">
-              <div class="field" style="margin:0;">
-                <label for="cfKitchenCamera">Kamera Açısı / Çekim Yönü</label>
-                <select id="cfKitchenCamera" class="select">
-                  <option value="front">Tam Önden (Simetrik Cephe)</option>
-                  <option value="three_quarter_right">Sağ Çapraz (3/4 Derinlik)</option>
-                  <option value="three_quarter_left">Sol Çapraz (3/4 Derinlik)</option>
-                  <option value="wide_editorial">Geniş Galeri Perspektifi</option>
-                </select>
+            <div id="cfKitchenSceneBox" style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:8px;">
+              <strong style="font-size:12px;color:var(--gold);">🎥 Mutfak Kamera, Ada &amp; Atmosfer</strong>
+              <div class="cf-form-pair">
+                <div class="field" style="margin:0;">
+                  <label for="cfKitchenCamera">Kamera Açısı</label>
+                  <select id="cfKitchenCamera" class="select">
+                    <option value="front">Tam Önden (Simetrik)</option>
+                    <option value="three_quarter_right">Sağ Çapraz (3/4)</option>
+                    <option value="three_quarter_left">Sol Çapraz (3/4)</option>
+                    <option value="wide_editorial">Geniş Galeri</option>
+                  </select>
+                </div>
+                <div class="field" style="margin:0;" id="cfKitchenIslandWrap">
+                  <label for="cfKitchenIsland">Mutfak Adası</label>
+                  <select id="cfKitchenIsland" class="select">
+                    <option value="with_island">Adalı (Ortada Ada Tezgâh)</option>
+                    <option value="no_island">Adasız (Açık Zemin)</option>
+                  </select>
+                </div>
               </div>
-              <div class="field" style="margin:0;" id="cfKitchenIslandWrap">
-                <label for="cfKitchenIsland">Mutfak Adası</label>
-                <select id="cfKitchenIsland" class="select">
-                  <option value="with_island">Adalı (Ortada Mermer Ada Tezgâh)</option>
-                  <option value="no_island">Adasız (Düz / L-Tipi Açık Zemin)</option>
-                </select>
-              </div>
-            </div>
-            <div class="cf-form-pair">
-              <div class="field" style="margin:0;">
-                <label for="cfKitchenAtmosphere">Mekân Tonu &amp; Işıklandırma</label>
-                <select id="cfKitchenAtmosphere" class="select">
-                  <option value="daylight_warm">Sıcak Doğal Gün Işığı</option>
-                  <option value="bright_nordic">Ferah Beyaz &amp; İskandinav</option>
-                  <option value="moody_luxury">Akşam / Lüks Galeri LED</option>
-                  <option value="editorial_loft">Sıcak Meşe &amp; Doğal Traverten</option>
-                </select>
-              </div>
-              <div class="field" style="margin:0;">
-                <label for="cfKitchenCustomPrompt">Özel Sahne İsteği (İsteğe Bağlı)</label>
-                <input type="text" id="cfKitchenCustomPrompt" class="input" placeholder="Örn: Vitrin içi sıcak LED, yerde açık meşe parke...">
+              <div class="cf-form-pair">
+                <div class="field" style="margin:0;">
+                  <label for="cfKitchenAtmosphere">Mekân Tonu &amp; Işık</label>
+                  <select id="cfKitchenAtmosphere" class="select">
+                    <option value="daylight_warm">Sıcak Doğal Gün Işığı</option>
+                    <option value="bright_nordic">Ferah Beyaz &amp; İskandinav</option>
+                    <option value="moody_luxury">Akşam / Lüks Galeri LED</option>
+                    <option value="editorial_loft">Sıcak Meşe &amp; Traverten</option>
+                  </select>
+                </div>
+                <div class="field" style="margin:0;">
+                  <label for="cfKitchenCustomPrompt">Özel Sahne Notu</label>
+                  <input type="text" id="cfKitchenCustomPrompt" class="input" placeholder="Opsiyonel...">
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="cf-room-preview-wrap" style="display:none;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <strong style="font-size:11.5px;color:#fff;" id="cfRoomPreviewTitle">🎯 Kapak Konum Haritası</strong>
-              <span style="font-size:11px;color:var(--muted);" id="cfRoomSlotSummary">Yükleniyor...</span>
+          <!-- YATAK ODASI AYARLARI (A2) -->
+          <div id="cfBedroomInspWrap" style="display:none;gap:8px;">
+            <strong style="font-size:12.5px;color:#fff;">🛏️ Yatak Odası Tarzı / İlhamı Seçin (Şablon A2)</strong>
+            <div class="cf-bedroom-cards" id="cfBedroomCardGrid">
+              <button type="button" class="cf-bedroom-card active" data-bstyle="butik_gardrop" onclick="selectCatalogBedroomStyle('butik_gardrop')">
+                <strong style="font-size:11.5px;color:#fff;">Gardırop &amp; Şifonyer Suiti</strong>
+                <span style="font-size:10px;color:var(--muted);">Tam boy gardırop + şifonyer &amp; komodin</span>
+              </button>
+              <button type="button" class="cf-bedroom-card" data-bstyle="giyinme_odasi" onclick="selectCatalogBedroomStyle('giyinme_odasi')">
+                <strong style="font-size:11.5px;color:#fff;">Lüks Giyinme Odası</strong>
+                <span style="font-size:10px;color:var(--muted);">Simetrik dolap duvarı + LED vitrin</span>
+              </button>
+              <button type="button" class="cf-bedroom-card" data-bstyle="modern_suit" onclick="selectCatalogBedroomStyle('modern_suit')">
+                <strong style="font-size:11.5px;color:#fff;">Minimalist Master Suit</strong>
+                <span style="font-size:10px;color:var(--muted);">Yatak başı &amp; entegre dolap cephesi</span>
+              </button>
+              <button type="button" class="cf-bedroom-card" data-bstyle="klasik_yatak_odasi" onclick="selectCatalogBedroomStyle('klasik_yatak_odasi')">
+                <strong style="font-size:11.5px;color:#fff;">Klasik Country Yatak Odası</strong>
+                <span style="font-size:10px;color:var(--muted);">Sıcak meşe parke + keten perde ışığı</span>
+              </button>
             </div>
-            <canvas id="cfRoomPreviewCanvas" width="420" height="420" style="max-height:230px;" title="Konumları düzenlemek için tıklayın" onclick="openCatalogRoomEditor(false)"></canvas>
-            <div class="cf-legend">
-              <span><span class="cf-legend-dot" style="background:#3b82f6;"></span>Boy</span>
-              <span><span class="cf-legend-dot" style="background:#10b981;"></span>Kapak</span>
-              <span><span class="cf-legend-dot" style="background:#06b6d4;"></span>Camlı</span>
-              <span><span class="cf-legend-dot" style="background:#f59e0b;"></span>Çekmece</span>
-              <span><span class="cf-legend-dot" style="background:#ec4899;"></span>Davlumbaz</span>
+            <input type="hidden" id="cfBedroomStyle" value="butik_gardrop">
+
+            <div id="cfBedroomSceneBox" style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:8px;">
+              <strong style="font-size:12px;color:var(--gold);">🎥 Yatak Odası Kamera, Ada &amp; Atmosfer</strong>
+              <div class="cf-form-pair">
+                <div class="field" style="margin:0;">
+                  <label for="cfBedroomCamera">Kamera Açısı</label>
+                  <select id="cfBedroomCamera" class="select">
+                    <option value="front">Tam Önden (Simetrik)</option>
+                    <option value="three_quarter_right">Sağ Çapraz (3/4)</option>
+                    <option value="three_quarter_left">Sol Çapraz (3/4)</option>
+                    <option value="wide_editorial">Geniş Suit Perspektifi</option>
+                  </select>
+                </div>
+                <div class="field" style="margin:0;">
+                  <label for="cfBedroomIsland">Orta Dressing Adası / Düzen</label>
+                  <select id="cfBedroomIsland" class="select">
+                    <option value="with_island">Orta Çekmece Adalı</option>
+                    <option value="no_island">Adasız (Açık Yatak Odası Zemini)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="cf-form-pair">
+                <div class="field" style="margin:0;">
+                  <label for="cfBedroomAtmosphere">Mekân Tonu &amp; Işık</label>
+                  <select id="cfBedroomAtmosphere" class="select">
+                    <option value="daylight_warm">Sıcak Doğal Gün Işığı</option>
+                    <option value="bright_nordic">Ferah Beyaz &amp; İskandinav</option>
+                    <option value="moody_luxury">Akşam / Lüks Galeri LED</option>
+                    <option value="editorial_loft">Sıcak Meşe &amp; Traverten</option>
+                  </select>
+                </div>
+                <div class="field" style="margin:0;">
+                  <label for="cfBedroomCustomPrompt">Özel Yatak Odası Notu</label>
+                  <input type="text" id="cfBedroomCustomPrompt" class="input" placeholder="Opsiyonel...">
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
         <div id="cfNonRoomHint" style="display:none;background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:12px;font-size:12px;color:#cbd5e1;line-height:1.5;">
           <strong style="color:var(--gold);display:block;margin-bottom:4px;" id="cfNonRoomHintTitle">📐 Tek Sayfa Kare PDF Modu</strong>
-          <span id="cfNonRoomHintBody">Seçilen şablonda mutfak sahnesi bulunmaz; eklediğiniz tüm parçalar Blender ile şeffaf 3B stüdyo PNG'si olarak üretilir ve milimetrik ölçü oranlarıyla kare PDF sayfasına yerleştirilir.</span>
+          <span id="cfNonRoomHintBody">Bu şablon Antigravity mekan görseli olmadan çalışır; parçalar Blender 3B + ComfyUI stüdyo ışığıyla doğrudan tek kare PDF sayfasına yerleştirilir.</span>
         </div>
 
-        <!-- SADELEŞTİRİLMİŞ ÜRETİM BUTONLARI -->
-        <div style="display:grid;gap:8px;">
+        <!-- ÜRETİM KONTROLLERİ -->
+        <div style="display:grid;gap:8px;padding-top:4px;">
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:11.5px;color:var(--muted);">
+            <input type="checkbox" id="cfForce" checked>
+            <span>Sıfırdan yenile (mevcut 3B &amp; AI sahneyi yeniden üret)</span>
+          </label>
           <button type="button" id="btnCfRunSingle" class="btn btn-primary" onclick="runCatalogFactorySingle(false, false)">
             🚀 Üret (Blender 3B + Antigravity Mutfak + Kare PDF)
           </button>
-          <div class="cf-form-pair">
-            <button type="button" id="btnCfPreview3d" class="btn btn-secondary btn-sm" style="height:36px;border-color:#38bdf8;color:#7dd3fc;" onclick="runCatalogFactorySingle(true, false)">
-              👁️ Sadece 3B &amp; PDF (~10 sn)
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" style="height:36px;border-color:var(--gold);color:var(--gold);" onclick="openCatalogLayoutEditor()">
-              🎨 Kare Sayfa Düzeni Editörü
-            </button>
-          </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="btnCfOnlyPdf" class="btn btn-secondary btn-sm" style="flex:1;" onclick="runCatalogFactorySingle(true, true)">
-              ⚡ Düzeni Değiştirince PDF Yenile (~2 sn)
+            <button type="button" id="btnCfPreview3d" class="btn btn-secondary btn-sm" style="flex:1;border-color:#38bdf8;color:#7dd3fc;" onclick="runCatalogFactorySingle(true, false)">
+              👁️ Sadece 1. Sayfa 3B &amp; PDF (AI'sız)
             </button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="downloadCatalogSeriesInputZip()">
-              📦 Girdi ZIP
+            <button type="button" id="btnCfOnlyPdf" class="btn btn-secondary btn-sm" style="flex:1;" onclick="runCatalogFactorySingle(true, true)">
+              🔄 Mevcut Renderdan PDF Yenile
             </button>
           </div>
         </div>
       </div>
     </div>
 
-    <div id="cfSavedSeriesWrap" style="margin-top:12px;"></div>
+    <div class="log-box" id="cfLogBox" style="display:none;margin-top:12px;max-height:200px;"></div>
 
-    <div class="log-box" id="cfLogBox" style="display:none;margin-top:12px;max-height:220px;"></div>
-
-    <div id="cfResultsWrap" style="display:none;margin-top:14px;padding-top:14px;border-top:1px solid var(--border);"></div>
+    <!-- SADELEŞTİRİLMİŞ & DÜZELTİLMİŞ TEK HAZIRLANAN MODELLER LİSTESİ -->
+    <div id="cfPreparedWrap" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);display:none;"></div>
   </div>
   </div><!-- /m9PaneCatalog -->
-</div>
-
-<!-- KARE SAYFA WYSIWYG DÜZEN EDİTÖRÜ & ALT ŞABLON TASARIMCISI MODALI (210×210 mm) -->
-<div class="box-modal-wrap" id="cfLayoutEditorModal" onclick="if(event.target===this) closeCatalogLayoutEditor()">
-  <div class="box-modal" style="max-width:1160px;width:96vw;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-      <div>
-        <h2 style="margin:0;font-size:16px;">🎨 Kare Sayfa Düzeni Editörü (210×210 mm WYSIWYG)</h2>
-        <div style="font-size:11.5px;color:var(--muted);">Parça ve yazıları sürükleyip hizalayın, sağ köşeden boyutlandırın, font/açı ayarlayın ve yeni alt şablon olarak kaydedin.</div>
-      </div>
-      <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
-        <input type="text" id="cfSaveLayoutName" class="input" style="width:230px;padding:6px 9px;font-size:12px;" placeholder="Örn: Şablon A — 5'li Standart">
-        <button type="button" class="btn btn-secondary btn-sm" id="btnCfUpdateLayout" onclick="saveCatalogLayoutPreset(false)">💾 Seçili Alt Şablonu Güncelle</button>
-        <button type="button" class="btn btn-primary btn-sm" style="width:auto;" id="btnCfSaveNewLayout" onclick="saveCatalogLayoutPreset(true)">✨ Yeni Alt Şablon Olarak Kaydet</button>
-        <button type="button" class="btn btn-secondary btn-sm" style="border-color:#38bdf8;color:#7dd3fc;" onclick="applyLayoutAndRegenPdf()">✓ Uygula &amp; PDF Bas</button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="closeCatalogLayoutEditor()">Kapat</button>
-      </div>
-    </div>
-
-    <div class="cf-le-shell">
-      <!-- SOL: GERÇEK ORANLI KARE SAYFA TUVALİ -->
-      <div class="cf-le-stage-wrap" id="cfLeStageWrap">
-        <div class="cf-le-scaler" id="cfLeScaler">
-          <div class="cf-le-page" id="cfLePageCanvas">
-            <div class="cf-le-guide-x" id="cfLeGuideX"></div>
-            <div class="cf-le-guide-y" id="cfLeGuideY"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- SAĞ: ÖĞE LİSTESİ & ÖZELLİK DENETÇİSİ -->
-      <div class="cf-le-panel">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-          <strong style="font-size:12px;color:var(--gold);">Sayfa Öğeleri</strong>
-          <div style="display:flex;gap:5px;">
-            <button type="button" class="cf-mini-btn" onclick="resetWorkingLayoutToPreset()">↺ Sıfırla</button>
-            <button type="button" class="cf-mini-btn" onclick="toggleCatalogGridBackground()"># Teknik Grid</button>
-          </div>
-        </div>
-        <div id="cfLeElementsChips" style="display:flex;gap:4px;flex-wrap:wrap;max-height:110px;overflow-y:auto;"></div>
-        <div id="cfLeInspectorBody" style="border-top:1px solid var(--border);padding-top:9px;display:grid;gap:8px;font-size:11.5px;">
-          <span style="color:var(--muted);">Düzenlemek için soldaki tuvalden veya yukarıdan bir öğe seçin.</span>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- MUTFAK ŞABLONU KAPAK KONUM EDİTÖRÜ MODALI -->
-<div class="box-modal-wrap" id="cfRoomEditorModal" onclick="if(event.target===this) closeCatalogRoomEditor()">
-  <div class="box-modal" style="max-width:980px;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-      <div>
-        <h2 style="margin:0;font-size:16px;" id="cfRoomEditorHeading">🎯 Mutfak Kapak Konum Editörü</h2>
-        <div style="font-size:12px;color:var(--muted);">Aşağıdan parça türünü seçin ve mutfak fotoğrafı üzerinde her dolap/davlumbaz yuvasının üzerine dikdörtgen çizin.</div>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('cfNewRoomImageInput').click()">🖼️ Mutfak Fotoğrafı Yükle</button>
-        <input type="file" id="cfNewRoomImageInput" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="handleCatalogNewRoomImage(this.files[0])">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="clearCatalogEditorSlots()">Tüm Kutuları Sil</button>
-        <button type="button" class="btn btn-primary btn-sm" style="width:auto;" id="btnSaveCatalogRoom" onclick="saveCatalogRoomTemplate()">💾 Şablonu Kaydet</button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="closeCatalogRoomEditor()">Kapat</button>
-      </div>
-    </div>
-
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:var(--panel-2);padding:8px 10px;border-radius:9px;border:1px solid var(--border);">
-      <div style="display:flex;align-items:center;gap:6px;">
-        <label for="cfRoomEditorName" style="font-size:11.5px;color:var(--muted);white-space:nowrap;">Şablon Adı:</label>
-        <input type="text" id="cfRoomEditorName" class="input" style="width:180px;padding:5px 8px;font-size:12px;" placeholder="ornek_mutfak_1">
-      </div>
-      <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-left:auto;">
-        <span style="font-size:11px;color:var(--muted);">Tür:</span>
-        <button type="button" class="cf-mini-btn active" data-piece="boy_kapak" onclick="setCatalogEditorPiece('boy_kapak')"><span class="cf-legend-dot" style="background:#3b82f6;"></span>Boy</button>
-        <button type="button" class="cf-mini-btn" data-piece="standart_kapak" onclick="setCatalogEditorPiece('standart_kapak')"><span class="cf-legend-dot" style="background:#10b981;"></span>Kapak</button>
-        <button type="button" class="cf-mini-btn" data-piece="camli_kapak" onclick="setCatalogEditorPiece('camli_kapak')"><span class="cf-legend-dot" style="background:#06b6d4;"></span>Camlı</button>
-        <button type="button" class="cf-mini-btn" data-piece="cekmece" onclick="setCatalogEditorPiece('cekmece')"><span class="cf-legend-dot" style="background:#f59e0b;"></span>Çekmece</button>
-        <button type="button" class="cf-mini-btn" data-piece="davlumbaz" onclick="setCatalogEditorPiece('davlumbaz')"><span class="cf-legend-dot" style="background:#ec4899;"></span>Davlumbaz</button>
-      </div>
-    </div>
-
-    <div class="cf-editor-grid">
-      <div class="box-canvas-stage" style="min-height:420px;">
-        <canvas id="cfRoomEditorCanvas" style="cursor:crosshair;max-height:62vh;max-width:100%;"></canvas>
-      </div>
-      <div style="display:grid;gap:8px;">
-        <strong style="font-size:12px;color:var(--gold);">İşaretli Kapak Yuvaları (<span id="cfEditorSlotCount">0</span>)</strong>
-        <div class="cf-editor-slots-list" id="cfEditorSlotsList"></div>
-      </div>
-    </div>
-  </div>
 </div>
 
 <!-- GÖRSEL MERKEZ ZOOM SEÇİCİ MODALI -->
@@ -4579,7 +4440,7 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.15-v15';
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.19-v16';
 const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
 const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
@@ -4625,7 +4486,6 @@ function detectStlDimensionsMm(buf, isDrawerType) {
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   let count = 0;
 
-  // Önce binary STL mi kontrol et (80 başlık + 4 byte üçgen sayısı + 50*N byte)
   const triCount = view.getUint32(80, true);
   const expectedLen = 84 + triCount * 50;
   const headerStr = new TextDecoder('ascii', { fatal: false }).decode(buf.slice(0, Math.min(256, buf.byteLength)));
@@ -4667,36 +4527,72 @@ function detectStlDimensionsMm(buf, isDrawerType) {
   if (count < 3 || !Number.isFinite(minX)) return null;
   let spans = [maxX - minX, maxY - minY, maxZ - minZ].sort((a, b) => a - b);
   if (spans[2] <= 0) return null;
-  // Metre cinsinden STL (< 4 m) gelirse mm'ye çevir; cm (10..260?) hariç standart CAD mm (80..2800) doğrudan alınır
   let factor = 1;
-  if (spans[2] > 0.08 && spans[2] < 3.5) factor = 1000;
-  else if (spans[2] >= 3.5 && spans[2] < 80) return null; // Belirsiz birim (cm vs çok küçük parça) -> kullanıcı değerini bozma
+  if (spans[2] > 0.02 && spans[2] < 3.5) factor = 1000;
+  else if (spans[2] >= 3.5 && spans[2] < 18) return null;
   spans = spans.map(s => Math.round(s * factor));
   const [dMm, midMm, longMm] = spans;
-  if (longMm < 80 || longMm > 2800 || midMm < 60) return null;
+  if (longMm < 18 || longMm > 2800 || midMm < 10) return null;
   return isDrawerType
-    ? { w: longMm, h: midMm, d: Math.max(8, Math.min(280, dMm)) }
-    : { w: midMm, h: longMm, d: Math.max(8, Math.min(280, dMm)) };
+    ? { w: longMm, h: midMm, d: Math.max(4, Math.min(280, dMm)) }
+    : { w: midMm, h: longMm, d: Math.max(4, Math.min(280, dMm)) };
 }
 
 const CF_VARIATION_TYPES = [
-  { key: 'kapak', label: 'Standart Kapak', short: 'Kapak', en: 'Cover', w: 400, h: 600, d: 18, color: '#10b981', fill: 'rgba(16,185,129,0.22)' },
-  { key: 'boy_kapak', label: 'Boy Kapak', short: 'Boy Kapak', en: 'Full Size Cover', w: 400, h: 1800, d: 18, color: '#3b82f6', fill: 'rgba(59,130,246,0.22)' },
-  { key: 'camli', label: 'Camlı Kapak', short: 'Camlı', en: 'Glazed Cover', w: 400, h: 600, d: 18, color: '#06b6d4', fill: 'rgba(6,182,212,0.24)' },
-  { key: '4karecam', label: '4 Kare Cam', short: '4 Kare Cam', en: '4-Pane Glazed', w: 400, h: 600, d: 18, color: '#06b6d4', fill: 'rgba(6,182,212,0.24)' },
-  { key: '6karecam', label: '6 Kare Cam', short: '6 Kare Cam', en: '6-Pane Glazed', w: 400, h: 600, d: 18, color: '#06b6d4', fill: 'rgba(6,182,212,0.24)' },
-  { key: '8karecam', label: '8 Kare Cam', short: '8 Kare Cam', en: '8-Pane Glazed', w: 400, h: 600, d: 18, color: '#06b6d4', fill: 'rgba(6,182,212,0.24)' },
-  { key: 'sag', label: 'Sağ Kapak', short: 'Sağ Kapak', en: 'Right Door', w: 400, h: 600, d: 18, color: '#10b981', fill: 'rgba(16,185,129,0.22)' },
-  { key: 'sol', label: 'Sol Kapak', short: 'Sol Kapak', en: 'Left Door', w: 400, h: 600, d: 18, color: '#10b981', fill: 'rgba(16,185,129,0.22)' },
-  { key: 'cekmece', label: 'Çekmece', short: 'Çekmece', en: 'Drawer', w: 400, h: 200, d: 18, color: '#f59e0b', fill: 'rgba(245,158,11,0.25)' },
-  { key: 'dar_cekmece', label: 'Dar Çekmece', short: 'Dar Çekmece', en: 'Drawer', w: 400, h: 200, d: 18, color: '#f59e0b', fill: 'rgba(245,158,11,0.25)' },
-  { key: 'davlumbaz', label: 'Davlumbaz', short: 'Davlumbaz', en: 'Range Hood Cover', w: 900, h: 720, d: 240, color: '#ec4899', fill: 'rgba(236,72,153,0.24)' },
-  { key: 'aksesuar', label: 'Detay / Rozet / Kulp', short: 'Detay', en: 'Hardware Detail', w: 160, h: 160, d: 22, color: '#a855f7', fill: 'rgba(168,85,247,0.24)' }
+  { key: 'kapak', label: 'Standart Kapak', short: 'Kapak', tr_label: 'Standart Kapak', w: 400, h: 600, d: 18 },
+  { key: 'boy_kapak', label: 'Boy Kapak', short: 'Boy Kapak', tr_label: 'Boy Kapak', w: 400, h: 1800, d: 18 },
+  { key: 'camli', label: 'Camlı Kapak', short: 'Camlı', tr_label: 'Camlı Kapak', w: 400, h: 600, d: 18 },
+  { key: '4karecam', label: '4 Kare Cam', short: '4 Kare Cam', tr_label: '4 Kare Cam', w: 400, h: 600, d: 18 },
+  { key: '6karecam', label: '6 Kare Cam', short: '6 Kare Cam', tr_label: '6 Kare Cam', w: 400, h: 600, d: 18 },
+  { key: '8karecam', label: '8 Kare Cam', short: '8 Kare Cam', tr_label: '8 Kare Cam', w: 400, h: 600, d: 18 },
+  { key: 'sag', label: 'Sağ Kapak', short: 'Sağ Kapak', tr_label: 'Sağ Kapak', w: 400, h: 600, d: 18 },
+  { key: 'sol', label: 'Sol Kapak', short: 'Sol Kapak', tr_label: 'Sol Kapak', w: 400, h: 600, d: 18 },
+  { key: 'cekmece', label: 'Çekmece', short: 'Çekmece', tr_label: 'Çekmece', w: 400, h: 200, d: 18 },
+  { key: 'dar_cekmece', label: 'Dar Çekmece', short: 'Dar Çekmece', tr_label: 'Dar Çekmece', w: 400, h: 200, d: 18 },
+  { key: 'davlumbaz', label: 'Davlumbaz', short: 'Davlumbaz', tr_label: 'Davlumbaz', w: 900, h: 720, d: 240 },
+  { key: 'rozet', label: 'Rozet', short: 'Rozet', tr_label: 'Rozet', w: 160, h: 160, d: 20 },
+  { key: 'kulp', label: 'Kulp', short: 'Kulp', tr_label: 'Kulp', w: 160, h: 48, d: 28 },
+  { key: 'aksesuar', label: 'Detay Parça', short: 'Detay', tr_label: 'Detay Parça', w: 160, h: 160, d: 22 }
 ];
 const CF_STANDARD_DOOR_KEYS = new Set(['kapak', 'camli', '4karecam', '6karecam', '8karecam', 'sag', 'sol']);
 const CF_VERTICAL_DOOR_KEYS = new Set(['kapak', 'boy_kapak', 'camli', '4karecam', '6karecam', '8karecam', 'sag', 'sol']);
 const CF_DRAWER_KEYS = new Set(['cekmece', 'dar_cekmece']);
 const CF_VAR_MAP = Object.fromEntries(CF_VARIATION_TYPES.map(v => [v.key, v]));
+
+const CF_ALL_TEMPLATES = new Set(['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'D1', 'D2']);
+const CF_TPL_LEGACY_MAP = { A: 'A1', B: 'B1', C: 'C1', D: 'D1' };
+
+function isTemplateAFamily(t) { return t === 'A1' || t === 'A2' || t === 'A3'; }
+function isCodeGridTemplate(t) { return ['B1', 'B2', 'B3', 'C2', 'D1', 'D2'].includes(t); }
+
+function defaultVariationTypeForTemplate(t) {
+  if (t === 'B1') return 'kapak';
+  if (t === 'B2') return 'boy_kapak';
+  if (t === 'B3') return 'camli';
+  if (t === 'C1' || t === 'C2') return 'davlumbaz';
+  if (t === 'D1') return 'rozet';
+  if (t === 'D2') return 'kulp';
+  return 'kapak';
+}
+
+function makeEmptyVarRow(vtype) {
+  cfVarSeq++;
+  const spec = CF_VAR_MAP[vtype] || CF_VAR_MAP.kapak;
+  return {
+    id: `v${cfVarSeq}`,
+    variation_type: vtype,
+    code: '',
+    width_mm: spec.w,
+    height_mm: spec.h,
+    depth_mm: spec.d,
+    rotate_deg: 0,
+    flip_front: false,
+    notes: '',
+    filename: '',
+    size: 0,
+    dataUrl: ''
+  };
+}
 
 function hasCatalogOrientationMismatch(v) {
   if (!v) return false;
@@ -4716,79 +4612,31 @@ window.fixCatalogVarOrientation = function (idx, silent) {
   const h = Number(row.height_mm);
   row.width_mm = h;
   row.height_mm = w;
-  if (!silent) {
-    window.renderCatalogVariationsList();
-    window.refreshLayoutEditorIfOpen();
-  }
+  if (!silent) window.renderCatalogVariationsList();
   return true;
 };
 
-// Oda editörü renk eşlemesi (eski key aliasları dahil)
-const CF_ROOM_SLOT_KEYS = ['boy_kapak', 'standart_kapak', 'camli_kapak', 'cekmece', 'davlumbaz', 'sag', 'sol', 'dar_cekmece', '4karecam', '6karecam', '8karecam'];
-const CF_ROOM_STYLE = {
-  boy_kapak: CF_VAR_MAP.boy_kapak,
-  standart_kapak: CF_VAR_MAP.kapak,
-  kapak: CF_VAR_MAP.kapak,
-  camli_kapak: CF_VAR_MAP.camli,
-  camli: CF_VAR_MAP.camli,
-  '4karecam': CF_VAR_MAP['4karecam'],
-  '6karecam': CF_VAR_MAP['6karecam'],
-  '8karecam': CF_VAR_MAP['8karecam'],
-  cekmece: CF_VAR_MAP.cekmece,
-  dar_cekmece: CF_VAR_MAP.dar_cekmece,
-  davlumbaz: CF_VAR_MAP.davlumbaz,
-  sag: CF_VAR_MAP.sag,
-  sol: CF_VAR_MAP.sol
+window.syncCatalogHandleColorState = function () {
+  const hs = document.getElementById('cfHandleStyle');
+  const hc = document.getElementById('cfHandleColor');
+  if (!hs || !hc) return;
+  const dis = hs.value === 'none';
+  hc.disabled = dis;
+  hc.style.opacity = dis ? '0.5' : '1';
 };
 
-const CF_SAFE_FONTS = ['Plus Jakarta Sans', 'Cormorant Garamond', 'Segoe UI', 'Bahnschrift', 'Georgia', 'Times New Roman', 'Trebuchet MS', 'Consolas'];
-const cfFontCss = f => {
-  const map = {
-    'Plus Jakarta Sans': '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif',
-    'Cormorant Garamond': '"Cormorant Garamond", Georgia, "Times New Roman", serif',
-    'Segoe UI': '"Segoe UI", "Plus Jakarta Sans", Arial, sans-serif',
-    'Bahnschrift': '"Bahnschrift", "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif',
-    'Georgia': 'Georgia, "Cormorant Garamond", serif',
-    'Times New Roman': '"Times New Roman", Georgia, serif',
-    'Trebuchet MS': '"Trebuchet MS", "Plus Jakarta Sans", sans-serif',
-    'Consolas': 'Consolas, monospace'
-  };
-  return map[f] || map['Plus Jakarta Sans'];
-};
-
-let cfTemplateType = 'A';
+let cfTemplateType = 'A1';
 let cfVarSeq = 4;
 let cfVariations = [
-  { id: 'v1', variation_type: 'boy_kapak', code: '', width_mm: 400, height_mm: 1800, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '', renderedUrl: '' },
-  { id: 'v2', variation_type: 'camli', code: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '', renderedUrl: '' },
-  { id: 'v3', variation_type: 'cekmece', code: '', width_mm: 400, height_mm: 200, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '', renderedUrl: '' },
-  { id: 'v4', variation_type: 'kapak', code: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '', renderedUrl: '' }
+  { id: 'v1', variation_type: 'boy_kapak', code: '', width_mm: 400, height_mm: 1800, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' },
+  { id: 'v2', variation_type: 'camli', code: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' },
+  { id: 'v3', variation_type: 'cekmece', code: '', width_mm: 400, height_mm: 200, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' },
+  { id: 'v4', variation_type: 'kapak', code: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' }
 ];
 let cfCustomHoodDataUrl = '';
 let cfCustomHoodName = '';
 let cfRoomTemplatesCache = [];
-let cfLayoutPresetsCache = [];
-let cfRenderedPiecesMap = {}; // index/id -> rendered piece url from latest Blender run
-let cfWorkingCustomLayout = null; // If user edited layout for this model
-let cfEditorSelectedElId = '';
-let cfEditorDragOp = null;
-
-const cfRoomEditorState = {
-  isNew: false,
-  roomName: '',
-  imageUrl: '',
-  imageBase64: '',
-  imgEl: null,
-  imageWidth: 864,
-  imageHeight: 1152,
-  activePiece: 'boy_kapak',
-  slots: [],
-  dragging: false,
-  startX: 0,
-  startY: 0,
-  curX: 0,
-  curY: 0
-};
+let cfPreparedSeriesCache = [];
 
 function getActiveModelCodeSafe() {
   return String(document.getElementById('cfModelCode')?.value || '').trim();
@@ -4801,102 +4649,85 @@ window.renderCatalogVariationsList = function () {
   if (cntEl) cntEl.textContent = String(cfVariations.length);
   if (secTitle) {
     const labelMap = {
-      A: `📐 Model Varyasyonları (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
-      B: `📐 Çoklu Grid Modelleri (<span id="cfVarCountBadge">${cfVariations.length}</span> / 4 model)`,
-      C: `📐 Davlumbaz 3D Modeli (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
-      D: `📐 Teknik Grid Parçaları (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`
+      A1: `📐 Model Varyasyonları (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
+      A2: `📐 Model Varyasyonları (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
+      A3: `📐 Model Varyasyonları (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
+      B1: `📐 Standart Kapaklar (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
+      B2: `📐 Boy Kapaklar (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
+      B3: `📐 Camlı Kapaklar (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
+      C1: `📐 Davlumbaz 3D Modeli (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
+      C2: `📐 Davlumbaz Modelleri (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
+      D1: `📐 Rozet Modelleri (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
+      D2: `📐 Kulp Modelleri (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`
     };
-    secTitle.innerHTML = labelMap[cfTemplateType] || labelMap.A;
+    secTitle.innerHTML = labelMap[cfTemplateType] || labelMap.A1;
   }
   if (!listEl) return;
 
   const mainCode = getActiveModelCodeSafe() || 'GK-400';
+  const isCodeMode = isCodeGridTemplate(cfTemplateType);
+  const isTechMode = cfTemplateType === 'D1' || cfTemplateType === 'D2';
+
   listEl.innerHTML = cfVariations.map((v, idx) => {
     const spec = CF_VAR_MAP[v.variation_type] || CF_VAR_MAP.kapak;
     const hasFile = Boolean(v.dataUrl || v.filename);
-    const isCodeMode = cfTemplateType === 'B' || cfTemplateType === 'D';
     return `
       <div class="cf-var-row ${hasFile ? 'has-file' : ''}" ondragover="event.preventDefault();this.style.borderColor='var(--gold)';this.style.background='rgba(245,158,11,0.08)';" ondragleave="this.style.borderColor='';this.style.background='';" ondrop="handleCatalogVarDrop(event, ${idx}, this)">
         <div class="cf-var-top">
           <strong style="font-size:11.5px;color:var(--gold);min-width:24px;">#${idx + 1}</strong>
-          <select class="select" style="flex:1;min-width:135px;padding:5px 8px;font-size:11.5px;" onchange="changeCatalogVarType(${idx}, this.value)">
+          <select class="select" style="flex:1;min-width:130px;padding:5px 8px;font-size:11.5px;" onchange="changeCatalogVarType(${idx}, this.value)">
             ${CF_VARIATION_TYPES.map(t => `<option value="${t.key}" ${v.variation_type === t.key ? 'selected' : ''}>${m7EscapeAttr(t.label)}</option>`).join('')}
           </select>
-          ${isCodeMode ? `<input type="text" class="input" style="width:92px;padding:5px 7px;font-size:11.5px;" placeholder="${m7EscapeAttr(mainCode)}" value="${m7EscapeAttr(v.code)}" oninput="updateCatalogVarField(${idx},'code',this.value)">` : ''}
-          <span style="color:var(--muted);font-size:10px;" title="Kapak veya çekmecenin yatay genişliği">En</span>
-          <input type="number" class="input" style="width:60px;padding:5px 6px;font-size:11.5px;" title="En / Genişlik (mm)" value="${Number(v.width_mm) || spec.w}" oninput="updateCatalogVarField(${idx},'width_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
+          ${isCodeMode ? `<input type="text" class="input" style="width:94px;padding:5px 7px;font-size:11.5px;" placeholder="${m7EscapeAttr(mainCode)}" value="${m7EscapeAttr(v.code)}" oninput="updateCatalogVarField(${idx},'code',this.value)">` : ''}
+          <span style="color:var(--muted);font-size:10px;">En</span>
+          <input type="number" class="input" style="width:60px;padding:5px 6px;font-size:11.5px;" value="${Number(v.width_mm) || spec.w}" oninput="updateCatalogVarField(${idx},'width_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
           <span style="color:var(--muted);font-size:11px;">×</span>
-          <span style="color:var(--muted);font-size:10px;" title="Kapak veya çekmecenin dikey yüksekliği">Boy</span>
-          <input type="number" class="input" style="width:60px;padding:5px 6px;font-size:11.5px;" title="Boy / Yükseklik (mm)" value="${Number(v.height_mm) || spec.h}" oninput="updateCatalogVarField(${idx},'height_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
+          <span style="color:var(--muted);font-size:10px;">Boy</span>
+          <input type="number" class="input" style="width:60px;padding:5px 6px;font-size:11.5px;" value="${Number(v.height_mm) || spec.h}" oninput="updateCatalogVarField(${idx},'height_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
           <span style="color:var(--muted);font-size:10.5px;">mm</span>
         </div>
 
         <div class="cf-var-sub">
-          <button type="button" class="cf-mini-btn" style="${hasFile ? 'border-color:#10b981;color:#6ee7b7;' : 'border-color:var(--gold);color:var(--gold);'}" title="Dosya seçin veya bu satıra sürükleyip bırakın" onclick="document.getElementById('cfVarFile_${idx}').click()">
-            ${hasFile ? `📐 ${m7EscapeAttr(v.filename)}` : '📐 .STL / .GLB / .OBJ / .PNG Seç'}
+          <button type="button" class="cf-mini-btn" style="${hasFile ? 'border-color:#10b981;color:#6ee7b7;' : 'border-color:var(--gold);color:var(--gold);'}" title="Dosya seçin veya sürükleyip bırakın" onclick="document.getElementById('cfVarFile_${idx}').click()">
+            ${hasFile ? `📐 ${m7EscapeAttr(v.filename)}` : '📐 .STL / .GLB / .PNG Seç'}
           </button>
           <input type="file" id="cfVarFile_${idx}" accept=".stl,.glb,.gltf,.obj,.fbx,.ply,.png,.jpg,.jpeg,.webp,.STL,.GLB,.GLTF,.OBJ,.FBX,.PLY,.PNG" style="display:none;" onchange="handleCatalogVarFile(${idx}, this.files[0])">
-          ${hasCatalogOrientationMismatch(v) ? `<button type="button" class="cf-mini-btn" style="border-color:#f59e0b;color:#fde68a;" title="En/Boy ters girilmiş görünüyor; doğru yöne çevir" onclick="fixCatalogVarOrientation(${idx})">⇄ En×Boy Düzelt</button>` : ''}
+          ${hasCatalogOrientationMismatch(v) ? `<button type="button" class="cf-mini-btn" style="border-color:#f59e0b;color:#fde68a;" onclick="fixCatalogVarOrientation(${idx})">⇄ En×Boy Düzelt</button>` : ''}
           ${hasFile && /\.stl$/i.test(v.filename || '') ? `<button type="button" class="cf-mini-btn" title="Bu STL dosyasından gerçek mm ölçüsünü oku" onclick="readCatalogVarStlDims(${idx})">📏 STL</button>` : ''}
-          ${cfTemplateType === 'D' ? `<input type="text" class="input" style="width:120px;padding:3px 6px;font-size:11px;" placeholder="Eksen / Not" value="${m7EscapeAttr(v.notes)}" oninput="updateCatalogVarField(${idx},'notes',this.value)">` : ''}
+          ${isTechMode ? `<input type="text" class="input" style="width:120px;padding:3px 6px;font-size:11px;" placeholder="Eksen / Not" value="${m7EscapeAttr(v.notes)}" oninput="updateCatalogVarField(${idx},'notes',this.value)">` : ''}
           <button type="button" class="cf-mini-btn ${v.rotate_deg ? 'active' : ''}" onclick="cycleCatalogVarRot(${idx})">↻ ${v.rotate_deg}°</button>
           <button type="button" class="cf-mini-btn ${v.flip_front ? 'active' : ''}" onclick="toggleCatalogVarFlip(${idx})">${v.flip_front ? '⇄ Ters' : '⇄ Ön'}</button>
           <div style="margin-left:auto;display:flex;gap:4px;">
-            ${idx > 0 ? `<button type="button" class="cf-mini-btn" title="Yukarı Taşı" onclick="moveCatalogVarRow(${idx},-1)">↑</button>` : ''}
+            ${idx > 0 ? `<button type="button" class="cf-mini-btn" title="Yukarı" onclick="moveCatalogVarRow(${idx},-1)">↑</button>` : ''}
             ${cfVariations.length > 1 ? `<button type="button" class="cf-mini-btn" style="color:#fca5a5;" title="Kaldır" onclick="removeCatalogVarRow(${idx})">×</button>` : ''}
           </div>
         </div>
       </div>`;
   }).join('');
 
-  populateCatalogPresetDropdown();
-  if (typeof updateCatalogTemplateActionState === 'function') {
-    updateCatalogTemplateActionState();
-  }
+  updateCatalogTemplateActionState();
 };
 
 window.addCatalogVariationRow = function (defaultType) {
-  cfVarSeq++;
-  const pickType = defaultType || (cfTemplateType === 'C' ? 'davlumbaz' : (cfTemplateType === 'D' ? 'aksesuar' : (cfVariations.length === 1 && cfTemplateType === 'A' ? '4karecam' : 'kapak')));
-  const spec = CF_VAR_MAP[pickType] || CF_VAR_MAP.kapak;
-  cfVariations.push({
-    id: `v${cfVarSeq}`,
-    variation_type: pickType,
-    code: '',
-    width_mm: spec.w,
-    height_mm: spec.h,
-    depth_mm: spec.d,
-    rotate_deg: 0,
-    flip_front: false,
-    notes: '',
-    filename: '',
-    size: 0,
-    dataUrl: '',
-    renderedUrl: ''
-  });
-  cfWorkingCustomLayout = null;
+  const fallback = defaultVariationTypeForTemplate(cfTemplateType);
+  const pickType = defaultType || (isTemplateAFamily(cfTemplateType) && cfVariations.length === 1 ? '4karecam' : fallback);
+  cfVariations.push(makeEmptyVarRow(pickType));
   window.renderCatalogVariationsList();
 };
 
-window.seedFourGridVariations = function () {
-  while (cfVariations.length < 4) {
-    cfVarSeq++;
-    const spec = cfTemplateType === 'B' ? CF_VAR_MAP.boy_kapak : CF_VAR_MAP.kapak;
-    cfVariations.push({
-      id: `v${cfVarSeq}`,
-      variation_type: cfTemplateType === 'B' ? 'boy_kapak' : 'kapak',
-      code: '',
-      width_mm: spec.w,
-      height_mm: spec.h,
-      depth_mm: spec.d,
-      rotate_deg: 0,
-      flip_front: false,
-      notes: '',
-      filename: '',
-      size: 0,
-      dataUrl: '',
-      renderedUrl: ''
-    });
+window.seedGridVariations = function (targetCount) {
+  const count = Math.max(1, Number(targetCount) || 4);
+  const vtype = defaultVariationTypeForTemplate(cfTemplateType);
+  while (cfVariations.length < count) {
+    cfVariations.push(makeEmptyVarRow(vtype));
+  }
+  while (cfVariations.length > count) {
+    const last = cfVariations[cfVariations.length - 1];
+    if (last && !last.dataUrl && !last.filename) {
+      cfVariations.pop();
+    } else {
+      break;
+    }
   }
   window.renderCatalogVariationsList();
 };
@@ -4908,12 +4739,10 @@ window.updateCatalogVarField = function (idx, field, val) {
     const n = Number(val);
     if (Number.isFinite(n) && n > 0) row.width_mm = n;
     row._customDims = true;
-    window.refreshLayoutEditorIfOpen();
   } else if (field === 'height_mm') {
     const n = Number(val);
     if (Number.isFinite(n) && n > 0) row.height_mm = n;
     row._customDims = true;
-    window.refreshLayoutEditorIfOpen();
   } else if (field === 'code' || field === 'notes') {
     row[field] = String(val ?? '');
   }
@@ -4929,7 +4758,6 @@ window.changeCatalogVarType = function (idx, newType) {
   if (!row._customDims || Number(row.height_mm) === oldSpec.h) row.height_mm = newSpec.h;
   row.depth_mm = newSpec.d;
   window.renderCatalogVariationsList();
-  refreshLayoutEditorIfOpen();
 };
 
 window.handleCatalogVarDrop = function (ev, idx, el) {
@@ -4961,31 +4789,23 @@ window.handleCatalogVarFile = async function (idx, file) {
   }
   try {
     const buf = await file.arrayBuffer();
-    if (!buf || buf.byteLength <= 0) {
-      throw new Error('Dosya içeriği boş okundu');
-    }
+    if (!buf || buf.byteLength <= 0) throw new Error('Dosya içeriği boş okundu');
     const memFile = new File([buf], cleanName, { type: file.type || 'application/octet-stream' });
     const dataUrl = await readFileAsDataUrlPromise(memFile, buf);
     row.filename = cleanName;
     row.size = buf.byteLength;
     row.dataUrl = dataUrl;
     row._rawBuf = /\.stl$/i.test(cleanName) ? buf : null;
-    if (CF_IMAGE_EXT_RE.test(cleanName)) {
-      row.renderedUrl = dataUrl;
-    } else if (/\.stl$/i.test(cleanName) && !row._customDims) {
-      // Şablon A'da ortak katalog standardı kilitlidir: Kapak/Camlı=400×600, Çekmece=400×200, Boy=400×1800 (yalnız B/C/D için ham STL ölçüsü otomatik alınır)
-      if (cfTemplateType !== 'A') {
-        const isDrawer = CF_DRAWER_KEYS.has(row.variation_type);
-        const stlDims = detectStlDimensionsMm(buf, isDrawer);
-        if (stlDims) {
-          row.width_mm = stlDims.w;
-          row.height_mm = stlDims.h;
-          row.depth_mm = stlDims.d;
-        }
+    if (!isTemplateAFamily(cfTemplateType) && /\.stl$/i.test(cleanName) && !row._customDims) {
+      const isDrawer = CF_DRAWER_KEYS.has(row.variation_type);
+      const stlDims = detectStlDimensionsMm(buf, isDrawer);
+      if (stlDims) {
+        row.width_mm = stlDims.w;
+        row.height_mm = stlDims.h;
+        row.depth_mm = stlDims.d;
       }
     }
     window.renderCatalogVariationsList();
-    refreshLayoutEditorIfOpen();
   } catch (err) {
     alert(`${cleanName} okunamadı: ${err.message}`);
   } finally {
@@ -5003,7 +4823,7 @@ window.readCatalogVarStlDims = function (idx) {
   row.height_mm = stlDims.h;
   row.depth_mm = stlDims.d;
   row._customDims = true;
-  if (cfTemplateType === 'A' && row.variation_type === 'kapak') {
+  if (isTemplateAFamily(cfTemplateType) && row.variation_type === 'kapak') {
     cfVariations.forEach((sib, sIdx) => {
       if (sIdx !== idx && !sib._customDims && CF_STANDARD_DOOR_KEYS.has(sib.variation_type)) {
         sib.width_mm = stlDims.w;
@@ -5013,7 +4833,6 @@ window.readCatalogVarStlDims = function (idx) {
     });
   }
   window.renderCatalogVariationsList();
-  window.refreshLayoutEditorIfOpen();
 };
 
 window.cycleCatalogVarRot = function (idx) {
@@ -5040,7 +4859,6 @@ window.moveCatalogVarRow = function (idx, dir) {
 window.removeCatalogVarRow = function (idx) {
   if (cfVariations.length <= 1) return;
   cfVariations.splice(idx, 1);
-  cfWorkingCustomLayout = null;
   window.renderCatalogVariationsList();
 };
 
@@ -5051,7 +4869,7 @@ window.handleCatalogHoodImageSelect = async function (file) {
     cfCustomHoodDataUrl = await readFileAsDataUrlPromise(file);
     cfCustomHoodName = file.name;
     const st = document.getElementById('cfHoodImageStatus');
-    if (st) st.innerHTML = `<span style="color:#6ee7b7;">✅ Hazır görsel seçildi: <strong>${m7EscapeAttr(file.name)}</strong> (Mutfak AI atlanır, doğrudan bu görsel konur)</span>`;
+    if (st) st.innerHTML = `<span style="color:#6ee7b7;">✅ Hazır görsel seçildi: <strong>${m7EscapeAttr(file.name)}</strong> (AI atlanır, doğrudan kullanılır)</span>`;
   } catch (err) {
     alert('Görsel yüklenemedi: ' + err.message);
   } finally {
@@ -5063,97 +4881,145 @@ window.clearCatalogCustomHoodImage = function () {
   cfCustomHoodDataUrl = '';
   cfCustomHoodName = '';
   const st = document.getElementById('cfHoodImageStatus');
-  if (st) st.textContent = 'Hazır fotoğraf yüklenmedi — seçili Davlumbaz Mutfak Şablonu kullanılacak.';
+  if (st) st.textContent = 'Hazır fotoğraf yüklenmedi — Antigravity yakın odak davlumbaz üretir.';
+};
+
+window.selectCatalogBedroomStyle = function (styleKey) {
+  const hid = document.getElementById('cfBedroomStyle');
+  if (hid && styleKey) hid.value = styleKey;
+  document.querySelectorAll('#cfBedroomCardGrid .cf-bedroom-card').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-bstyle') === styleKey);
+  });
 };
 
 function updateCatalogTemplateActionState() {
-  const isA = cfTemplateType === 'A';
-  const isB = cfTemplateType === 'B';
-  const isC = cfTemplateType === 'C';
-  const isD = cfTemplateType === 'D';
-  const needsKitchenA = isA && cfVariations.length >= 4;
-  const needsKitchen = needsKitchenA || isC;
+  const t = cfTemplateType;
+  const isBedroom = t === 'A2';
+  const isKitchenA = t === 'A1';
+  const isC1 = t === 'C1';
+  const needsAiScene = ((isKitchenA || isBedroom) && cfVariations.length >= 4) || isC1;
 
-  const pageOrderWrap = document.getElementById('cfPageOrderWrap');
+  const badgeA1 = document.getElementById('cfTplA1Badge');
+  const badgeA2 = document.getElementById('cfTplA2Badge');
+  if (badgeA1) badgeA1.textContent = (cfVariations.length < 4 && t === 'A1') ? '1 Sayfa (<4)' : '2 Sayfa';
+  if (badgeA2) badgeA2.textContent = (cfVariations.length < 4 && t === 'A2') ? '1 Sayfa (<4)' : '2 Sayfa';
+
+  const handleRow = document.getElementById('cfHandleRow');
+  if (handleRow) handleRow.style.display = (t === 'A1' || t === 'A2' || t === 'C1') ? 'grid' : 'none';
+
   const roomWrap = document.getElementById('cfRoomControlsWrap');
+  const kInsp = document.getElementById('cfKitchenInspWrap');
+  const bInsp = document.getElementById('cfBedroomInspWrap');
   const nonRoomHint = document.getElementById('cfNonRoomHint');
   const nonRoomTitle = document.getElementById('cfNonRoomHintTitle');
   const nonRoomBody = document.getElementById('cfNonRoomHintBody');
   const aiBtn = document.getElementById('btnCfRunSingle');
   const previewBtn = document.getElementById('btnCfPreview3d');
-  const badgeA = document.getElementById('cfTplABadge');
 
-  if (badgeA) {
-    badgeA.textContent = (cfVariations.length < 4) ? '1 Kare Sayfa (<4)' : '2 Kare Sayfa';
-    badgeA.className = `fix-badge ${(cfVariations.length >= 4) ? 'ok' : ''}`;
-  }
-  if (pageOrderWrap) pageOrderWrap.style.display = needsKitchenA ? 'block' : 'none';
-  if (roomWrap) roomWrap.style.display = needsKitchen ? 'grid' : 'none';
+  if (roomWrap) roomWrap.style.display = needsAiScene ? 'grid' : 'none';
+  if (kInsp) kInsp.style.display = (needsAiScene && !isBedroom) ? 'grid' : 'none';
+  if (bInsp) bInsp.style.display = (needsAiScene && isBedroom) ? 'grid' : 'none';
+
   if (nonRoomHint) {
-    nonRoomHint.style.display = needsKitchen ? 'none' : 'block';
-    if (isA && cfVariations.length < 4) {
-      if (nonRoomTitle) nonRoomTitle.textContent = '📐 Tek Sayfa Kare PDF (Şablon A — 4\'ten Az Varyasyon)';
-      if (nonRoomBody) nonRoomBody.textContent = `Şu anda ${cfVariations.length} varyasyon bulunuyor. 4 veya daha fazla varyasyon eklendiğinde 2. sayfada Antigravity ile sıfırdan mutfak sahnesi üretimi otomatik açılır.`;
-    } else if (isB || isD) {
-      if (nonRoomTitle) nonRoomTitle.textContent = '📐 Tek Sayfa Kare PDF Modu';
-      if (nonRoomBody) nonRoomBody.textContent = 'Seçilen şablonda mutfak sahnesi bulunmaz; eklediğiniz tüm parçalar Blender ile şeffaf 3B stüdyo PNG\'si olarak üretilir ve milimetrik ölçü oranlarıyla kare PDF sayfasına yerleştirilir.';
+    nonRoomHint.style.display = needsAiScene ? 'none' : 'block';
+    if ((isKitchenA || isBedroom) && cfVariations.length < 4) {
+      if (nonRoomTitle) nonRoomTitle.textContent = `📐 Tek Sayfa Modu (Şablon ${t} — 4'ten Az Varyasyon)`;
+      if (nonRoomBody) nonRoomBody.textContent = `Şu anda ${cfVariations.length} varyasyon var. 4+ varyasyon eklendiğinde 2. sayfada ${isBedroom ? 'Yatak Odası' : 'Mutfak'} sunum görseli otomatik açılır.`;
+    } else if (t === 'A3') {
+      if (nonRoomTitle) nonRoomTitle.textContent = '📐 Şablon A3 • Örnek Mekan Görselsiz Tek Sayfa';
+      if (nonRoomBody) nonRoomBody.textContent = 'Yalnızca 1. sayfa kapak varyasyonları Blender 3B + ComfyUI stüdyo ışığıyla yüksek kaliteli kare PDF olarak üretilir (Antigravity kullanmaz).';
+    } else if (t === 'C2') {
+      if (nonRoomTitle) nonRoomTitle.textContent = "📐 Şablon C2 • Mutfaksız 4'lü / 5'li Davlumbaz Grid";
+      if (nonRoomBody) nonRoomBody.textContent = 'Eklenen davlumbaz modelleri örnek mutfak sahnesi olmadan yan yana sıralanıp kare PDF olarak üretilir.';
+    } else {
+      if (nonRoomTitle) nonRoomTitle.textContent = `📐 Şablon ${t} • Tek Sayfa Kare PDF`;
+      if (nonRoomBody) nonRoomBody.textContent = 'Eklediğiniz tüm parçalar Blender 3B + ComfyUI stüdyo ışığıyla üretilip tek kare sayfaya yerleştirilir (Antigravity kotası harcamaz).';
     }
   }
+
   if (aiBtn) {
-    aiBtn.innerHTML = needsKitchen
-      ? '🚀 Üret (Blender 3B + Antigravity Mutfak + Kare PDF)'
-      : `🚀 Üret (Blender 3B + Şablon ${cfTemplateType} 1 Sayfa Kare PDF)`;
-    aiBtn.style.display = 'inline-flex';
+    if (isBedroom && needsAiScene) {
+      aiBtn.innerHTML = '🚀 Üret (Blender 3B + Antigravity Yatak Odası + 2 Sayfa PDF)';
+    } else if (isKitchenA && needsAiScene) {
+      aiBtn.innerHTML = '🚀 Üret (Blender 3B + Antigravity Mutfak + 2 Sayfa PDF)';
+    } else if (isC1) {
+      aiBtn.innerHTML = '🚀 Üret (Blender 3B + Davlumbaz Mutfak + 1 Sayfa PDF)';
+    } else {
+      aiBtn.innerHTML = `🚀 Üret (Blender 3B + Şablon ${t} Kare PDF)`;
+    }
   }
   if (previewBtn) {
-    previewBtn.style.display = needsKitchen ? 'inline-flex' : 'none';
+    previewBtn.style.display = needsAiScene ? 'inline-flex' : 'none';
   }
 }
 
-window.selectCatalogTemplateType = function (tpl) {
-  cfTemplateType = ['A', 'B', 'C', 'D'].includes(tpl) ? tpl : 'A';
-  cfWorkingCustomLayout = null;
+window.selectCatalogTemplateType = function (rawTpl) {
+  const up = String(rawTpl || 'A1').toUpperCase();
+  const mapped = CF_TPL_LEGACY_MAP[up] || up;
+  cfTemplateType = CF_ALL_TEMPLATES.has(mapped) ? mapped : 'A1';
+
   document.querySelectorAll('#cfTemplateCards .cf-tpl-card').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-tpl') === cfTemplateType);
   });
 
-  const isA = cfTemplateType === 'A';
-  const isB = cfTemplateType === 'B';
-  const isC = cfTemplateType === 'C';
-  const isD = cfTemplateType === 'D';
+  const t = cfTemplateType;
+  const isC1 = t === 'C1';
+  const isTech = t === 'D1' || t === 'D2';
+  const isMultiGrid45 = ['B1', 'B2', 'B3', 'C2'].includes(t);
 
-  const handleWrap = document.getElementById('cfHandleStyleWrap');
-  const handleColorWrap = document.getElementById('cfHandleColorWrap');
   const compatWrap = document.getElementById('cfCompatibleWrap');
   const notesWrap = document.getElementById('cfNotesWrap');
-  const add4Btn = document.getElementById('btnCfAdd4Models');
-  const hoodUploadWrap = document.getElementById('cfCustomHoodUploadWrap');
-  const roomLabel = document.getElementById('cfRoomSelectLabel');
-
-  if (handleWrap) handleWrap.style.display = (isA || isC) ? 'block' : 'none';
-  if (handleColorWrap) handleColorWrap.style.display = (isA || isC) ? 'block' : 'none';
-  if (compatWrap) compatWrap.style.display = (isC || isD) ? 'block' : 'none';
-  if (notesWrap) notesWrap.style.display = (isC || isD) ? 'block' : 'none';
   const metaExtraWrap = document.getElementById('cfMetaExtraWrap');
-  if (metaExtraWrap) metaExtraWrap.style.display = (isC || isD) ? 'grid' : 'none';
-  if (add4Btn) add4Btn.style.display = isB ? 'inline-block' : 'none';
-  if (hoodUploadWrap) hoodUploadWrap.style.display = isC ? 'block' : 'none';
-  const islandWrap = document.getElementById('cfKitchenIslandWrap');
-  if (islandWrap) islandWrap.style.display = isC ? 'none' : 'block';
-  if (roomLabel) {
-    roomLabel.textContent = isC
-      ? '🏠 Yakın Odak Davlumbaz Atmosferi (Antigravity Sıfırdan Üretir)'
-      : '🏠 2. Sayfa Mutfak Tarzı / İlhamı Seçin (Antigravity Sıfırdan Üretir)';
-  }
-  updateCatalogTemplateActionState();
+  if (compatWrap) compatWrap.style.display = isC1 ? 'block' : 'none';
+  if (notesWrap) notesWrap.style.display = (isC1 || isTech) ? 'block' : 'none';
+  if (metaExtraWrap) metaExtraWrap.style.display = (isC1 || isTech) ? 'grid' : 'none';
 
-  // Şablona uygun varsayılan mutfak seçimi
-  if (isC) {
-    window.selectCatalogRoomTemplate('davlumbaz_odak_mutfak');
-    if (cfVariations.length === 1 && !cfVariations[0].dataUrl && cfVariations[0].variation_type === 'kapak') {
-      window.changeCatalogVarType(0, 'davlumbaz');
+  const seed4 = document.getElementById('btnCfSeed4');
+  const seed5 = document.getElementById('btnCfSeed5');
+  if (seed4) seed4.style.display = isMultiGrid45 ? 'inline-block' : 'none';
+  if (seed5) seed5.style.display = isMultiGrid45 ? 'inline-block' : 'none';
+
+  const hoodUploadWrap = document.getElementById('cfCustomHoodUploadWrap');
+  if (hoodUploadWrap) hoodUploadWrap.style.display = isC1 ? 'block' : 'none';
+  const islandWrap = document.getElementById('cfKitchenIslandWrap');
+  if (islandWrap) islandWrap.style.display = isC1 ? 'none' : 'block';
+  const roomLabel = document.getElementById('cfRoomSelectLabel');
+  if (roomLabel) {
+    roomLabel.textContent = isC1
+      ? '🏠 Yakın Odak Davlumbaz Atmosferi'
+      : '🏠 2. Sayfa Mutfak Tarzı / İlhamı Seçin';
+  }
+
+  const mcLbl = document.getElementById('cfModelCodeLabel');
+  if (mcLbl) {
+    mcLbl.textContent = isCodeGridTemplate(t)
+      ? 'Sayfa / Set Kodu * (Örn: SET-01 veya GK-400)'
+      : 'Model Kodu * (Örn: GK-400)';
+  }
+
+  const anyUploaded = cfVariations.some(v => Boolean(v.dataUrl || v.filename));
+  if (!anyUploaded) {
+    if (t === 'C1') {
+      cfVariations = [makeEmptyVarRow('davlumbaz')];
+    } else if (isMultiGrid45 || isTech) {
+      const defVt = defaultVariationTypeForTemplate(t);
+      cfVariations = Array.from({ length: 4 }, () => makeEmptyVarRow(defVt));
+    } else if (isTemplateAFamily(t)) {
+      const hasAStarter = cfVariations.length === 4 && cfVariations.some(v => v.variation_type === 'boy_kapak');
+      if (!hasAStarter) {
+        cfVariations = [
+          makeEmptyVarRow('boy_kapak'),
+          makeEmptyVarRow('camli'),
+          makeEmptyVarRow('cekmece'),
+          makeEmptyVarRow('kapak')
+        ];
+      }
     }
-  } else if (isA) {
+  }
+
+  if (isC1) {
+    window.selectCatalogRoomTemplate('davlumbaz_odak_mutfak');
+  } else if (t === 'A1') {
     const selRoom = document.getElementById('cfRoomTemplate');
     if (selRoom && (selRoom.value === 'davlumbaz_odak_mutfak' || selRoom.value === 'modern_ada_mutfak')) {
       window.selectCatalogRoomTemplate('mutfak_01_ada_vitrin');
@@ -5162,95 +5028,16 @@ window.selectCatalogTemplateType = function (tpl) {
     }
   }
 
-  populateCatalogPresetDropdown();
+  window.syncCatalogHandleColorState();
   window.renderCatalogVariationsList();
 };
 
-function populateCatalogPresetDropdown() {
-  const sel = document.getElementById('cfLayoutPreset');
-  if (!sel) return;
-  const n = cfVariations.length;
-  const vSet = new Set(cfVariations.map(v => v.variation_type));
-  const hasTallOrDrawer = vSet.has('boy_kapak') || vSet.has('cekmece') || vSet.has('dar_cekmece');
-  const matching = cfLayoutPresetsCache.filter(p => String(p.template_type || 'A').toUpperCase() === cfTemplateType);
-  const others = cfLayoutPresetsCache.filter(p => String(p.template_type || 'A').toUpperCase() !== cfTemplateType);
-
-  const rankPreset = p => {
-    let score = Math.abs(Number(p.recommended_count || 0) - n) * 10;
-    if (cfTemplateType === 'A' && n <= 3 && !vSet.has('boy_kapak') && p.id === 'a_2li_klasik') {
-      score -= 8;
-    } else if (cfTemplateType === 'A' && n === 4) {
-      if (!hasTallOrDrawer && p.id === 'a_4lu_varyasyon_yan_yana') score -= 5;
-      if (hasTallOrDrawer && p.id === 'a_4lu_standart') score -= 5;
-    } else if (cfTemplateType === 'A' && n >= 6 && p.id === 'a_6li_varyasyon_grup') {
-      score -= 8;
-    }
-    return score;
-  };
-
-  const sorted = [
-    ...matching.sort((a, b) => rankPreset(a) - rankPreset(b)),
-    ...others
-  ];
-
-  if (!sorted.length) return;
-  const prev = sel.value;
-  sel.innerHTML = sorted.map((p, sIdx) => {
-    const isTop = String(p.template_type || 'A').toUpperCase() === cfTemplateType && sIdx === 0;
-    const isExact = isTop || (String(p.template_type || 'A').toUpperCase() === cfTemplateType && Number(p.recommended_count || 0) === n);
-    const prefix = isExact ? '✨ ' : (String(p.template_type || 'A').toUpperCase() === cfTemplateType ? '📐 ' : '📎 ');
-    const badge = isTop ? ' (Önerilen)' : (isExact ? ' (Tam Uyumlu)' : '');
-    return `<option value="${m7EscapeAttr(p.id)}">${prefix}${m7EscapeAttr(p.name || p.id)}${badge}</option>`;
-  }).join('');
-
-  const topMatchingId = matching.length ? matching[0].id : '';
-  const shouldKeepPrev = prev && matching.some(p => p.id === prev)
-    && !(!hasTallOrDrawer && n === 4 && prev === 'a_4lu_standart')
-    && !(n >= 6 && prev !== 'a_6li_varyasyon_grup' && topMatchingId === 'a_6li_varyasyon_grup');
-  if (shouldKeepPrev) {
-    sel.value = prev;
-  } else if (matching.length) {
-    sel.value = matching[0].id;
-  }
-}
-
-window.onCatalogPresetChange = function () {
-  cfWorkingCustomLayout = null;
-  refreshLayoutEditorIfOpen();
-};
-
-async function loadDefaultRemoteLayoutPresets() {
-  const ids = [
-    'a_2li_klasik',
-    'a_4lu_varyasyon_yan_yana',
-    'a_4lu_standart',
-    'a_5li_genis',
-    'a_6li_varyasyon_grup',
-    'b_4lu_model_grid',
-    'c_davlumbaz_odak',
-    'd_teknik_aksesuar_grid'
-  ];
-  const out = [];
-  for (const id of ids) {
-    try {
-      const r = await fetch(`/catalog-factory/templates/layouts/${id}.json`, { cache: 'no-store' });
-      if (r.ok) out.push(await r.json());
-    } catch (_e) {}
-  }
-  cfLayoutPresetsCache = out;
-  populateCatalogPresetDropdown();
-}
-
 function readCatalogFormMeta() {
   const modelCode = getActiveModelCodeSafe();
-  const seriesGroup = String(document.getElementById('cfSeriesGroup')?.value || 'Standart Seri').trim();
-  const seriesName = String(document.getElementById('cfSeriesName')?.value || '').trim();
+  const seriesName = String(document.getElementById('cfSeriesName')?.value || 'Standart Seri').trim();
   const colorName = String(document.getElementById('cfColorName')?.value || 'soft gri').trim();
   const colorHex = String(document.getElementById('cfColorHexText')?.value || '#D8DCE0').trim();
-  const roomTemplate = String(document.getElementById('cfRoomTemplate')?.value || 'modern_ada_mutfak').trim();
-  const layoutPreset = String(document.getElementById('cfLayoutPreset')?.value || 'a_4lu_standart').trim();
-  const pageOrder = String(document.getElementById('cfPageOrder')?.value || 'variations_first').trim();
-  const pageStartNumber = parseInt(document.getElementById('cfPageStart')?.value || '6', 10) || 6;
+  const roomTemplate = String(document.getElementById('cfRoomTemplate')?.value || 'mutfak_01_ada_vitrin').trim();
   const handleStyle = String(document.getElementById('cfHandleStyle')?.value || 'none').trim();
   const handleColor = String(document.getElementById('cfHandleColor')?.value || 'brushed_gold').trim();
   const compatibleDoors = String(document.getElementById('cfCompatibleDoors')?.value || '').trim();
@@ -5259,6 +5046,11 @@ function readCatalogFormMeta() {
   const kitchenIsland = String(document.getElementById('cfKitchenIsland')?.value || 'with_island').trim();
   const kitchenAtmosphere = String(document.getElementById('cfKitchenAtmosphere')?.value || 'daylight_warm').trim();
   const kitchenCustomPrompt = String(document.getElementById('cfKitchenCustomPrompt')?.value || '').trim();
+  const bedroomStyle = String(document.getElementById('cfBedroomStyle')?.value || 'butik_gardrop').trim();
+  const bedroomCamera = String(document.getElementById('cfBedroomCamera')?.value || 'front').trim();
+  const bedroomIsland = String(document.getElementById('cfBedroomIsland')?.value || 'with_island').trim();
+  const bedroomAtmosphere = String(document.getElementById('cfBedroomAtmosphere')?.value || 'daylight_warm').trim();
+  const bedroomCustomPrompt = String(document.getElementById('cfBedroomCustomPrompt')?.value || '').trim();
   const force = Boolean(document.getElementById('cfForce')?.checked);
   const finishes = {
     parlak: Boolean(document.getElementById('cfFinishParlak')?.checked),
@@ -5267,15 +5059,12 @@ function readCatalogFormMeta() {
   };
   return {
     templateType: cfTemplateType,
-    layoutPreset,
-    pageOrder,
     modelCode,
-    seriesGroup,
+    seriesGroup: seriesName,
     seriesName,
     colorName,
     colorHex,
     roomTemplate,
-    pageStartNumber,
     handleStyle,
     handleColor,
     compatibleDoors,
@@ -5284,683 +5073,15 @@ function readCatalogFormMeta() {
     kitchenIsland,
     kitchenAtmosphere,
     kitchenCustomPrompt,
+    bedroomStyle,
+    bedroomCamera,
+    bedroomIsland,
+    bedroomAtmosphere,
+    bedroomCustomPrompt,
     force,
     finishes
   };
 }
-
-// ============================================================
-// KARE SAYFA WYSIWYG DÜZEN EDİTÖRÜ & ALT ŞABLON TASARIMCISI
-// ============================================================
-function ensureSlotsInLayoutCopy(layoutObj) {
-  const copy = JSON.parse(JSON.stringify(layoutObj));
-  let elements = Array.isArray(copy.elements) ? copy.elements : [];
-  const usedSlots = new Set(elements.filter(e => e.kind === 'piece_slot').map(e => Number(e.slot_index)));
-  const missing = cfVariations.map((v, idx) => idx).filter(idx => !usedSlots.has(idx));
-  if (!missing.length) {
-    copy.elements = elements;
-    return copy;
-  }
-  const isGrid = cfTemplateType === 'B' || cfTemplateType === 'D';
-  if (cfTemplateType === 'A') {
-    const nonSlots = elements.filter(e => e.kind !== 'piece_slot');
-    const baseStyle = elements.find(e => e.kind === 'piece_slot') || {};
-    const topIdxs = [];
-    const botIdxs = [];
-    cfVariations.forEach((v, idx) => {
-      const vt = v.variation_type || '';
-      const wm = Number(v.width_mm) || 400;
-      const hm = Number(v.height_mm) || 600;
-      if (vt === 'cekmece' || vt === 'dar_cekmece' || vt === 'aksesuar' || wm > hm * 1.15) {
-        botIdxs.push(idx);
-      } else {
-        topIdxs.push(idx);
-      }
-    });
-    if (!botIdxs.length && topIdxs.length > 4) {
-      const splitAt = Math.ceil(topIdxs.length / 2);
-      botIdxs.push(...topIdxs.splice(splitAt));
-    } else if (!topIdxs.length && botIdxs.length > 3) {
-      const splitAt = Math.ceil(botIdxs.length / 2);
-      topIdxs.push(...botIdxs.splice(0, splitAt));
-    }
-    const rebuilt = [];
-    const layoutRow = (idxs, yTop, rowH, valign) => {
-      const cnt = Math.max(1, idxs.length);
-      const marginX = cnt >= 3 ? 0.055 : 0.14;
-      const gapX = cnt <= 5 ? 0.025 : 0.016;
-      const sw = Math.max(0.11, (1.0 - 2.0 * marginX - gapX * (cnt - 1)) / cnt);
-      idxs.forEach((sIdx, cIdx) => {
-        rebuilt.push({
-          id: `slot_${sIdx}`,
-          kind: 'piece_slot',
-          slot_index: sIdx,
-          x: Number((marginX + cIdx * (sw + gapX)).toFixed(4)),
-          y: Number(yTop.toFixed(4)),
-          w: Number(sw.toFixed(4)),
-          h: Number(rowH.toFixed(4)),
-          valign,
-          callout_side: baseStyle.callout_side || 'bottom',
-          callout_mode: baseStyle.callout_mode || 'bracket_en',
-          callout_angle: baseStyle.callout_angle || 0,
-          font_family: baseStyle.font_family || 'Segoe UI',
-          font_size_pt: baseStyle.font_size_pt || 8.2,
-          color: baseStyle.color || '#0F172A',
-          visible: true
-        });
-      });
-    };
-    if (topIdxs.length && botIdxs.length) {
-      layoutRow(topIdxs, 0.14, 0.43, 'bottom');
-      layoutRow(botIdxs, 0.655, 0.165, 'center');
-    } else if (topIdxs.length) {
-      layoutRow(topIdxs, 0.15, 0.60, 'bottom');
-    } else {
-      layoutRow(botIdxs, 0.25, 0.40, 'center');
-    }
-    copy.elements = [...nonSlots, ...rebuilt];
-    return copy;
-  }
-
-  const cols = cfTemplateType === 'B' ? 4 : 3;
-  const maxBot = elements.filter(e => e.kind === 'piece_slot').reduce((m, e) => Math.max(m, Number(e.y || 0) + Number(e.h || 0)), 0.14);
-  const startY = Math.max(0.16, Math.min(0.70, maxBot + 0.04));
-  missing.forEach((idx, k) => {
-    const row = Math.floor(k / cols);
-    const col = k % cols;
-    const x = isGrid ? (0.06 + col * 0.23) : Math.min(0.72, 0.06 + col * 0.23);
-    const y = Math.min(0.76, startY + row * 0.20);
-    elements.push({
-      id: `slot_${idx}`,
-      kind: 'piece_slot',
-      slot_index: idx,
-      x: Number(x.toFixed(4)),
-      y: Number(y.toFixed(4)),
-      w: cfTemplateType === 'B' ? 0.20 : 0.22,
-      h: 0.17,
-      valign: 'bottom',
-      callout_side: 'bottom',
-      callout_mode: isGrid ? 'code_dim' : 'bracket_en',
-      callout_angle: 0,
-      font_family: cfTemplateType === 'D' ? 'Consolas' : 'Segoe UI',
-      font_size_pt: 8.5,
-      color: '#0F172A',
-      visible: true
-    });
-  });
-  copy.elements = elements;
-  return copy;
-}
-
-function applySemanticSlotMappingJs(layoutObj, varsList) {
-  if (!layoutObj || !Array.isArray(layoutObj.elements) || !Array.isArray(varsList) || !varsList.length) return;
-  const roleSlots = layoutObj.elements.filter(e => e && e.kind === 'piece_slot' && e.slot_role);
-  if (!roleSlots.length) return;
-  const matchesRole = (v, role) => {
-    const vt = String(v?.variation_type || '').toLowerCase();
-    if (role === 'boy_kapak') return vt === 'boy_kapak';
-    if (role === 'glazed') return vt.includes('cam');
-    if (role === 'drawer') return vt === 'cekmece' || vt === 'dar_cekmece';
-    if (role === 'standard') return vt === 'kapak' || vt === 'standart_kapak' || vt === 'sag' || vt === 'sol';
-    return false;
-  };
-  const used = new Set();
-  const assigned = new Map();
-  roleSlots.forEach(sl => {
-    for (let i = 0; i < varsList.length; i++) {
-      if (!used.has(i) && matchesRole(varsList[i], sl.slot_role)) {
-        assigned.set(sl.id, i);
-        used.add(i);
-        break;
-      }
-    }
-  });
-  roleSlots.forEach(sl => {
-    if (!assigned.has(sl.id)) {
-      for (let i = 0; i < varsList.length; i++) {
-        if (!used.has(i)) {
-          assigned.set(sl.id, i);
-          used.add(i);
-          break;
-        }
-      }
-    }
-    if (assigned.has(sl.id)) sl.slot_index = assigned.get(sl.id);
-  });
-}
-
-function getOrBuildWorkingLayout() {
-  if (!cfWorkingCustomLayout || !Array.isArray(cfWorkingCustomLayout.elements)) {
-    const presetId = document.getElementById('cfLayoutPreset')?.value || 'a_4lu_standart';
-    const base = cfLayoutPresetsCache.find(p => p.id === presetId) || cfLayoutPresetsCache[0] || {
-      id: 'ozel', name: 'Yeni Alt Şablon', template_type: cfTemplateType, background_style: cfTemplateType === 'D' ? 'technical_grid' : 'clean_white', background_color: '#FFFFFF', elements: []
-    };
-    cfWorkingCustomLayout = JSON.parse(JSON.stringify(base));
-    applySemanticSlotMappingJs(cfWorkingCustomLayout, cfVariations);
-  }
-  // Eksik varyasyon slotlarını doğrudan cfWorkingCustomLayout içine kalıcı ekle (klonlayıp atma!)
-  cfWorkingCustomLayout = ensureSlotsInLayoutCopy(cfWorkingCustomLayout);
-  return cfWorkingCustomLayout;
-}
-
-function describeElementShort(el) {
-  if (el.kind === 'piece_slot') {
-    const v = cfVariations[Number(el.slot_index)];
-    const spec = v ? (CF_VAR_MAP[v.variation_type] || CF_VAR_MAP.kapak) : null;
-    return `Parça #${Number(el.slot_index) + 1}${spec ? ' (' + spec.short + ')' : ''}`;
-  }
-  if (el.kind === 'color_swatch') return 'Renk Kutusu';
-  if (el.kind === 'finishes_box') return 'Yüzey Seçenekleri';
-  if (el.kind === 'divider') return 'Ayırıcı Çizgi';
-  if (el.kind === 'image') return el.source === 'logo' ? 'Logo' : 'Mutfak / Davlumbaz Görseli';
-  const names = {
-    model_code: 'Model Kodu',
-    series_name: 'Seri Adı',
-    series_group: 'Seri Grubu',
-    disclaimer: 'Dipnot',
-    compatible_doors: 'Uyumlu Kapaklar',
-    notes: 'Teknik Not',
-    brand: 'Marka Adı',
-    page_no: 'Sayfa No',
-    custom: 'Özel Metin'
-  };
-  return names[el.field] || el.id;
-}
-
-function computeEditorScale() {
-  const wrap = document.getElementById('cfLeStageWrap');
-  if (!wrap) return 0.68;
-  const availW = Math.max(340, wrap.clientWidth - 28);
-  const availH = Math.max(340, Math.min(window.innerHeight * 0.68, availW));
-  return Math.min(0.86, Math.min(availW, availH) / 794);
-}
-
-window.refreshLayoutEditorIfOpen = function refreshLayoutEditorIfOpen() {
-  const modal = document.getElementById('cfLayoutEditorModal');
-  if (modal && modal.classList.contains('open')) {
-    renderLayoutEditorStage();
-  }
-};
-
-function computeEditorSlotProportions(layout) {
-  const result = {};
-  if (!layout || layout.proportional_mm === false) return result;
-  const pairs = [];
-  (layout.elements || []).forEach(el => {
-    if (!el || el.kind !== 'piece_slot' || el.visible === false) return;
-    const sIdx = Number(el.slot_index || 0);
-    const v = cfVariations[sIdx];
-    if (!v) return;
-    const spec = CF_VAR_MAP[v.variation_type] || CF_VAR_MAP.kapak;
-    const wm = Math.max(10, Number(v.width_mm) || spec.w);
-    const hm = Math.max(10, Number(v.height_mm) || spec.h);
-    const sw = Math.max(0.02, Number(el.w) || 0.2);
-    const sh = Math.max(0.02, Number(el.h) || 0.2);
-    pairs.push({ sIdx, sw, sh, wm, hm, valign: el.valign || '' });
-  });
-  if (!pairs.length) return result;
-
-  const allScales = pairs.map(p => Math.min(p.sw / p.wm, p.sh / p.hm));
-  const normalScales = pairs.filter(p => !(p.hm >= 1750 && p.sh < 0.35)).map(p => Math.min(p.sw / p.wm, p.sh / p.hm));
-  const uniformS = normalScales.length ? Math.min(...normalScales) : Math.min(...allScales);
-
-  pairs.forEach(p => {
-    const itemS = Math.min(uniformS, p.sw / p.wm, p.sh / p.hm);
-    const wPct = Math.max(8, Math.min(100, ((itemS * p.wm) / p.sw) * 100));
-    const hPct = Math.max(8, Math.min(100, ((itemS * p.hm) / p.sh) * 100));
-    result[p.sIdx] = { wPct, hPct, valign: p.valign || 'center' };
-  });
-  return result;
-}
-
-function renderLayoutEditorStage() {
-  const layout = getOrBuildWorkingLayout();
-  const page = document.getElementById('cfLePageCanvas');
-  const scaler = document.getElementById('cfLeScaler');
-  const chipsEl = document.getElementById('cfLeElementsChips');
-  if (!page || !scaler) return;
-  const slotPropsMap = computeEditorSlotProportions(layout);
-
-  const scale = computeEditorScale();
-  scaler.style.width = `${Math.round(794 * scale)}px`;
-  scaler.style.height = `${Math.round(794 * scale)}px`;
-  page.style.transform = `scale(${scale})`;
-  page.className = `cf-le-page ${layout.background_style === 'technical_grid' ? 'tech-grid-bg' : ''}`;
-  page.style.backgroundColor = layout.background_color || '#FFFFFF';
-
-  const form = readCatalogFormMeta();
-  const formPageNo = form.templateType === 'A' && form.pageOrder === 'kitchen_first'
-    ? form.pageStartNumber + 1
-    : form.pageStartNumber;
-
-  // Rehber çizgileri koru
-  page.innerHTML = `<div class="cf-le-guide-x" id="cfLeGuideX"></div><div class="cf-le-guide-y" id="cfLeGuideY"></div>`;
-
-  (layout.elements || []).forEach(el => {
-    const hidden = el.visible === false;
-    const div = document.createElement('div');
-    div.className = `cf-le-el ${cfEditorSelectedElId === el.id ? 'selected' : ''}`;
-    div.dataset.elId = el.id;
-    div.style.left = `${(Number(el.x || 0) * 100).toFixed(3)}%`;
-    div.style.top = `${(Number(el.y || 0) * 100).toFixed(3)}%`;
-    div.style.width = `${(Number(el.w || 0.2) * 100).toFixed(3)}%`;
-    div.style.height = `${(Number(el.h || 0.1) * 100).toFixed(3)}%`;
-    if (el.rotate_deg) div.style.transform = `rotate(${el.rotate_deg}deg)`;
-    div.style.transformOrigin = 'center center';
-    if (hidden) div.style.opacity = '0.24';
-
-    if (el.kind === 'divider') {
-      div.style.background = el.color || '#E2E8F0';
-    } else if (el.kind === 'text') {
-      let txt = '';
-      if (el.field === 'model_code') txt = form.modelCode || 'GK-400';
-      else if (el.field === 'series_name') txt = form.seriesName || form.modelCode || 'standart seri';
-      else if (el.field === 'series_group') txt = form.seriesGroup || 'Standart Seri';
-      else if (el.field === 'disclaimer') txt = 'Bütün modellerimize lake ve membran uygulanmaktadır.';
-      else if (el.field === 'compatible_doors') txt = form.compatibleDoors ? `Uyumlu Kapaklar: ${form.compatibleDoors}` : 'Uyumlu Kapaklar: GK-400';
-      else if (el.field === 'notes') txt = form.notes || 'Teknik detay notu';
-      else if (el.field === 'brand') txt = 'GLOBAL KAPAK ve MOBİLYA';
-      else if (el.field === 'page_no') txt = String(formPageNo).padStart(2, '0');
-      else txt = el.custom_text || 'Özel Metin';
-
-      if (el.text_transform === 'uppercase') txt = txt.toUpperCase();
-      else if (el.text_transform === 'lowercase') txt = txt.toLowerCase();
-
-      div.style.display = 'flex';
-      div.style.alignItems = 'center';
-      div.style.justifyContent = { left: 'flex-start', center: 'center', right: 'flex-end' }[el.text_align || 'left'] || 'flex-start';
-      div.style.textAlign = el.text_align || 'left';
-      div.style.fontFamily = cfFontCss(el.font_family);
-      div.style.fontSize = `${el.font_size_pt || 10}pt`;
-      div.style.fontWeight = String(el.font_weight || 600);
-      div.style.color = el.color || '#0F172A';
-      div.style.background = el.bg_color || 'transparent';
-      if (el.border_radius_mm) div.style.borderRadius = `${el.border_radius_mm}mm`;
-      if (el.bg_color && el.bg_color !== 'transparent') div.style.padding = '3px 8px';
-      if (el.letter_spacing_em) div.style.letterSpacing = `${el.letter_spacing_em}em`;
-      div.innerHTML = `<span>${m7EscapeAttr(txt)}</span>`;
-    } else if (el.kind === 'color_swatch') {
-      div.style.display = 'flex';
-      div.style.alignItems = 'center';
-      div.style.gap = '9px';
-      div.style.fontFamily = cfFontCss(el.font_family);
-      div.style.fontSize = `${el.font_size_pt || 10.5}pt`;
-      div.style.fontWeight = String(el.font_weight || 700);
-      div.style.color = el.color || '#334155';
-      div.innerHTML = `<span style="width:20px;height:20px;border-radius:4px;border:1.2px solid #94A3B8;background:${m7EscapeAttr(form.colorHex)};flex-shrink:0;"></span><span>${m7EscapeAttr((form.colorName || 'soft gri').toLowerCase())}</span>`;
-    } else if (el.kind === 'finishes_box') {
-      div.style.display = 'flex';
-      div.style.flexDirection = el.layout_dir === 'row' ? 'row' : 'column';
-      div.style.flexWrap = 'wrap';
-      div.style.gap = '6px 14px';
-      div.style.fontFamily = cfFontCss(el.font_family);
-      div.style.fontSize = `${el.font_size_pt || 8.8}pt`;
-      div.style.fontWeight = '600';
-      div.style.color = el.color || '#1E293B';
-      const rows = [
-        ['Parlak', form.finishes.parlak],
-        ['Soft Touch', form.finishes.soft_touch],
-        ['Hareli', form.finishes.hareli]
-      ];
-      div.innerHTML = rows.map(([lbl, ch]) => `
-        <span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:${ch ? '#1C1E22' : '#7C818A'};font-weight:${ch ? '500' : '400'};">
-          <span style="width:12px;height:12px;border:1.2px solid ${ch ? (el.accent_color || '#23262C') : '#A1A7B3'};border-radius:2.5px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;background:${ch ? (el.accent_color || '#23262C') : '#fff'};color:#fff;">${ch ? '✓' : ''}</span>
-          <span>${lbl}</span>
-        </span>`).join('');
-    } else if (el.kind === 'image') {
-      const src = cfCustomHoodDataUrl || (cfRoomTemplatesCache.find(r => r.name === form.roomTemplate)?.image_url) || '';
-      div.style.borderRadius = `${el.border_radius_mm || 0}mm`;
-      div.style.overflow = 'hidden';
-      div.innerHTML = src
-        ? `<img src="${src}" style="width:100%;height:100%;object-fit:${el.object_fit === 'contain' ? 'contain' : 'cover'};pointer-events:none;" alt="">`
-        : `<div style="width:100%;height:100%;background:#e2e8f0;color:#475569;display:flex;align-items:center;justify-content:center;font-size:12px;">Mutfak / Davlumbaz Görseli</div>`;
-    } else if (el.kind === 'piece_slot') {
-      const idx = Number(el.slot_index || 0);
-      const v = cfVariations[idx];
-      const spec = v ? (CF_VAR_MAP[v.variation_type] || CF_VAR_MAP.kapak) : CF_VAR_MAP.kapak;
-      const rUrl = v ? (v.renderedUrl || cfRenderedPiecesMap[v.id] || cfRenderedPiecesMap[idx] || '') : '';
-      const coText = el.callout_mode === 'code_dim'
-        ? `${v?.code || form.modelCode || 'GK'} • ${v ? v.width_mm + '×' + v.height_mm + 'mm' : ''}`
-        : `${spec.short} (${v ? v.width_mm + '×' + v.height_mm : ''})`;
-      const side = el.callout_side || 'bottom';
-      const coHtml = side !== 'none'
-        ? `<div style="position:absolute;${side === 'bottom' ? 'top:102%;left:0;right:0;text-align:center;' : (side === 'left' ? 'right:104%;top:45%;white-space:nowrap;' : (side === 'right' ? 'left:104%;top:45%;white-space:nowrap;' : 'bottom:102%;left:0;right:0;text-align:center;'))}font-family:${cfFontCss(el.font_family)};font-size:${Math.max(8, el.font_size_pt || 9)}pt;color:${el.color || '#0F172A'};font-weight:700;pointer-events:none;">${m7EscapeAttr(coText)}</div>`
-        : '';
-      const pm = slotPropsMap[idx];
-      const stageW = pm ? `${pm.wPct.toFixed(2)}%` : '100%';
-      const stageH = pm ? `${pm.hPct.toFixed(2)}%` : '100%';
-      const valignMode = el.valign || (pm && pm.valign) || 'center';
-      const flexJustify = valignMode === 'bottom' ? 'flex-end' : (valignMode === 'top' ? 'flex-start' : 'center');
-      const innerContent = rUrl
-        ? `<img src="${rUrl}" style="width:100%;height:100%;object-fit:contain;pointer-events:none;display:block;" alt="">${coHtml}`
-        : `<div style="width:100%;height:100%;box-sizing:border-box;border:1.5px dashed ${v ? spec.color : '#94A3B8'};background:${v ? spec.fill : 'rgba(148,163,184,0.12)'};display:flex;flex-direction:column;align-items:center;justify-content:center;color:#0F172A;font-size:10.5px;font-weight:700;text-align:center;padding:4px;overflow:hidden;">
-             <span>#${idx + 1} ${m7EscapeAttr(spec.label)}</span>
-             <span style="font-size:9px;font-weight:500;color:#475569;">${v ? `${v.width_mm}×${v.height_mm} mm` : 'Boş slot'}</span>
-           </div>${coHtml}`;
-      div.innerHTML = `
-        <div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:${flexJustify};pointer-events:none;">
-          <div style="position:relative;width:${stageW};height:${stageH};display:flex;align-items:center;justify-content:center;pointer-events:none;">
-            ${innerContent}
-          </div>
-        </div>`;
-    }
-
-    const resizer = document.createElement('div');
-    resizer.className = 'cf-le-resize';
-    resizer.dataset.resizeElId = el.id;
-    div.appendChild(resizer);
-    page.appendChild(div);
-  });
-
-  if (chipsEl) {
-    chipsEl.innerHTML = (layout.elements || []).map(el => `
-      <button type="button" class="cf-mini-btn ${cfEditorSelectedElId === el.id ? 'active' : ''}" style="${el.visible === false ? 'opacity:0.45;' : ''}" onclick="selectLayoutEditorElement('${m7EscapeAttr(el.id)}')">
-        ${m7EscapeAttr(describeElementShort(el))}
-      </button>`).join('');
-  }
-  renderLayoutEditorInspector();
-}
-
-function renderLayoutEditorInspector() {
-  const body = document.getElementById('cfLeInspectorBody');
-  if (!body) return;
-  const layout = getOrBuildWorkingLayout();
-  const el = (layout.elements || []).find(e => e.id === cfEditorSelectedElId);
-  if (!el) {
-    body.innerHTML = '<span style="color:var(--muted);">Düzenlemek için soldaki kare sayfa üzerinden veya yukarıdaki etiketlerden bir öğe seçin.</span>';
-    return;
-  }
-
-  const xPct = Math.round(Number(el.x || 0) * 100);
-  const yPct = Math.round(Number(el.y || 0) * 100);
-  const wPct = Math.round(Number(el.w || 0.2) * 100);
-  const hPct = Math.round(Number(el.h || 0.1) * 100);
-  const rot = Number(el.rotate_deg || 0);
-  const isTextLike = ['text', 'color_swatch', 'finishes_box', 'piece_slot'].includes(el.kind);
-
-  body.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-      <strong style="color:#fff;">${m7EscapeAttr(describeElementShort(el))}</strong>
-      <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-        <input type="checkbox" ${el.visible !== false ? 'checked' : ''} onchange="updateSelectedLayoutEl('visible', this.checked)">
-        <span>Görünür</span>
-      </label>
-    </div>
-
-    <div class="cf-le-field-row">
-      <label class="cf-le-label">X Konum (%)
-        <input type="number" class="input" style="padding:4px 6px;font-size:11.5px;" value="${xPct}" oninput="updateSelectedLayoutEl('x', Number(this.value)/100)">
-      </label>
-      <label class="cf-le-label">Y Konum (%)
-        <input type="number" class="input" style="padding:4px 6px;font-size:11.5px;" value="${yPct}" oninput="updateSelectedLayoutEl('y', Number(this.value)/100)">
-      </label>
-      <label class="cf-le-label">Genişlik (%)
-        <input type="number" class="input" style="padding:4px 6px;font-size:11.5px;" min="1" max="100" value="${wPct}" oninput="updateSelectedLayoutEl('w', Math.max(0.01, Number(this.value)/100))">
-      </label>
-      <label class="cf-le-label">Yükseklik (%)
-        <input type="number" class="input" style="padding:4px 6px;font-size:11.5px;" min="1" max="100" value="${hPct}" oninput="updateSelectedLayoutEl('h', Math.max(0.01, Number(this.value)/100))">
-      </label>
-    </div>
-
-    ${isTextLike ? `
-    <div class="cf-le-field-row">
-      <label class="cf-le-label">Yazı Fontu
-        <select class="select" style="padding:4px 6px;font-size:11.5px;" onchange="updateSelectedLayoutEl('font_family', this.value)">
-          ${CF_SAFE_FONTS.map(f => `<option value="${f}" ${(el.font_family || 'Segoe UI') === f ? 'selected' : ''}>${f}</option>`).join('')}
-        </select>
-      </label>
-      <label class="cf-le-label">Boyut (pt)
-        <input type="number" class="input" style="padding:4px 6px;font-size:11.5px;" min="6" max="56" step="0.5" value="${Number(el.font_size_pt || 10)}" oninput="updateSelectedLayoutEl('font_size_pt', Number(this.value)||10)">
-      </label>
-    </div>
-
-    <div class="cf-le-field-row">
-      <label class="cf-le-label">Yazı Rengi
-        <input type="color" style="width:100%;height:30px;background:none;border:1px solid var(--border);border-radius:6px;" value="${/^#[0-9a-fA-F]{6}$/.test(el.color || '') ? el.color : '#0F172A'}" oninput="updateSelectedLayoutEl('color', this.value)">
-      </label>
-      <label class="cf-le-label">Döndürme Açısı (${rot}°)
-        <div style="display:flex;gap:4px;">
-          <button type="button" class="cf-mini-btn ${rot === 0 ? 'active' : ''}" onclick="updateSelectedLayoutEl('rotate_deg', 0)">0°</button>
-          <button type="button" class="cf-mini-btn ${rot === -90 ? 'active' : ''}" onclick="updateSelectedLayoutEl('rotate_deg', -90)">-90°</button>
-          <button type="button" class="cf-mini-btn ${rot === 90 ? 'active' : ''}" onclick="updateSelectedLayoutEl('rotate_deg', 90)">90°</button>
-        </div>
-      </label>
-    </div>` : ''}
-
-    ${el.kind === 'text' ? `
-    <div class="cf-le-field-row">
-      <label class="cf-le-label">Hizalama
-        <select class="select" style="padding:4px 6px;font-size:11.5px;" onchange="updateSelectedLayoutEl('text_align', this.value)">
-          <option value="left" ${el.text_align === 'left' ? 'selected' : ''}>Sola Yaslı</option>
-          <option value="center" ${el.text_align === 'center' ? 'selected' : ''}>Ortalı</option>
-          <option value="right" ${el.text_align === 'right' ? 'selected' : ''}>Sağa Yaslı</option>
-        </select>
-      </label>
-      <label class="cf-le-label">Kalınlık
-        <select class="select" style="padding:4px 6px;font-size:11.5px;" onchange="updateSelectedLayoutEl('font_weight', Number(this.value))">
-          <option value="300" ${Number(el.font_weight) === 300 ? 'selected' : ''}>İnce (300)</option>
-          <option value="400" ${Number(el.font_weight) === 400 ? 'selected' : ''}>Zarif (400)</option>
-          <option value="500" ${Number(el.font_weight) === 500 ? 'selected' : ''}>Normal (500)</option>
-          <option value="600" ${Number(el.font_weight) === 600 ? 'selected' : ''}>Yarı Kalın (600)</option>
-          <option value="700" ${Number(el.font_weight) === 700 ? 'selected' : ''}>Kalın (700)</option>
-          <option value="800" ${Number(el.font_weight) === 800 ? 'selected' : ''}>Ekstra Kalın (800)</option>
-        </select>
-      </label>
-    </div>` : ''}
-
-    ${el.kind === 'piece_slot' ? `
-    <div class="cf-le-field-row">
-      <label class="cf-le-label">Etiket Konumu
-        <select class="select" style="padding:4px 6px;font-size:11.5px;" onchange="updateSelectedLayoutEl('callout_side', this.value)">
-          <option value="bottom" ${el.callout_side === 'bottom' ? 'selected' : ''}>Altta</option>
-          <option value="left" ${el.callout_side === 'left' ? 'selected' : ''}>Solda (Ölçü Çizgisi)</option>
-          <option value="right" ${el.callout_side === 'right' ? 'selected' : ''}>Sağda (Ölçü Çizgisi)</option>
-          <option value="top" ${el.callout_side === 'top' ? 'selected' : ''}>Üstte</option>
-          <option value="none" ${el.callout_side === 'none' ? 'selected' : ''}>Etiket Gizle</option>
-        </select>
-      </label>
-      <label class="cf-le-label">Etiket İçeriği
-        <select class="select" style="padding:4px 6px;font-size:11.5px;" onchange="updateSelectedLayoutEl('callout_mode', this.value)">
-          <option value="bracket_en" ${el.callout_mode === 'bracket_en' ? 'selected' : ''}>Ad (TR + EN)</option>
-          <option value="code_dim" ${el.callout_mode === 'code_dim' ? 'selected' : ''}>Model Kodu + Ölçü</option>
-          <option value="minimal_dim" ${el.callout_mode === 'minimal_dim' ? 'selected' : ''}>Parça Adı + Ölçü</option>
-        </select>
-      </label>
-    </div>` : ''}
-  `;
-}
-
-window.selectLayoutEditorElement = function (elId) {
-  cfEditorSelectedElId = elId;
-  renderLayoutEditorStage();
-};
-
-window.updateSelectedLayoutEl = function (prop, val) {
-  const layout = getOrBuildWorkingLayout();
-  const el = (layout.elements || []).find(e => e.id === cfEditorSelectedElId);
-  if (!el) return;
-  el[prop] = val;
-  renderLayoutEditorStage();
-};
-
-window.toggleCatalogGridBackground = function () {
-  const layout = getOrBuildWorkingLayout();
-  layout.background_style = layout.background_style === 'technical_grid' ? 'clean_white' : 'technical_grid';
-  layout.background_color = layout.background_style === 'technical_grid' ? '#F8FAFC' : '#FFFFFF';
-  renderLayoutEditorStage();
-};
-
-window.resetWorkingLayoutToPreset = function () {
-  cfWorkingCustomLayout = null;
-  getOrBuildWorkingLayout();
-  renderLayoutEditorStage();
-};
-
-window.openCatalogLayoutEditor = function () {
-  const modal = document.getElementById('cfLayoutEditorModal');
-  const layout = getOrBuildWorkingLayout();
-  const nameInp = document.getElementById('cfSaveLayoutName');
-  if (nameInp && !nameInp.value.trim()) {
-    nameInp.value = `Şablon ${cfTemplateType} — ${cfVariations.length} Parça Özel`;
-  }
-  cfEditorSelectedElId = (layout.elements && layout.elements[0]?.id) || '';
-  if (modal) modal.classList.add('open');
-  renderLayoutEditorStage();
-};
-
-window.closeCatalogLayoutEditor = function () {
-  const modal = document.getElementById('cfLayoutEditorModal');
-  if (modal) modal.classList.remove('open');
-};
-
-window.saveCatalogLayoutPreset = async function (asNew) {
-  const layout = getOrBuildWorkingLayout();
-  const rawName = String(document.getElementById('cfSaveLayoutName')?.value || '').trim();
-  if (asNew && !rawName) return alert('Yeni alt şablon için bir isim girin.');
-
-  const payloadLayout = JSON.parse(JSON.stringify(layout));
-  payloadLayout.template_type = cfTemplateType;
-  payloadLayout.recommended_count = cfVariations.length;
-  if (asNew) {
-    payloadLayout.name = rawName;
-    payloadLayout.id = m7Slugify(rawName).replace(/-/g, '_') || `sablon_${cfTemplateType.toLowerCase()}_${Date.now()}`;
-  } else {
-    const selId = document.getElementById('cfLayoutPreset')?.value;
-    if (selId) payloadLayout.id = selId;
-    if (rawName) payloadLayout.name = rawName;
-  }
-
-  if (!_isLocalMode) {
-    // Canlı ERP modundaysa JSON dosyasını indir
-    const blob = new Blob([JSON.stringify(payloadLayout, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${payloadLayout.id}.json`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1200);
-    return;
-  }
-
-  try {
-    const out = await callModule9Api('catalog-save-layout', 'POST', {
-      layoutId: payloadLayout.id,
-      layout: payloadLayout
-    });
-    if (Array.isArray(out.layout_presets)) {
-      cfLayoutPresetsCache = out.layout_presets;
-      populateCatalogPresetDropdown();
-      const sel = document.getElementById('cfLayoutPreset');
-      if (sel) sel.value = out.layout_id;
-    }
-    cfWorkingCustomLayout = payloadLayout;
-    alert(`✅ Alt şablon kaydedildi: ${payloadLayout.name}`);
-  } catch (err) {
-    alert('Alt şablon kaydedilemedi: ' + err.message);
-  }
-};
-
-window.applyLayoutAndRegenPdf = async function () {
-  window.closeCatalogLayoutEditor();
-  if (_isLocalMode) {
-    await window.runCatalogFactorySingle(true, true);
-  }
-};
-
-(function bindLayoutEditorPointerEvents() {
-  const page = document.getElementById('cfLePageCanvas');
-  if (!page) return;
-  page.addEventListener('pointerdown', ev => {
-    const resTarget = ev.target.closest('[data-resize-el-id]');
-    const elNode = ev.target.closest('[data-el-id]');
-    if (!elNode && !resTarget) return;
-    ev.preventDefault();
-    const id = resTarget ? resTarget.dataset.resizeElId : elNode.dataset.elId;
-    const layout = getOrBuildWorkingLayout();
-    const el = (layout.elements || []).find(x => x.id === id);
-    if (!el) return;
-    cfEditorSelectedElId = id;
-    const scale = computeEditorScale();
-    cfEditorDragOp = {
-      mode: resTarget ? 'resize' : 'move',
-      elId: id,
-      startClientX: ev.clientX,
-      startClientY: ev.clientY,
-      origX: Number(el.x || 0),
-      origY: Number(el.y || 0),
-      origW: Number(el.w || 0.2),
-      origH: Number(el.h || 0.1),
-      scalePx: 794 * scale
-    };
-    renderLayoutEditorStage();
-  });
-
-  window.addEventListener('pointermove', ev => {
-    if (!cfEditorDragOp) return;
-    const op = cfEditorDragOp;
-    const layout = getOrBuildWorkingLayout();
-    const el = (layout.elements || []).find(x => x.id === op.elId);
-    if (!el) return;
-    const dx = (ev.clientX - op.startClientX) / op.scalePx;
-    const dy = (ev.clientY - op.startClientY) / op.scalePx;
-
-    const gx = document.getElementById('cfLeGuideX');
-    const gy = document.getElementById('cfLeGuideY');
-    if (gx) gx.style.display = 'none';
-    if (gy) gy.style.display = 'none';
-
-    if (op.mode === 'move') {
-      let nx = Math.max(-0.2, Math.min(0.95, op.origX + dx));
-      let ny = Math.max(-0.1, Math.min(0.95, op.origY + dy));
-      const snapTol = 0.012;
-      const cx = nx + el.w * 0.5;
-      if (Math.abs(cx - 0.5) < snapTol) {
-        nx = 0.5 - el.w * 0.5;
-        if (gx) { gx.style.left = '50%'; gx.style.display = 'block'; }
-      }
-      // Diğer öğe kenar/orta mıknatısı
-      for (const other of layout.elements || []) {
-        if (other.id === el.id || other.visible === false) continue;
-        if (Math.abs(nx - other.x) < snapTol) {
-          nx = other.x;
-          if (gx) { gx.style.left = `${(other.x * 100).toFixed(2)}%`; gx.style.display = 'block'; }
-        }
-        if (Math.abs(ny - other.y) < snapTol) {
-          ny = other.y;
-          if (gy) { gy.style.top = `${(other.y * 100).toFixed(2)}%`; gy.style.display = 'block'; }
-        }
-      }
-      el.x = Number(nx.toFixed(4));
-      el.y = Number(ny.toFixed(4));
-    } else {
-      el.w = Number(Math.max(0.02, Math.min(0.98, op.origW + dx)).toFixed(4));
-      el.h = Number(Math.max(0.01, Math.min(0.98, op.origH + dy)).toFixed(4));
-    }
-
-    const domEl = page.querySelector(`[data-el-id="${CSS.escape(el.id)}"]`);
-    if (domEl) {
-      domEl.style.left = `${(el.x * 100).toFixed(3)}%`;
-      domEl.style.top = `${(el.y * 100).toFixed(3)}%`;
-      domEl.style.width = `${(el.w * 100).toFixed(3)}%`;
-      domEl.style.height = `${(el.h * 100).toFixed(3)}%`;
-    }
-  });
-
-  window.addEventListener('pointerup', () => {
-    if (!cfEditorDragOp) return;
-    cfEditorDragOp = null;
-    const gx = document.getElementById('cfLeGuideX');
-    const gy = document.getElementById('cfLeGuideY');
-    if (gx) gx.style.display = 'none';
-    if (gy) gy.style.display = 'none';
-    renderLayoutEditorInspector();
-  });
-})();
-
-// ============================================================
-// MUTFAK ŞABLONU GÖRSEL SEÇİCİ, ÖNİZLEME & KONUM EDİTÖRÜ
-// ============================================================
-let cfShowLegacyRooms = false;
 
 window.switchM9Tab = function (paneId) {
   document.querySelectorAll('.m9-pane').forEach(el => {
@@ -5971,20 +5092,15 @@ window.switchM9Tab = function (paneId) {
   });
 };
 
-window.toggleLegacyCatalogRooms = function () {
-  cfShowLegacyRooms = !cfShowLegacyRooms;
-  const btn = document.getElementById('btnCfToggleLegacyRooms');
-  if (btn) btn.classList.toggle('active', cfShowLegacyRooms);
-  window.renderCatalogRoomCards();
-};
-
+// ============================================================
+// MUTFAK İLHAM SEÇİMİ + HAZIRLANAN MODELLER + ÜRETİM YÖNETİCİSİ
+// ============================================================
 window.selectCatalogRoomTemplate = function (roomName) {
   const sel = document.getElementById('cfRoomTemplate');
   if (!sel || !roomName) return;
   if ([...sel.options].some(o => o.value === roomName)) {
     sel.value = roomName;
     window.renderCatalogRoomCards();
-    window.renderCatalogRoomPreview();
   }
 };
 
@@ -5996,596 +5112,165 @@ window.renderCatalogRoomCards = function () {
   const rooms = cfRoomTemplatesCache || [];
 
   const filtered = rooms.filter(r => {
-    if (cfTemplateType === 'C') {
-      return r.name === 'davlumbaz_odak_mutfak' || r.is_primary !== false || cfShowLegacyRooms || r.name === activeName;
+    if (cfTemplateType === 'C1') {
+      return r.name === 'davlumbaz_odak_mutfak' || r.is_primary !== false || r.name === activeName;
     }
-    if (cfShowLegacyRooms) return true;
-    return r.is_primary !== false || r.name.startsWith('mutfak_') || (!['modern_ada_mutfak', 'klasik_mermer_mutfak', 'nordic_minimal_mutfak', 'davlumbaz_odak_mutfak'].includes(r.name)) || r.name === activeName;
+    return r.is_primary !== false || r.name.startsWith('mutfak_');
   });
 
   grid.innerHTML = filtered.map(r => {
-    const slotCount = (r.layout?.slots || []).length;
     const isSel = r.name === activeName;
     return `
-      <button type="button" class="cf-room-card ${isSel ? 'active' : ''}" data-room="${m7EscapeAttr(r.name)}" onclick="selectCatalogRoomTemplate('${m7EscapeAttr(r.name)}')" title="${m7EscapeAttr(r.label)} (${slotCount} yuva)">
+      <button type="button" class="cf-room-card ${isSel ? 'active' : ''}" data-room="${m7EscapeAttr(r.name)}" onclick="selectCatalogRoomTemplate('${m7EscapeAttr(r.name)}')" title="${m7EscapeAttr(r.label)}">
         <img class="cf-room-thumb" src="${m7EscapeAttr(r.image_url)}" alt="${m7EscapeAttr(r.label)}">
         <div class="cf-room-card-name">${m7EscapeAttr(r.label)}</div>
-        <div class="cf-room-card-meta">${slotCount} dolap yuvası</div>
       </button>`;
   }).join('');
 };
 
 async function loadDefaultRemoteRoomTemplates() {
   const names = [
-    { name: 'mutfak_01_ada_vitrin', label: 'Modern Ada & Vitrin', is_primary: true, w: 1024, h: 1024 },
-    { name: 'mutfak_02_loft_mese', label: 'Endüstriyel Loft & Meşe', is_primary: true, w: 1024, h: 1024 },
-    { name: 'mutfak_03_ankastre_ada', label: 'Ankastre Kule & Ada', is_primary: true, w: 1024, h: 1024 },
-    { name: 'mutfak_04_monolitik_nis', label: 'Monolitik Traverten Niş', is_primary: true, w: 1024, h: 1024 },
-    { name: 'mutfak_05_simetrik_galeri', label: 'Simetrik Galeri & Ön Ada', is_primary: true, w: 1024, h: 1024 },
-    { name: 'davlumbaz_odak_mutfak', label: 'Davlumbaz Odak (Yakın)', is_primary: false, w: 864, h: 1152 },
-    { name: 'modern_ada_mutfak', label: 'Modern Ada Mutfak (Eski)', is_primary: false, w: 864, h: 1152 },
-    { name: 'klasik_mermer_mutfak', label: 'Klasik Mermer Mutfak (Eski)', is_primary: false, w: 864, h: 1152 },
-    { name: 'nordic_minimal_mutfak', label: 'Nordic Minimal Mutfak (Eski)', is_primary: false, w: 864, h: 1152 }
+    { name: 'mutfak_01_ada_vitrin', label: 'Modern Ada & Vitrin', is_primary: true },
+    { name: 'mutfak_02_loft_mese', label: 'Endüstriyel Loft & Meşe', is_primary: true },
+    { name: 'mutfak_03_ankastre_ada', label: 'Ankastre Kule & Ada', is_primary: true },
+    { name: 'mutfak_04_monolitik_nis', label: 'Monolitik Traverten Niş', is_primary: true },
+    { name: 'mutfak_05_simetrik_galeri', label: 'Simetrik Galeri & Ön Ada', is_primary: true },
+    { name: 'davlumbaz_odak_mutfak', label: 'Davlumbaz Odak (Yakın)', is_primary: false }
   ];
-  const rooms = [];
-  for (const item of names) {
-    let layout = { image_width: item.w, image_height: item.h, slots: [] };
-    try {
-      const r = await fetch(`/catalog-factory/templates/rooms/${item.name}_layout.json`, { cache: 'no-store' });
-      if (r.ok) layout = await r.json();
-    } catch (_e) {}
-    rooms.push({
-      name: item.name,
-      label: item.label,
-      is_primary: item.is_primary,
-      image_url: `/catalog-factory/templates/rooms/${item.name}.jpg`,
-      layout
-    });
-  }
-  cfRoomTemplatesCache = rooms;
-  populateCatalogRoomSelect(rooms, cfTemplateType === 'C' ? 'davlumbaz_odak_mutfak' : 'mutfak_01_ada_vitrin');
-  window.renderCatalogRoomPreview();
+  cfRoomTemplatesCache = names.map(item => ({
+    name: item.name,
+    label: item.label,
+    is_primary: item.is_primary,
+    image_url: `/catalog-factory/templates/rooms/${item.name}.jpg`
+  }));
+  populateCatalogRoomSelect(cfRoomTemplatesCache, cfTemplateType === 'C1' ? 'davlumbaz_odak_mutfak' : 'mutfak_01_ada_vitrin');
 }
 
 function populateCatalogRoomSelect(rooms, preferredName) {
   const sel = document.getElementById('cfRoomTemplate');
   if (!sel || !Array.isArray(rooms) || !rooms.length) return;
   const cur = preferredName || sel.value || rooms[0].name;
-  sel.innerHTML = rooms.map(r => `<option value="${m7EscapeAttr(r.name)}">${m7EscapeAttr(r.label)} (${(r.layout?.slots || []).length} yuva)</option>`).join('');
+  sel.innerHTML = rooms.map(r => `<option value="${m7EscapeAttr(r.name)}">${m7EscapeAttr(r.label)}</option>`).join('');
   sel.value = rooms.some(r => r.name === cur) ? cur : rooms[0].name;
   window.renderCatalogRoomCards();
 }
 
-function drawRoomSlotsOverlay(canvas, img, slots, draftRect) {
-  if (!canvas || !img) return;
-  const ctx = canvas.getContext('2d');
-  const w = img.naturalWidth || img.width || 864;
-  const h = img.naturalHeight || img.height || 1152;
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-  ctx.clearRect(0, 0, w, h);
-  ctx.drawImage(img, 0, 0, w, h);
-
-  const fontSize = Math.max(15, Math.round(w * 0.022));
-  ctx.font = `700 ${fontSize}px "Segoe UI", Arial, sans-serif`;
-  ctx.textBaseline = 'top';
-
-  (slots || []).forEach((sl, idx) => {
-    const st = CF_ROOM_STYLE[sl.piece] || CF_ROOM_STYLE.standart_kapak;
-    const x = Math.round(sl.x * w);
-    const y = Math.round(sl.y * h);
-    const bw = Math.round(sl.w * w);
-    const bh = Math.round(sl.h * h);
-    ctx.fillStyle = st.fill;
-    ctx.fillRect(x, y, bw, bh);
-    ctx.strokeStyle = st.color;
-    ctx.lineWidth = Math.max(2.5, Math.round(w * 0.004));
-    ctx.strokeRect(x, y, bw, bh);
-
-    const tag = `${idx + 1}. ${st.short}`;
-    const tw = ctx.measureText(tag).width + 10;
-    const th = fontSize + 6;
-    ctx.fillStyle = st.color;
-    ctx.fillRect(x, y, Math.min(tw, Math.max(bw, 60)), th);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(tag, x + 5, y + 3);
-  });
-
-  if (draftRect) {
-    const st = CF_ROOM_STYLE[cfRoomEditorState.activePiece] || CF_ROOM_STYLE.standart_kapak;
-    ctx.save();
-    ctx.setLineDash([8, 6]);
-    ctx.fillStyle = st.fill;
-    ctx.strokeStyle = st.color;
-    ctx.lineWidth = 3;
-    ctx.fillRect(draftRect.x, draftRect.y, draftRect.w, draftRect.h);
-    ctx.strokeRect(draftRect.x, draftRect.y, draftRect.w, draftRect.h);
-    ctx.restore();
-  }
-}
-
-window.renderCatalogRoomPreview = function () {
-  const sel = document.getElementById('cfRoomTemplate');
-  const canvas = document.getElementById('cfRoomPreviewCanvas');
-  const titleEl = document.getElementById('cfRoomPreviewTitle');
-  const sumEl = document.getElementById('cfRoomSlotSummary');
-  if (!sel || !canvas) return;
-  const room = cfRoomTemplatesCache.find(r => r.name === sel.value) || cfRoomTemplatesCache[0];
-  if (!room) return;
-  const slots = room.layout?.slots || [];
-  if (titleEl) titleEl.textContent = `🎯 ${room.label} — Konum Haritası`;
-  if (sumEl) sumEl.textContent = `${slots.length} yuva tanımlı`;
-
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => drawRoomSlotsOverlay(canvas, img, slots, null);
-  img.src = room.image_url;
-};
-
-function renderCatalogEditorList() {
-  const listEl = document.getElementById('cfEditorSlotsList');
-  const cntEl = document.getElementById('cfEditorSlotCount');
-  if (cntEl) cntEl.textContent = String(cfRoomEditorState.slots.length);
-  if (!listEl) return;
-  if (!cfRoomEditorState.slots.length) {
-    listEl.innerHTML = '<div style="font-size:11.5px;color:var(--muted);padding:10px;border:1px dashed var(--border);border-radius:8px;">Soldaki mutfak fotoğrafı üzerinde fareyle sürükleyip her dolap/davlumbaz yuvasını çizin.</div>';
-    return;
-  }
-  listEl.innerHTML = cfRoomEditorState.slots.map((sl, idx) => {
-    const st = CF_ROOM_STYLE[sl.piece] || CF_ROOM_STYLE.standart_kapak;
-    return `
-      <div class="cf-editor-slot-row">
-        <span style="display:flex;align-items:center;gap:6px;min-width:0;">
-          <span class="cf-legend-dot" style="background:${st.color};flex-shrink:0;"></span>
-          <strong>#${idx + 1}</strong>
-          <select class="cf-mini-btn" onchange="changeCatalogEditorSlotPiece(${idx}, this.value)">
-            ${CF_ROOM_SLOT_KEYS.map(k => `<option value="${k}" ${sl.piece === k ? 'selected' : ''}>${(CF_ROOM_STYLE[k] || CF_VAR_MAP.kapak).label}</option>`).join('')}
-          </select>
-        </span>
-        <button type="button" class="cf-mini-btn" style="color:#fca5a5;" onclick="removeCatalogEditorSlot(${idx})">Sil</button>
-      </div>`;
-  }).join('');
-}
-
-function redrawCatalogEditorCanvas(draftRect) {
-  const canvas = document.getElementById('cfRoomEditorCanvas');
-  if (!canvas || !cfRoomEditorState.imgEl) return;
-  drawRoomSlotsOverlay(canvas, cfRoomEditorState.imgEl, cfRoomEditorState.slots, draftRect || null);
-}
-
-window.setCatalogEditorPiece = function (pieceKey) {
-  cfRoomEditorState.activePiece = pieceKey;
-  document.querySelectorAll('#cfRoomEditorModal [data-piece]').forEach(btn => {
-    btn.classList.toggle('active', btn.getAttribute('data-piece') === pieceKey);
-  });
-};
-
-window.changeCatalogEditorSlotPiece = function (idx, newPiece) {
-  if (!cfRoomEditorState.slots[idx]) return;
-  cfRoomEditorState.slots[idx].piece = newPiece;
-  redrawCatalogEditorCanvas();
-  renderCatalogEditorList();
-};
-
-window.removeCatalogEditorSlot = function (idx) {
-  cfRoomEditorState.slots.splice(idx, 1);
-  redrawCatalogEditorCanvas();
-  renderCatalogEditorList();
-};
-
-window.clearCatalogEditorSlots = function () {
-  if (!cfRoomEditorState.slots.length) return;
-  if (!confirm('Bu mutfak şablonundaki tüm kapak konum kutuları temizlensin mi?')) return;
-  cfRoomEditorState.slots = [];
-  redrawCatalogEditorCanvas();
-  renderCatalogEditorList();
-};
-
-window.openCatalogRoomEditor = function (isNew) {
-  const modal = document.getElementById('cfRoomEditorModal');
-  const nameInput = document.getElementById('cfRoomEditorName');
-  const heading = document.getElementById('cfRoomEditorHeading');
-  const sel = document.getElementById('cfRoomTemplate');
-  cfRoomEditorState.isNew = Boolean(isNew);
-  cfRoomEditorState.imageBase64 = '';
-  cfRoomEditorState.dragging = false;
-
-  if (isNew) {
-    cfRoomEditorState.roomName = '';
-    cfRoomEditorState.slots = [];
-    cfRoomEditorState.imgEl = null;
-    if (nameInput) nameInput.value = 'ozel_mutfak_1';
-    if (heading) heading.textContent = '➕ Yeni Hazır Mutfak Şablonu Ekle';
-    const canvas = document.getElementById('cfRoomEditorCanvas');
-    if (canvas) {
-      canvas.width = 640;
-      canvas.height = 420;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#0b0e14';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '600 18px "Segoe UI", Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Yukarıdan "🖼️ Mutfak Fotoğrafı Yükle" butonuna basın', canvas.width / 2, canvas.height / 2);
-    }
-    renderCatalogEditorList();
-  } else {
-    const room = cfRoomTemplatesCache.find(r => r.name === sel?.value) || cfRoomTemplatesCache[0];
-    if (!room) return window.openCatalogRoomEditor(true);
-    cfRoomEditorState.roomName = room.name;
-    cfRoomEditorState.imageUrl = room.image_url;
-    cfRoomEditorState.slots = JSON.parse(JSON.stringify(room.layout?.slots || []));
-    if (nameInput) nameInput.value = room.name;
-    if (heading) heading.textContent = `✏️ Konumları Düzenle: ${room.label}`;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      cfRoomEditorState.imgEl = img;
-      cfRoomEditorState.imageWidth = img.naturalWidth || 864;
-      cfRoomEditorState.imageHeight = img.naturalHeight || 1152;
-      redrawCatalogEditorCanvas();
-    };
-    img.src = room.image_url;
-    renderCatalogEditorList();
-  }
-
-  window.setCatalogEditorPiece(cfTemplateType === 'C' ? 'davlumbaz' : 'standart_kapak');
-  if (modal) modal.classList.add('open');
-};
-
-window.closeCatalogRoomEditor = function () {
-  const modal = document.getElementById('cfRoomEditorModal');
-  if (modal) modal.classList.remove('open');
-};
-
-window.handleCatalogNewRoomImage = async function (file) {
-  const inp = document.getElementById('cfNewRoomImageInput');
-  if (!file) return;
-  try {
-    const dataUrl = await readFileAsDataUrlPromise(file);
-    cfRoomEditorState.imageBase64 = dataUrl;
-    const img = new Image();
-    img.onload = () => {
-      cfRoomEditorState.imgEl = img;
-      cfRoomEditorState.imageWidth = img.naturalWidth || 864;
-      cfRoomEditorState.imageHeight = img.naturalHeight || 1152;
-      redrawCatalogEditorCanvas();
-    };
-    img.src = dataUrl;
-    const nameInput = document.getElementById('cfRoomEditorName');
-    if (nameInput && (!nameInput.value.trim() || nameInput.value === 'ozel_mutfak_1')) {
-      nameInput.value = m7Slugify(file.name.replace(/\.[^.]+$/, '')).replace(/-/g, '_') || 'ozel_mutfak_1';
-    }
-  } catch (err) {
-    alert('Görsel yüklenemedi: ' + err.message);
-  } finally {
-    if (inp) inp.value = '';
-  }
-};
-
-window.saveCatalogRoomTemplate = async function () {
-  const roomName = String(document.getElementById('cfRoomEditorName')?.value || '').trim();
-  if (!roomName) return alert('Lütfen bir şablon adı girin.');
-  if (!cfRoomEditorState.slots.length) return alert('En az 1 adet dolap/davlumbaz konumu çizin.');
-
-  const btn = document.getElementById('btnSaveCatalogRoom');
-  if (!_isLocalMode) {
-    const safe = m7Slugify(roomName).replace(/-/g, '_') || 'ozel_mutfak';
-    const zip = new JSZip();
-    const dir = zip.folder('templates/rooms');
-    if (cfRoomEditorState.imageBase64) {
-      dir.file(`${safe}.jpg`, cfRoomEditorState.imageBase64.split(',')[1] || '', { base64: true });
-    }
-    dir.file(`${safe}_layout.json`, JSON.stringify({
-      image_width: cfRoomEditorState.imageWidth,
-      image_height: cfRoomEditorState.imageHeight,
-      slots: cfRoomEditorState.slots
-    }, null, 2));
-    const blob = await zip.generateAsync({ type: 'blob' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${safe}_mutfak_sablonu.zip`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+function renderCatalogPreparedModels(seriesList) {
+  const wrap = document.getElementById('cfPreparedWrap');
+  if (!wrap) return;
+  const items = Array.isArray(seriesList) ? seriesList : [];
+  cfPreparedSeriesCache = items;
+  if (!items.length) {
+    wrap.style.display = 'none';
+    wrap.innerHTML = '';
     return;
   }
 
-  if (btn) btn.disabled = true;
+  wrap.style.display = 'block';
+  wrap.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <strong style="font-size:13px;color:var(--gold);">📁 Hazırlanan Modeller (${items.length})</strong>
+      <span style="font-size:11px;color:var(--muted);">Küçük görsele tıklayarak tam boy inceleyebilirsiniz.</span>
+    </div>
+    <div class="cf-prepared-list">
+      ${items.map(s => {
+        const tpl = m7EscapeAttr(s.template_type || 'A1');
+        const code = m7EscapeAttr(s.model_code || s.folder_name);
+        const sName = m7EscapeAttr(s.series_name || '');
+        const cName = m7EscapeAttr(s.color_name || '');
+        const cHex = /^#[0-9a-fA-F]{3,8}$/.test(String(s.color_hex || '')) ? s.color_hex : '#D8DCE0';
+        const subMeta = [sName, cName].filter(Boolean).join(' • ');
+        return `
+          <div class="cf-prepared-item">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+              <div class="cf-prepared-thumbs">
+                ${s.left_png_url ? `<a href="${s.left_png_url}" target="_blank" title="1. Kare Sayfa Önizleme"><img src="${s.left_png_url}" alt="1. Sayfa" loading="lazy"></a>` : ''}
+                ${s.right_png_url ? `<a href="${s.right_png_url}" target="_blank" title="2. Kare Sayfa Önizleme"><img src="${s.right_png_url}" alt="2. Sayfa" loading="lazy"></a>` : ''}
+              </div>
+              <div style="min-width:0;display:grid;gap:2px;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span class="fix-badge ok" style="font-size:10px;padding:1px 6px;">${tpl}</span>
+                  <strong style="color:#fff;font-size:13px;">${code}</strong>
+                  ${cHex ? `<span style="width:11px;height:11px;border-radius:3px;border:1px solid #64748b;background:${cHex};display:inline-block;" title="${cName}"></span>` : ''}
+                </div>
+                <div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${subMeta || m7EscapeAttr(s.folder_name)}</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              ${s.series_pdf_url
+                ? `<a href="${s.series_pdf_url}" target="_blank" class="btn btn-secondary btn-sm" style="text-decoration:none;">👁️ Aç</a>
+                   <a href="${s.series_pdf_url}&download=1" class="btn btn-primary btn-sm" style="width:auto;text-decoration:none;">📄 PDF İndir</a>`
+                : '<span class="fix-badge">Henüz PDF Yok</span>'}
+              <button type="button" class="btn btn-secondary btn-sm" style="color:#fca5a5;border-color:rgba(248,113,113,0.35);" title="Bu modelin girdi ve çıktısını sil" onclick="deleteCatalogSeries('${m7EscapeAttr(s.folder_name)}', '${m7EscapeAttr(s.slug || '')}')">🗑️ Sil</button>
+            </div>
+          </div>`;
+      }).join('')}
+    </div>`;
+}
+
+window.deleteCatalogSeries = async function (folderName, slug) {
+  if (!_isLocalMode || !folderName) return;
+  if (!confirm(`"${folderName}" modelinin girdi ve üretilen PDF çıktıları silinsin mi?`)) return;
   try {
-    const out = await callModule9Api('catalog-save-room', 'POST', {
-      roomName,
-      imageBase64: cfRoomEditorState.imageBase64,
-      imageWidth: cfRoomEditorState.imageWidth,
-      imageHeight: cfRoomEditorState.imageHeight,
-      slots: cfRoomEditorState.slots
-    });
-    if (Array.isArray(out.room_templates) && out.room_templates.length) {
-      cfRoomTemplatesCache = out.room_templates;
-      populateCatalogRoomSelect(cfRoomTemplatesCache, out.room_name);
-      window.renderCatalogRoomPreview();
-    }
-    window.closeCatalogRoomEditor();
-    alert(`✅ "${out.room_name}" şablonu (${out.slot_count} yuva) kaydedildi!`);
+    const st = await callModule9Api('catalog-delete', 'POST', { folderName, slug });
+    renderCatalogPreparedModels(st.existing_series || []);
+    const badge = document.getElementById('cfStatusBadge');
+    if (badge) badge.textContent = `(${(st.existing_series || []).length} Model Hazır)`;
   } catch (err) {
-    alert('Şablon kaydedilemedi: ' + err.message);
-  } finally {
-    if (btn) btn.disabled = false;
+    alert('Silinemedi: ' + err.message);
   }
-};
-
-(function bindCatalogRoomEditorCanvas() {
-  const canvas = document.getElementById('cfRoomEditorCanvas');
-  if (!canvas) return;
-  function getCanvasCoords(ev) {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / Math.max(1, rect.width);
-    const scaleY = canvas.height / Math.max(1, rect.height);
-    return {
-      x: Math.max(0, Math.min(canvas.width, (ev.clientX - rect.left) * scaleX)),
-      y: Math.max(0, Math.min(canvas.height, (ev.clientY - rect.top) * scaleY))
-    };
-  }
-  canvas.addEventListener('mousedown', ev => {
-    if (!cfRoomEditorState.imgEl) return;
-    const pt = getCanvasCoords(ev);
-    cfRoomEditorState.dragging = true;
-    cfRoomEditorState.startX = pt.x;
-    cfRoomEditorState.startY = pt.y;
-    cfRoomEditorState.curX = pt.x;
-    cfRoomEditorState.curY = pt.y;
-  });
-  canvas.addEventListener('mousemove', ev => {
-    if (!cfRoomEditorState.dragging) return;
-    const pt = getCanvasCoords(ev);
-    cfRoomEditorState.curX = pt.x;
-    cfRoomEditorState.curY = pt.y;
-    const rx = Math.min(cfRoomEditorState.startX, pt.x);
-    const ry = Math.min(cfRoomEditorState.startY, pt.y);
-    const rw = Math.abs(pt.x - cfRoomEditorState.startX);
-    const rh = Math.abs(pt.y - cfRoomEditorState.startY);
-    redrawCatalogEditorCanvas({ x: rx, y: ry, w: rw, h: rh });
-  });
-  window.addEventListener('mouseup', () => {
-    if (!cfRoomEditorState.dragging) return;
-    cfRoomEditorState.dragging = false;
-    const rx = Math.min(cfRoomEditorState.startX, cfRoomEditorState.curX);
-    const ry = Math.min(cfRoomEditorState.startY, cfRoomEditorState.curY);
-    const rw = Math.abs(cfRoomEditorState.curX - cfRoomEditorState.startX);
-    const rh = Math.abs(cfRoomEditorState.curY - cfRoomEditorState.startY);
-    if (rw > 12 && rh > 12 && canvas.width > 0 && canvas.height > 0) {
-      cfRoomEditorState.slots.push({
-        x: Number((rx / canvas.width).toFixed(4)),
-        y: Number((ry / canvas.height).toFixed(4)),
-        w: Number((rw / canvas.width).toFixed(4)),
-        h: Number((rh / canvas.height).toFixed(4)),
-        piece: cfRoomEditorState.activePiece
-      });
-    }
-    redrawCatalogEditorCanvas();
-    renderCatalogEditorList();
-  });
-})();
-
-window.downloadCatalogSeriesInputZip = async function () {
-  const form = readCatalogFormMeta();
-  const hasAnyFile = cfVariations.some(v => Boolean(v.dataUrl));
-  if (!form.modelCode) return alert('Lütfen Model Kodu girin (örn: GK-400).');
-  if (!hasAnyFile) return alert('Önce en az 1 adet .stl / .glb / .obj / .png dosyası yükleyin.');
-  if (cfVariations.some((_, idx) => fixCatalogVarOrientation(idx, true))) {
-    window.renderCatalogVariationsList();
-  }
-
-  const safeCode = form.modelCode.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-  const safeSeries = form.seriesName ? m7Slugify(form.seriesName).replace(/-/g, '_') : '';
-  const folderName = safeSeries && safeSeries.toLowerCase() !== safeCode.toLowerCase()
-    ? `${safeCode}_${safeSeries}`
-    : safeCode;
-
-  const zip = new JSZip();
-  const sub = zip.folder(`input_series/${folderName}`);
-  const metaItems = [];
-  for (let i = 0; i < cfVariations.length; i++) {
-    const v = cfVariations[i];
-    let fname = '';
-    if (v.dataUrl && v.filename) {
-      const m = v.filename.match(CF_MODEL_EXT_RE);
-      const ext = (m ? m[0] : '.stl').toLowerCase();
-      fname = `${v.id}_${v.variation_type}${ext}`;
-      sub.file(fname, v.dataUrl.split(',')[1] || '', { base64: true });
-    }
-    const isPng = /\.(png|jpg|jpeg|webp)$/i.test(fname);
-    metaItems.push({
-      id: v.id,
-      variation_type: v.variation_type,
-      code: v.code || form.modelCode,
-      dimensions: `${v.width_mm} × ${v.height_mm} mm`,
-      width_mm: v.width_mm,
-      height_mm: v.height_mm,
-      depth_mm: v.depth_mm,
-      rotate_deg: v.rotate_deg,
-      flip_front: v.flip_front,
-      notes: v.notes,
-      file: !isPng ? fname : '',
-      png_file: isPng ? fname : ''
-    });
-  }
-  let hoodFname = '';
-  if (cfCustomHoodDataUrl) {
-    hoodFname = 'hood_custom.jpg';
-    sub.file(hoodFname, cfCustomHoodDataUrl.split(',')[1] || '', { base64: true });
-  }
-  const metaOut = {
-    model_code: form.modelCode,
-    series_name: form.seriesName || form.modelCode,
-    series_group: form.seriesGroup,
-    color_name: form.colorName,
-    color_hex: form.colorHex,
-    finishes: form.finishes,
-    handle_style: form.handleStyle,
-    handle_color: form.handleColor,
-    template_type: form.templateType,
-    layout_preset: form.layoutPreset,
-    page_order: form.pageOrder,
-    room_template: form.roomTemplate,
-    page_start_number: form.pageStartNumber,
-    compatible_doors: form.compatibleDoors,
-    notes: form.notes,
-    kitchen_camera: form.kitchenCamera,
-    kitchen_island: form.kitchenIsland,
-    kitchen_atmosphere: form.kitchenAtmosphere,
-    kitchen_custom_prompt: form.kitchenCustomPrompt,
-    items: metaItems
-  };
-  if (hoodFname) metaOut.hood_image = hoodFname;
-  if (cfWorkingCustomLayout) metaOut.custom_layout = cfWorkingCustomLayout;
-  sub.file('meta.json', JSON.stringify(metaOut, null, 2));
-
-  const blob = await zip.generateAsync({ type: 'blob' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${folderName}_input_series.zip`;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 };
 
 window.refreshCatalogFactoryStatus = async function () {
   const badge = document.getElementById('cfStatusBadge');
   const warn = document.getElementById('cfRemoteWarn');
   const envInfo = document.getElementById('cfEnvInfo');
-  const savedWrap = document.getElementById('cfSavedSeriesWrap');
 
   if (!_isLocalMode) {
     if (warn) warn.style.display = 'flex';
     if (badge) badge.textContent = '(Yerel Kitle Çalışır)';
     if (envInfo) {
-      envInfo.innerHTML = '<span>📡 Uzak ERP tarayıcısı açık. Şirket bilgisayarınızda <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> açtığınızda doğrudan bu ekranda 210×210 mm Kare Katalog PDF üretimi aktif olur.</span>';
+      envInfo.innerHTML = '<span>📡 Uzak ERP tarayıcısı açık. Şirket bilgisayarınızda <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> açtığınızda doğrudan bu ekrandan 210×210 mm Kare Katalog PDF üretimi aktif olur.</span>';
     }
     if (!cfRoomTemplatesCache.length) await loadDefaultRemoteRoomTemplates();
-    if (!cfLayoutPresetsCache.length) await loadDefaultRemoteLayoutPresets();
     return;
   }
 
   if (warn) warn.style.display = 'none';
   try {
     const st = await callModule9Api('catalog-status', 'GET');
+    const series = st.existing_series || [];
     if (badge) {
       badge.textContent = st.factory_found
-        ? `(${(st.existing_series || []).length} Model Hazır)`
+        ? `(${series.length} Model Hazır)`
         : '(Klasör Bulunamadı)';
     }
     if (envInfo) {
       const fBadge = st.factory_found ? `✅ Klasör: <code>${m7EscapeAttr(st.factory_dir)}</code>` : '❌ <code>catalog-factory</code> bulunamadı';
-      const bBadge = st.blender_exe ? `✅ Blender 3B hazır` : '⚠️ Blender bulunamadı';
+      const bBadge = st.blender_exe ? '✅ Blender 3B hazır' : '⚠️ Blender bulunamadı';
       const aBadge = !st.agy_ready
-        ? '⚠️ Antigravity CLI (<code>agy</code>) bulunamadı — PowerShell ile kurup giriş yapın'
+        ? '⚠️ Antigravity CLI (<code>agy</code>) bulunamadı'
         : (st.agy_logged_in === false
-          ? '⚠️ Antigravity CLI (<code>agy</code>) oturumu kapalı — PowerShell açıp <code>agy login</code> yapın'
-          : `⚡ Antigravity CLI (<code>agy</code>) hazır (${m7EscapeAttr(st.agy_version || 'kurulu')} • PowerShell kapalı çalışır)`);
+          ? '⚠️ Antigravity CLI (<code>agy</code>) oturumu kapalı'
+          : `⚡ Antigravity CLI hazır (${m7EscapeAttr(st.agy_version || 'kurulu')})`);
       const isBridgeCurrent = st.bridge_version === EXPECTED_CATALOG_BRIDGE_VERSION;
       const vWarn = !isBridgeCurrent
-        ? `<div style="margin-top:6px;padding:7px 10px;border-radius:8px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fde68a;font-size:11.5px;">⚠️ Yerel köprü (<code>bridge.py</code>) eski sürümde (${m7EscapeAttr(st.bridge_version || 'eski')}). Güncel 3B model yükleme ve Antigravity entegrasyonu için yerel köprü penceresini kapatıp <strong>2_BASLAT_KATALOG_KOPRUSU.bat</strong> dosyasını yeniden çalıştırın.</div>`
+        ? `<div style="margin-top:6px;padding:7px 10px;border-radius:8px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fde68a;font-size:11.5px;">⚠️ Yerel köprü (<code>bridge.py</code>) eski sürümde (${m7EscapeAttr(st.bridge_version || 'eski')}). Güncel şablonlar için köprüyü kapatıp <strong>2_BASLAT_KATALOG_KOPRUSU.bat</strong> dosyasını yeniden çalıştırın.</div>`
         : '';
       envInfo.innerHTML = `<span>${fBadge}</span><span>•</span><span>${bBadge}</span><span>•</span><span>${aBadge}</span>${vWarn}`;
     }
     if (Array.isArray(st.room_templates) && st.room_templates.length) {
       cfRoomTemplatesCache = st.room_templates;
       populateCatalogRoomSelect(cfRoomTemplatesCache);
-      window.renderCatalogRoomPreview();
     } else if (!cfRoomTemplatesCache.length) {
       await loadDefaultRemoteRoomTemplates();
     }
-
-    if (Array.isArray(st.layout_presets) && st.layout_presets.length) {
-      cfLayoutPresetsCache = st.layout_presets;
-      populateCatalogPresetDropdown();
-    } else if (!cfLayoutPresetsCache.length) {
-      await loadDefaultRemoteLayoutPresets();
-    }
-
-    // En son işlenen parçaların render URL'lerini haritaya yaz ki kare düzenleyicide gerçek 3B görseller gözüksün
-    const activeCode = _safeCodeTokenJs(getActiveModelCodeSafe());
-    const activeSeriesObj = (st.existing_series || []).find(s =>
-      s.folder_name.toLowerCase().startsWith(activeCode.toLowerCase())
-    ) || (st.existing_series || [])[0];
-    if (activeSeriesObj && Array.isArray(activeSeriesObj.piece_urls)) {
-      cfRenderedPiecesMap = {};
-      activeSeriesObj.piece_urls.forEach((p, idx) => {
-        if (p.url) {
-          cfRenderedPiecesMap[p.id || idx] = p.url;
-          cfRenderedPiecesMap[idx] = p.url;
-        }
-      });
-    }
-
-    if (savedWrap) {
-      const series = st.existing_series || [];
-      if (!series.length) {
-        savedWrap.innerHTML = '';
-      } else {
-        savedWrap.innerHTML = `
-          <div class="fix-bulk-box">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <strong style="font-size:12px;color:var(--gold);">📁 Hazırlanan Model PDF Çıktıları (${series.length})</strong>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              ${series.map(s => `
-                <div style="background:#0b0e14;border:1px solid var(--border);border-radius:8px;padding:7px 10px;display:flex;align-items:center;gap:8px;font-size:11.5px;">
-                  <span>📦 <strong>${m7EscapeAttr(s.folder_name)}</strong></span>
-                  ${s.series_pdf_url ? `<a href="${s.series_pdf_url}&download=1" class="fix-badge ok" style="text-decoration:none;">📄 PDF İndir</a>` : '<span class="fix-badge">Bekliyor</span>'}
-                </div>
-              `).join('')}
-            </div>
-          </div>`;
-      }
-      if (series.some(s => s.has_pdf || s.precomp_url || s.left_png_url)) {
-        renderCatalogResults(series);
-      }
-    }
+    renderCatalogPreparedModels(series);
   } catch (err) {
     if (badge) badge.textContent = '(Bağlantı Hatası)';
     if (envInfo) envInfo.innerHTML = `<span style="color:#fca5a5;">Durum okunamadı: ${m7EscapeAttr(err.message)}</span>`;
   }
 };
-
-function _safeCodeTokenJs(val) {
-  return String(val || '').trim().replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-}
-
-function renderCatalogResults(seriesList) {
-  const wrap = document.getElementById('cfResultsWrap');
-  if (!wrap) return;
-  const ready = (seriesList || []).filter(s => s.has_pdf || s.precomp_url || s.left_png_url || (s.piece_urls && s.piece_urls.length));
-  if (!ready.length) {
-    wrap.style.display = 'none';
-    return;
-  }
-  wrap.style.display = 'block';
-  wrap.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-      <strong style="font-size:13.5px;color:#fff;">📖 Üretilen Kare Şablon PDF Çıktıları (210×210 mm)</strong>
-    </div>
-    <div style="display:grid;gap:12px;">
-      ${ready.map(s => `
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:12px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-            <strong style="color:var(--gold);font-size:13px;">${m7EscapeAttr(s.folder_name)}</strong>
-            ${s.series_pdf_url ? `<a href="${s.series_pdf_url}&download=1" class="btn btn-primary btn-sm" style="width:auto;text-decoration:none;">📄 Kare PDF İndir (${m7EscapeAttr(s.slug)}.pdf)</a>` : ''}
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
-            ${s.left_png_url ? `<div class="shot"><img src="${s.left_png_url}" alt="1. Sayfa"><div class="shot-cap"><span>1. Kare Sayfa</span></div></div>` : ''}
-            ${s.right_png_url ? `<div class="shot"><img src="${s.right_png_url}" alt="2. Sayfa"><div class="shot-cap"><span>2. Kare Sayfa</span></div></div>` : ''}
-            ${s.precomp_url ? `<div class="shot"><img src="${s.precomp_url}" alt="3B Ön-Giydirme"><div class="shot-cap"><span>3B Ön-Giydirme</span></div></div>` : ''}
-            ${s.kitchen_url ? `<div class="shot"><img src="${s.kitchen_url}" alt="Antigravity Mutfak Final"><div class="shot-cap"><span>⚡ Antigravity 2. Sayfa Final</span></div></div>` : ''}
-          </div>
-        </div>
-      `).join('')}
-    </div>
-  `;
-}
 
 function setCatalogActionButtonsDisabled(disabled) {
   ['btnCfPreview3d', 'btnCfRunSingle', 'btnCfOnlyPdf'].forEach(id => {
@@ -6616,13 +5301,11 @@ async function pollCatalogJob(jobId) {
     setCatalogActionButtonsDisabled(false);
     await window.refreshCatalogFactoryStatus();
     if (data.status === 'done') {
-      renderCatalogResults(data.results || []);
+      renderCatalogPreparedModels(data.results || cfPreparedSeriesCache);
       if (data.warning) {
-        alert(
-          `⚠️ Kare PDF (1. sayfa tamam) derlendi; ancak Antigravity CLI (agy) uyarısı alındı:\n\n${data.warning}\n\nNot: Antigravity oturumu açıksa PowerShell penceresi kapalı kalabilir. Detaylar output_series içindeki agy_last_run.log dosyasına kaydedildi.`
-        );
+        alert(`⚠️ 1. sayfa tamamlandı; ancak Antigravity uyarısı alındı:\n\n${data.warning}`);
       } else {
-        alert('✅ Kare şablon PDF çıktısı başarıyla üretildi! Sayfa önizlemelerini ve PDF dosyasını aşağıdan indirebilirsiniz.');
+        alert('✅ Kare şablon PDF çıktısı başarıyla üretildi! Aşağıdaki Hazırlanan Modeller bölümünden açıp indirebilirsiniz.');
       }
     } else {
       alert(`Üretimde hata oluştu:\n${data.error || 'Log kutusunu inceleyin.'}`);
@@ -6635,18 +5318,17 @@ async function pollCatalogJob(jobId) {
 
 window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
   if (!_isLocalMode) {
-    alert('Bu işlem RTX 5070 Ti şirket bilgisayarınızdaki yerel köprüde çalışır.\n\n1. Üstten "📐 Kapak Katalog Kiti İndir (.zip)" butonuna basıp ZIP\'i indirin.\n2. 2_BASLAT_KATALOG_KOPRUSU.bat dosyasını çalıştırın.');
+    alert('Bu işlem RTX 5070 Ti şirket bilgisayarınızdaki yerel köprüde çalışır.\n\n1. Üstten "📐 Kapak Katalog Kiti (.zip)" butonuna basıp ZIP\'i indirin.\n2. 2_BASLAT_KATALOG_KOPRUSU.bat dosyasını çalıştırın.');
     return;
   }
   const form = readCatalogFormMeta();
   if (!form.modelCode) return alert('Model Kodu zorunludur (örn: GK-400).');
   const hasFile = cfVariations.some(v => Boolean(v.dataUrl || v.filename));
   if (!onlyPdf && !hasFile) {
-    return alert('Lütfen eklediğiniz varyasyon satırlarından en az 1 adet .stl, .glb veya .png yükleyin.');
+    return alert('Lütfen eklediğiniz satırlardan en az 1 adet .stl, .glb veya .png yükleyin.');
   }
   if (cfVariations.some((_, idx) => fixCatalogVarOrientation(idx, true))) {
     window.renderCatalogVariationsList();
-    window.refreshLayoutEditorIfOpen();
   }
 
   setCatalogActionButtonsDisabled(true);
@@ -6654,10 +5336,10 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
   if (logBox) {
     logBox.style.display = 'block';
     logBox.textContent = onlyPdf
-      ? 'Mevcut renderlardan sadece kare PDF yenileniyor (~2 sn)...\n'
+      ? 'Mevcut renderlardan kare PDF yenileniyor (~2 sn)...\n'
       : (previewOnly
-        ? `Şablon ${form.templateType} için yüksek kaliteli 3B önizleme (Cycles AgX 128s / 2400px / 80mm) & kare PDF başlatılıyor...\n`
-        : `Şablon ${form.templateType} için maksimum kalite stüdyo üretim (Cycles AgX 512s + ComfyUI GPU Işık/Gölge + Antigravity + ComfyUI GPU Baskı Netliği + Kare PDF) başlatılıyor...\n`);
+        ? `Şablon ${form.templateType} 1. sayfa 3B önizleme & kare PDF başlatılıyor...\n`
+        : `Şablon ${form.templateType} yüksek kalite üretim (Blender 3B + ComfyUI GPU + Kare PDF) başlatılıyor...\n`);
   }
 
   try {
@@ -6689,18 +5371,19 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
       handleStyle: form.handleStyle,
       handleColor: form.handleColor,
       templateType: form.templateType,
-      layoutPreset: form.layoutPreset,
-      pageOrder: form.pageOrder,
       compatibleDoors: form.compatibleDoors,
       notes: form.notes,
       kitchenCamera: form.kitchenCamera,
       kitchenIsland: form.kitchenIsland,
       kitchenAtmosphere: form.kitchenAtmosphere,
       kitchenCustomPrompt: form.kitchenCustomPrompt,
+      bedroomStyle: form.bedroomStyle,
+      bedroomCamera: form.bedroomCamera,
+      bedroomIsland: form.bedroomIsland,
+      bedroomAtmosphere: form.bedroomAtmosphere,
+      bedroomCustomPrompt: form.bedroomCustomPrompt,
       hoodImageBase64: (!onlyPdf && cfCustomHoodDataUrl) ? cfCustomHoodDataUrl : '',
-      customLayout: cfWorkingCustomLayout,
       roomTemplate: form.roomTemplate,
-      pageStartNumber: form.pageStartNumber,
       aiEngine: previewOnly ? 'none' : 'antigravity',
       skipAi: Boolean(previewOnly),
       skipComfy: Boolean(previewOnly),
@@ -6722,7 +5405,7 @@ if (window.location.hash === '#fixStudioCard' || window.location.hash === '#m7Bu
 } else {
   window.switchM9Tab('m9PaneCatalog');
 }
-window.selectCatalogTemplateType('A');
+window.selectCatalogTemplateType('A1');
 window.refreshTreePreview();
 window.checkApiStatus().then(() => window.refreshCatalogFactoryStatus());
 </script>

@@ -1,4 +1,4 @@
-"""Seri klasörü ayrıştırıcı — Dinamik N-varyasyon, Şablon A/B/C/D ve sıfır-JSON desteği."""
+"""Seri klasörü ayrıştırıcı — Dinamik N-varyasyon, Şablon A1..D2 ve sıfır-JSON desteği."""
 
 from __future__ import annotations
 
@@ -7,10 +7,14 @@ import re
 from pathlib import Path
 
 from config import (
+    DEFAULT_BEDROOM_CONFIG,
     DEFAULT_SERIES_CONFIG,
     DRAWER_DOOR_FAMILY,
     MIN_VARIATIONS_FOR_KITCHEN_PAGE,
     PIECE_ORDER,
+    TEMPLATE_A_FAMILY,
+    TEMPLATE_TYPES,
+    TEMPLATE_TYPE_ALIASES,
     VARIATION_SPECS,
     VERTICAL_DOOR_FAMILY,
     discover_layout_presets,
@@ -19,6 +23,13 @@ from config import (
 
 MODEL_EXTENSIONS = {".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def canonical_template_type(raw: str | None) -> str:
+    t = str(raw or "A1").strip().upper()
+    t = TEMPLATE_TYPE_ALIASES.get(t, t)
+    return t if t in TEMPLATE_TYPES else "A1"
+
 
 VARIATION_ALIASES = {
     "kapak": ("kapak", "standart_kapak", "standart", "cover", "normal", "tek_kapak"),
@@ -32,7 +43,9 @@ VARIATION_ALIASES = {
     "cekmece": ("cekmece", "drawer", "cekmece_kapak"),
     "dar_cekmece": ("dar_cekmece", "darcekmece", "narrow_drawer", "dar"),
     "davlumbaz": ("davlumbaz", "hood", "range_hood"),
-    "aksesuar": ("aksesuar", "rozet", "kulp", "detail", "hardware"),
+    "rozet": ("rozet", "rosette", "arma", "gobek"),
+    "kulp": ("kulp", "handle", "pull", "knob"),
+    "aksesuar": ("aksesuar", "detail", "hardware"),
 }
 
 # Geriye dönük eski 4'lü eşleme için aliaslar
@@ -164,8 +177,8 @@ def _enforce_template_a_canonical_size(
     h_mm: float,
     raw_dim: str | None,
 ) -> tuple[float, float, bool]:
-    """Şablon A için tüm standart/camlı kapakları 400×600 mm, tüm çekmeceleri 400×200 mm ve boy kapağı 400×1800 mm sabitler."""
-    if str(template_type or "A").upper() != "A":
+    """Şablon A (A1/A2/A3) için tüm standart/camlı kapakları 400×600 mm, tüm çekmeceleri 400×200 mm ve boy kapağı 400×1800 mm sabitler."""
+    if canonical_template_type(template_type) not in {"A1", "A2", "A3"}:
         return w_mm, h_mm, False
     if vkey in {"kapak", "standart_kapak", "camli", "camli_kapak", "4karecam", "6karecam", "8karecam", "sag", "sol"}:
         if (round(w_mm), round(h_mm)) != (400, 600):
@@ -309,16 +322,24 @@ def pick_best_layout_preset(
 ) -> str:
     presets = discover_layout_presets()
     avail_ids = {p["id"] for p in presets}
-    if requested_id and requested_id in avail_ids:
+    t = canonical_template_type(template_type)
+    if requested_id and requested_id in avail_ids and t in {"A1", "A2", "A3"}:
         return requested_id
-    t = str(template_type or "A").upper()
-    if t == "B":
-        return "b_4lu_model_grid"
-    if t == "C":
+    if t == "B1":
+        return "b1_standart_grid"
+    if t == "B2":
+        return "b2_boy_kapak_grid"
+    if t == "B3":
+        return "b3_camli_grid"
+    if t == "C1":
         return "c_davlumbaz_odak"
-    if t == "D":
-        return "d_teknik_aksesuar_grid"
-    # Şablon A için varyasyon sayısına ve parça tiplerine göre en uygun varsayılan
+    if t == "C2":
+        return "c2_davlumbaz_grid"
+    if t == "D1":
+        return "d1_rozet_grid"
+    if t == "D2":
+        return "d2_kulp_grid"
+    # Şablon A1/A2/A3 için varyasyon sayısına ve parça tiplerine göre en uygun varsayılan
     vtypes = {str(it.get("variation_type") or "") for it in (items or [])}
     if item_count <= 2 and "a_2li_klasik" in avail_ids:
         return "a_2li_klasik"
@@ -419,15 +440,27 @@ def resolve_series_metadata(
             raw_items = raw_meta["items"]
         if raw_meta.get("page_start_number") is not None:
             resolved["page_start_number"] = int(raw_meta["page_start_number"])
+        for bk in DEFAULT_BEDROOM_CONFIG:
+            if raw_meta.get(bk) is not None and str(raw_meta.get(bk)).strip() != "":
+                resolved[bk] = str(raw_meta[bk]).strip()
+            else:
+                resolved.setdefault(bk, DEFAULT_BEDROOM_CONFIG[bk])
+    else:
+        for bk, bv in DEFAULT_BEDROOM_CONFIG.items():
+            resolved.setdefault(bk, bv)
 
-    resolved["template_type"] = str(resolved["template_type"] or "A").upper()
-    if resolved["template_type"] not in {"A", "B", "C", "D"}:
-        resolved["template_type"] = "A"
-    if resolved["template_type"] == "C" and not (resolved.get("has_manual_meta_json") and raw_meta.get("room_template")):
+    if int(DEFAULT_SERIES_CONFIG.get("page_start_base", 0) or 0) <= 0 and not (
+        resolved.get("has_manual_meta_json") and raw_meta.get("page_start_number") is not None
+    ):
+        resolved["page_start_number"] = 0
+
+    t = canonical_template_type(resolved.get("template_type"))
+    resolved["template_type"] = t
+    if t == "C1" and not (resolved.get("has_manual_meta_json") and raw_meta.get("room_template")):
         if any(r["name"] == "davlumbaz_odak_mutfak" for r in rooms):
             resolved["room_template"] = "davlumbaz_odak_mutfak"
 
-    # Davlumbaz özel görseli (varsa mutfak yerine doğrudan veya ek olarak kullanılır)
+    # Davlumbaz özel görseli (C1 için varsa mutfak yerine doğrudan veya ek olarak kullanılır)
     hood_raw = resolved.get("hood_image") or ""
     if hood_raw:
         hp = Path(hood_raw)
@@ -442,28 +475,29 @@ def resolve_series_metadata(
         raw_items,
         models_info,
         resolved["model_code"],
-        template_type=resolved["template_type"],
+        template_type=t,
     )
     resolved["layout_preset"] = pick_best_layout_preset(
-        resolved["template_type"],
+        t,
         len(resolved["items"]),
         resolved.get("layout_preset"),
         items=resolved["items"],
     )
 
-    # Şablon A için 4 veya daha fazla varyasyon varsa 2. sayfa mutfak üretilir (<4 ise tek sayfa PDF)
-    if resolved["template_type"] == "A":
+    # Şablon A1/A2 için 4+ varyasyonda 2. sayfa AI mekanı (Mutfak/Yatak Odası); C1 için hazır foto yoksa AI davlumbaz;
+    # A3, B1, B2, B3, C2, D1, D2 -> örnek AI mekan görseli YOK (1 sayfa).
+    if t in {"A1", "A2"}:
         needs_kitchen = len(resolved["items"]) >= int(MIN_VARIATIONS_FOR_KITCHEN_PAGE)
-    elif resolved["template_type"] == "C":
+    elif t == "C1":
         needs_kitchen = not bool(resolved["hood_image_path"] and Path(resolved["hood_image_path"]).exists())
     else:
         needs_kitchen = False
     resolved["needs_kitchen_scene"] = needs_kitchen
 
-    # Sayfa numaraları: Şablon A (4+ varyasyon) = 2 sayfa; A (<4), B, C, D = 1 sayfa
-    page_left = int(resolved["page_start_number"])
+    # Sayfa numaraları (0 ise PDF'e sahte sabit numara basılmaz)
+    page_left = int(resolved.get("page_start_number") or 0)
     resolved["page_left_number"] = page_left
-    resolved["page_right_number"] = (page_left + 1) if (resolved["template_type"] == "A" and needs_kitchen) else page_left
+    resolved["page_right_number"] = (page_left + 1) if (page_left > 0 and t in {"A1", "A2"} and needs_kitchen) else page_left
 
     # Seçilen mutfak şablonunu çözümle
     chosen_room = next((r for r in rooms if r["name"] == resolved["room_template"]), None)

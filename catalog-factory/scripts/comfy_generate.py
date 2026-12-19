@@ -1448,9 +1448,11 @@ def run_comfy_print_upscale(
             # Yol B (Sayfa 2 Mutfak, ESRGAN yoksa): Qwen GPU Düşük-Denoise Doku Netleştirme + GPU Lanczos + Sharpen
             mid_w = max(1024, min(1408, int(round(src_w / 16.0)) * 16))
             mid_h = max(1024, min(1408, int(round(src_h / 16.0)) * 16))
+            _t_up = str((meta or {}).get("template_type") or "A1").strip().upper()
+            _scene_kind = "bedroom showroom" if _t_up == "A2" else "kitchen"
             refine_prompt = (
-                "Ultra-crisp 8k commercial print architectural kitchen photography clarity enhancement. "
-                "Strictly keep all cabinets, doors, CNC ridge profiles, counters, walls, lighting, and room layout 100% identical. "
+                f"Ultra-crisp 8k commercial print architectural {_scene_kind} photography clarity enhancement. "
+                "Strictly keep all cabinets, doors, CNC ridge profiles, surfaces, walls, lighting, and room layout 100% identical. "
                 "Sharpen subtle natural stone marble veining, timber grain, satin lacquered surface texture, glass reflections, and razor-clean architectural edges."
             )
             wf = build_qwen_studio_relight_workflow(

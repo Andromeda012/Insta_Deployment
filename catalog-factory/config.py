@@ -34,8 +34,8 @@ DEFAULT_SERIES_CONFIG = {
         "soft_touch": True,
         "hareli": False,
     },
-    "page_start_base": 6,
-    "template_type": "A",
+    "page_start_base": 0,
+    "template_type": "A1",
     "page_order": "variations_first",
 }
 
@@ -159,6 +159,24 @@ VARIATION_SPECS = {
         "room_slot_role": "davlumbaz",
         "is_glazed": False,
     },
+    "rozet": {
+        "width_mm": 160.0,
+        "height_mm": 160.0,
+        "depth_mm": 20.0,
+        "tr_label": "Rozet",
+        "en_label": "Rosette",
+        "room_slot_role": "aksesuar",
+        "is_glazed": False,
+    },
+    "kulp": {
+        "width_mm": 160.0,
+        "height_mm": 48.0,
+        "depth_mm": 28.0,
+        "tr_label": "Kulp",
+        "en_label": "Handle",
+        "room_slot_role": "aksesuar",
+        "is_glazed": False,
+    },
     "aksesuar": {
         "width_mm": 160.0,
         "height_mm": 160.0,
@@ -168,6 +186,20 @@ VARIATION_SPECS = {
         "room_slot_role": "standart_kapak",
         "is_glazed": False,
     },
+}
+
+TEMPLATE_TYPES = ("A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "D1", "D2")
+TEMPLATE_TYPE_ALIASES = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}
+TEMPLATE_A_FAMILY = {"A", "A1", "A2", "A3"}
+TEMPLATE_SHOWROOM_SCENES = {"A1", "A2", "C1"}
+SERIES_NAME_OPTIONS = ("Standart Seri", "Country Seri", "Tarama Seri", "Özel Seri")
+
+DEFAULT_BEDROOM_CONFIG = {
+    "bedroom_style": "butik_gardrop",
+    "bedroom_camera": "front",
+    "bedroom_island": "with_island",
+    "bedroom_atmosphere": "daylight_warm",
+    "bedroom_custom_prompt": "",
 }
 
 STANDARD_DOOR_FAMILY = {

@@ -28,7 +28,7 @@ ROOT_DIR = SCRIPT_DIR.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from config import ANTIGRAVITY_CONFIG, VARIATION_SPECS
+from config import ANTIGRAVITY_CONFIG, TEMPLATE_TYPE_ALIASES, VARIATION_SPECS
 
 
 class AntigravityUnavailableError(RuntimeError):
@@ -143,6 +143,64 @@ def _adapt_room_mood_for_options(room_key: str, kitchen_island: str) -> str:
     if kitchen_island == "no_island" and room_key in _NO_ISLAND_ROOM_DESCRIPTIONS:
         return _NO_ISLAND_ROOM_DESCRIPTIONS[room_key]
     return _ROOM_MOOD_DESCRIPTIONS.get(room_key, _ROOM_MOOD_DESCRIPTIONS["mutfak_05_simetrik_galeri"])
+
+
+_BEDROOM_STYLE_DESCRIPTIONS = {
+    "butik_gardrop": (
+        "Luxury European master bedroom architectural showroom featuring a tall fitted floor-to-ceiling wardrobe wall "
+        "combining tall Boy Kapak wardrobe doors and warm backlit glazed vitrine display sections (ONLY if glazed variations are listed), "
+        "paired with a matching wide multi-drawer chest/dresser (Şifonyer) and fluted/molded bedside nightstands (Komodin) beside a tailored upholstered bed."
+    ),
+    "giyinme_odasi": (
+        "Refined architectural boutique walk-in dressing room (giyinme odası) showcasing symmetrical perimeter full-height fitted wardrobes "
+        "clad in Boy Kapak / Standart Kapak fronts with soft interior LED closet lighting, flanked by low storage cabinets and natural travertine countertops."
+    ),
+    "modern_suit": (
+        "Minimalist contemporary European master bedroom suite combining a seamless fitted architectural wardrobe wall, "
+        "low floating drawer credenza/console clad in matching doors and drawers, soft upholstered headboard edge, warm wide-plank oak floor, and natural stone lamp."
+    ),
+    "klasik_yatak_odasi": (
+        "Warm classic European country luxury bedroom showroom featuring tall tailored armoire cabinetry, matching chest of drawers, "
+        "linen drapery framing tall natural-light windows, herringbone oak parquet flooring, and understated architectural wall panelling."
+    ),
+}
+
+_BEDROOM_NO_ISLAND_STYLE_DESCRIPTIONS = {
+    "butik_gardrop": (
+        "Spacious luxury European master bedroom suite with an open timber-and-rug foreground (NO center dressing island blocking the doors): "
+        "full architectural wardrobe wall + matching dresser (Şifonyer) cleanly unobstructed, with a tailored linen bed corner and textured lounge bench tucked to one foreground side."
+    ),
+    "giyinme_odasi": (
+        "Architectural boutique dressing-room gallery with completely open central parquet floor (NO center dressing island), "
+        "letting the full-height Boy Kapak wardrobe wall, illuminated vitrine bays, and drawer banks stand cleanly visible above a large textured wool rug and sculptural velvet bench off to the side."
+    ),
+    "modern_suit": (
+        "Serene minimalist master suite wall showcasing unobstructed fitted wardrobes and matching drawer credenza (NO center island), "
+        "generously styled with an organic travertine side table, soft bouclé armchair in the foreground corner, tall indoor olive tree, and natural linen bed edge."
+    ),
+    "klasik_yatak_odasi": (
+        "Warm European bedroom showroom showcasing unobstructed classic wardrobe doors and chest of drawers (NO center island), "
+        "framed by draped sheers, warm bedside pendant light, large woven area rug, and tailored upholstered bed edge to the foreground side."
+    ),
+}
+
+_BEDROOM_ISLAND_RULES = {
+    "with_island": (
+        "BEDROOM DRESSING ISLAND / VANITY CONSOLE — Place a sleek freestanding boutique dressing island / low chest console cleanly in the center/foreground "
+        "clad strictly with Page 1 matching drawer (Çekmece) and/or Standart Kapak fronts, topped with a honed marble tray and minimal boutique styling (never taller than waist height so behind wardrobe doors stay visible)."
+    ),
+    "no_island": (
+        "BEDROOM FLOOR COMPOSITION — STRICTLY NO CENTER DRESSING ISLAND & GENEROUS LIFESTYLE DECOR: Do NOT place ANY center cabinet island blocking the lower wardrobe/dresser doors! "
+        "Keep the fitted wardrobe, tall Boy Kapak doors, glazed bays, and dresser drawers clearly unobstructed along the main architecture, AND style the room richly like an inviting lived-in European master suite: "
+        "soft upholstered bed corner or tailored bouclé bedroom bench tucked cleanly to a foreground edge (never blocking cabinet doors), large woven wool rug across warm wood parquet, sculptural floor/table lamp, ceramic vase with greenery, and framed linen artwork."
+    ),
+}
+
+
+def _adapt_bedroom_mood(style_key: str, bedroom_island: str) -> str:
+    if bedroom_island == "no_island" and style_key in _BEDROOM_NO_ISLAND_STYLE_DESCRIPTIONS:
+        return _BEDROOM_NO_ISLAND_STYLE_DESCRIPTIONS[style_key]
+    return _BEDROOM_STYLE_DESCRIPTIONS.get(style_key, _BEDROOM_STYLE_DESCRIPTIONS["butik_gardrop"])
 
 
 _RESERVED_PIPELINE_FILENAMES = {
@@ -308,7 +366,7 @@ def _select_priority_piece_refs(piece_refs: list[tuple[dict, Path]], tpl_type: s
     picked: list[tuple[dict, Path]] = []
     used_paths: set[Path] = set()
 
-    solid_priority = ("davlumbaz",) if tpl_type == "C" else ("kapak", "standart_kapak", "boy_kapak", "sag", "sol")
+    solid_priority = ("davlumbaz",) if tpl_type in {"C", "C1"} else ("kapak", "standart_kapak", "boy_kapak", "sag", "sol")
     for target_vt in solid_priority:
         hit = next(((pit, fp) for pit, fp in piece_refs if str(pit.get("variation_type") or "").lower() == target_vt), None)
         if hit:
@@ -349,7 +407,8 @@ def build_antigravity_scene_prompt(
     out_kitchen_path: Path,
 ) -> tuple[str, str]:
     """1. Sayfa ve en kritik 1-2 3B parça render'ından SIFIRDAN mutfak/davlumbaz üretecek tam + tek-satır talimatları hazırlar."""
-    tpl_type = str(meta.get("template_type") or "A").upper()
+    raw_tpl = str(meta.get("template_type") or "A1").strip().upper()
+    tpl_type = TEMPLATE_TYPE_ALIASES.get(raw_tpl, raw_tpl)
     model_code = str(meta.get("model_code") or "GK").strip()
     series_name = str(meta.get("series_name") or model_code).strip()
     series_group = str(meta.get("series_group") or "Standart Seri").strip()
@@ -475,6 +534,32 @@ def build_antigravity_scene_prompt(
         else ""
     )
     raw_items = list(meta.get("items") or [])
+    is_bedroom = (tpl_type == "A2")
+    if is_bedroom:
+        bedroom_style = str(meta.get("bedroom_style") or "butik_gardrop").strip().lower()
+        bedroom_camera = str(meta.get("bedroom_camera") or kitchen_camera or "front").strip().lower()
+        bedroom_island = str(meta.get("bedroom_island") or kitchen_island or "with_island").strip().lower()
+        bedroom_atmosphere = str(meta.get("bedroom_atmosphere") or kitchen_atmosphere or "daylight_warm").strip().lower()
+        bedroom_custom_prompt = str(meta.get("bedroom_custom_prompt") or kitchen_custom_prompt or "").strip()
+
+        mood_desc = _adapt_bedroom_mood(bedroom_style, bedroom_island)
+        camera_rule = _CAMERA_ANGLE_RULES.get(bedroom_camera, _CAMERA_ANGLE_RULES["front"]).replace("the kitchen run", "the bedroom wardrobe & dresser cabinetry")
+        island_rule = _BEDROOM_ISLAND_RULES.get(bedroom_island, _BEDROOM_ISLAND_RULES["with_island"])
+        atmosphere_rule = _ATMOSPHERE_RULES.get(bedroom_atmosphere, _ATMOSPHERE_RULES["daylight_warm"]).replace("counters and backsplash", "dressers, linen textures and stone surfaces")
+        custom_dir_rule = (
+            f"USER CUSTOM ART DIRECTION (follow strictly alongside exact door geometry & inventory): {bedroom_custom_prompt}."
+            if bedroom_custom_prompt
+            else ""
+        )
+        scene_direction_line = (
+            f"Bedroom Style={bedroom_style} | Camera={bedroom_camera} | Dressing Island={bedroom_island} | Atmosphere={bedroom_atmosphere}"
+            f"{(' | Custom=' + bedroom_custom_prompt) if bedroom_custom_prompt else ''}"
+        )
+    else:
+        scene_direction_line = (
+            f"Camera={kitchen_camera} | Island={kitchen_island} | Atmosphere={kitchen_atmosphere}"
+            f"{(' | Custom=' + kitchen_custom_prompt) if kitchen_custom_prompt else ''}"
+        )
     if not raw_items and piece_refs:
         raw_items = [pit for pit, _ in piece_refs]
 
@@ -528,7 +613,7 @@ def build_antigravity_scene_prompt(
         forbidden_parts.append("NO glass vitrine doors")
     forbidden_clause = ("; ".join(forbidden_parts) + "; ") if forbidden_parts else ""
 
-    if tpl_type == "C":
+    if tpl_type == "C1":
         strict_inventory_law = (
             f"ALLOWED CABINET INVENTORY ({model_code}): Showcase the hood canopy cleanly without inventing odd small doors above it."
         )
@@ -540,8 +625,14 @@ def build_antigravity_scene_prompt(
         )
         aspect_hint = "3:4 portrait or crisp vertical architectural framing (>=1024px wide)"
     else:
+        room_noun = "bedroom wardrobe & dresser suite" if is_bedroom else "kitchen"
+        room_hero_desc = (
+            "luxury European architectural bedroom & wardrobe showroom photograph (fitted wardrobes, dressing cabinetry, chest of drawers / Şifonyer, bedside nightstands)"
+            if is_bedroom
+            else "luxury European kitchen showroom photograph"
+        )
         glazed_rule = (
-            "Glazed vitrine upper cabinet doors MUST repeat ONLY complete units with the EXACT pane muntin grid visible on Page 1: "
+            f"Glazed vitrine {'wardrobe/cabinet' if is_bedroom else 'upper cabinet'} doors MUST repeat ONLY complete units with the EXACT pane muntin grid visible on Page 1: "
             + " | ".join(glazed_locks)
             + ". NEVER slice a 2-column glazed frame in half into narrow 1-column doors!"
             if has_glazed
@@ -549,38 +640,43 @@ def build_antigravity_scene_prompt(
         )
         tall_rule = (
             "MANDATORY SINGLE-PIECE UNSPLIT BOY KAPAK RULE (ZERO HORIZONTAL SPLIT): "
-            "Every tall pantry/tower door MUST be ONE SINGLE UNBROKEN CONTINUOUS FULL-HEIGHT VERTICAL DOOR matching Page 1 Boy Kapak verbatim! "
+            f"Every tall {'wardrobe' if is_bedroom else 'pantry/tower'} door MUST be ONE SINGLE UNBROKEN CONTINUOUS FULL-HEIGHT VERTICAL DOOR matching Page 1 Boy Kapak verbatim! "
             "NEVER cut, divide, or split Boy Kapak horizontally into two separate stacked doors (NO separate upper door + separate lower cabinet door seam/gap anywhere!). "
             "Even if Page 1 Boy Kapak has two carved inner panels separated by an internal rail inside ONE continuous wooden perimeter, its outer vertical frame MUST remain ONE solid continuous floor-to-ceiling door with ZERO horizontal cut line."
             if has_tall
-            else "Design ONLY upper wall cabinets and lower base/island cabinets using the allowed Page 1 modules (ZERO tall pantry towers)."
+            else (
+                "Design ONLY dresser/console drawers, bedside nightstands, and mid-height cabinetry using the allowed Page 1 modules (ZERO tall full-height wardrobe towers)."
+                if is_bedroom
+                else "Design ONLY upper wall cabinets and lower base/island cabinets using the allowed Page 1 modules (ZERO tall pantry towers)."
+            )
         )
         drawer_rule = (
-            "MANDATORY DRAWER WIDTH & RATIO RULE: Include horizontal drawer fronts (400x200 mm, exact 2:1 aspect ratio) matching the EXACT SAME single-module width as ONE Standart Kapak and the exact CNC carving/bevel profile of Çekmece on Page 1. "
-            "NEVER invent extra-wide double-width drawers (NO 800mm/900mm wide 4:1 stretched drawers!)."
+            "MANDATORY DRAWER WIDTH & RATIO RULE: Include horizontal drawer fronts (400x200 mm, exact 2:1 aspect ratio) matching the EXACT SAME single-module width as ONE Standart Kapak and the exact CNC carving/bevel profile of Çekmece on Page 1 "
+            + ("across the chest of drawers (Şifonyer), dressing island, or nightstands. " if is_bedroom else ". ")
+            + "NEVER invent extra-wide double-width drawers (NO 800mm/900mm wide 4:1 stretched drawers!)."
             if has_drawer
             else ""
         )
         fidelity_law = (
             "MANDATORY 100% CNC GEOMETRY & TIER FIDELITY (ZERO SIMPLIFICATION): "
             "Carefully inspect and COUNT every concentric stepped frame ridge/protrusion, outer bevel, tier, inner groove, scrollwork ornament, and fluted/tarama line in the Page 1 and 3D Studio close-up renders. "
-            "For example, if the door has 3 concentric stepped bevel ridges/tiers around its perimeter, EVERY cabinet door, tall pantry door, drawer, and island front in your kitchen MUST clearly show ALL 3 exact stepped ridges/tiers — "
+            f"For example, if the door has 3 concentric stepped bevel ridges/tiers around its perimeter, EVERY cabinet/wardrobe door, tall door, drawer, and island front in your {room_noun} MUST clearly show ALL 3 exact stepped ridges/tiers — "
             "NEVER reduce 3 ridges into 2 ridges, 1 ridge, or a simple Shaker flat border! Keep exact edge spacing, exact moulding tier count, exact fluting/scrollwork, color {color_name} ({color_hex}), and {finish_desc} 100% identical to the model."
         ).format(color_name=color_name, color_hex=color_hex, finish_desc=finish_desc)
         strict_inventory_law = (
             f"STRICT ALLOWED CABINET INVENTORY & ZERO OFF-CATALOG SIZES LAW: "
-            f"Every visible cabinet door and drawer in the kitchen MUST belong EXCLUSIVELY to this exact Page 1 module inventory & ratio list: [{ratio_summary}]. "
+            f"Every visible cabinet door and drawer in the {room_noun} MUST belong EXCLUSIVELY to this exact Page 1 module inventory & ratio list: [{ratio_summary}]. "
             f"{forbidden_clause}"
             f"ALL cabinet modules (Boy Kapak, Standart Kapak, Camlı Kapak, Çekmece) MUST share the EXACT SAME uniform single-module width (400 mm)! "
             f"STRICTLY FORBIDDEN (ZERO TOLERANCE): "
             f"(1) NEVER split Boy Kapak horizontally into two stacked separate doors (must be ONE single unbroken full-height door!); "
             f"(2) NEVER invent extra-wide double drawers (drawers MUST match ONE Standart Kapak width, 2:1 ratio ONLY); "
-            f"(3) NEVER invent narrow slim filler doors, 1:1 square doors, half-height doors, or squashed over-hood/over-oven/over-fridge doors; "
-            f"(4) NEVER stretch, squash, or invent any cabinet size not shown on Page 1 — repeat identical equal-width Page 1 modules only and end runs cleanly with plain plaster/stone wall or open backsplash! "
+            f"(3) NEVER invent narrow slim filler doors, 1:1 square doors, half-height doors, or squashed over-cabinet doors; "
+            f"(4) NEVER stretch, squash, or invent any cabinet size not shown on Page 1 — repeat identical equal-width Page 1 modules only and end runs cleanly with plain plaster/stone wall or wood architectural framing! "
             f"Re-verify before finalizing: zero split tall doors and zero off-catalog door/drawer proportions anywhere in the image."
         )
         scene_goal = (
-            f"Generate ONE brand-new 1:1 square ultra-photorealistic luxury European kitchen showroom photograph COMPLETELY FROM SCRATCH. "
+            f"Generate ONE brand-new 1:1 square ultra-photorealistic {room_hero_desc} COMPLETELY FROM SCRATCH. "
             f"{camera_rule} {island_rule} {atmosphere_rule} "
             f"Base architectural mood: {mood_desc} "
             f"{custom_dir_rule} "
@@ -591,7 +687,8 @@ def build_antigravity_scene_prompt(
         aspect_hint = "exact 1:1 square aspect ratio (>=1024x1024)"
 
     target_fwd = str(out_kitchen_path.resolve()).replace("\\", "/")
-    full_prompt = f"""You are a senior architectural visualizer creating a print-ready luxury kitchen catalog hero photograph.
+    visualizer_role = "luxury bedroom & wardrobe catalog hero photograph" if is_bedroom else "luxury kitchen catalog hero photograph"
+    full_prompt = f"""You are a senior architectural visualizer creating a print-ready {visualizer_role}.
 
 TASK (be fast and direct; do NOT create markdown reports or extra files):
 1. Call `read_file` in parallel ONCE on these reference images:
@@ -599,14 +696,14 @@ TASK (be fast and direct; do NOT create markdown reports or extra files):
 
 2. Specs for {model_code} ({series_name} | {series_group}):
 - Color & Finish: {color_name} ({color_hex}), {finish_desc}, {handle_desc}
-- Scene Direction: Camera={kitchen_camera} | Island={kitchen_island} | Atmosphere={kitchen_atmosphere}{(' | Custom=' + kitchen_custom_prompt) if kitchen_custom_prompt else ''}
+- Scene Direction: {scene_direction_line}
 - STRICT ALLOWED INVENTORY: {allowed_summary}
 {('- Notes: ' + notes + chr(10)) if notes else ''}- Variations (mm):
 {chr(10).join(spec_lines)}
 
 3. Requirements:
 {scene_goal}
-- Photographic Quality: Architectural Digest daylight realism, natural ambient occlusion shadows, natural stone marble/travertine counters, realistic floor.
+- Photographic Quality: Architectural Digest daylight realism, natural ambient occlusion shadows, authentic natural stone/timber/linen interior surfaces, realistic flooring.
 - Visual Self-Audit before Delivery: Verify 100% match with Page 1 CNC ridge/ornament count, ZERO horizontally split Boy Kapak doors (every tall door MUST be ONE unbroken full-height door), uniform single-module width across all doors & drawers (NO extra-wide double drawers, NO squashed/half-height doors, NO slim filler doors), and intact glazed pane grid.
 - Framing & Cleanliness: {aspect_hint}. ZERO text, ZERO numbers, ZERO watermarks, ZERO logos anywhere in the generated image.
 
@@ -624,7 +721,7 @@ Reply ONLY with JSON: {{"status": "ok", "output_file": "{target_fwd}"}}
         f"STRICT ALLOWED INVENTORY: [{allowed_summary}]. Pieces: {', '.join(compact_specs)}. {('Notes: ' + notes + '. ') if notes else ''}"
         f"3) {_single_line(scene_goal)} Framing: {aspect_hint}, ZERO text/logos/watermarks. "
         f"CRITICAL RULE: (A) 100% exact CNC step/ridge/ornament count fidelity (NEVER simplify or drop bevel tiers!). "
-        f"(B) NEVER SPLIT BOY KAPAK INTO TWO DOORS: every tall pantry door MUST be ONE SINGLE UNBROKEN FULL-HEIGHT DOOR exactly like Page 1 (ZERO horizontal cut seam splitting it into upper+lower doors!). "
+        f"(B) NEVER SPLIT BOY KAPAK INTO TWO DOORS: every tall {'wardrobe' if is_bedroom else 'pantry'} door MUST be ONE SINGLE UNBROKEN FULL-HEIGHT DOOR exactly like Page 1 (ZERO horizontal cut seam splitting it into upper+lower doors!). "
         f"(C) ZERO OFF-CATALOG CABINET SIZES: every door and drawer MUST use ONLY exact Page 1 dimensions and uniform 400mm module width (NO extra-wide double drawers, NO slim narrow filler strips, NO short square/half-height doors, NO splitting glazed frames). "
         f"4) Call generate_image immediately with those visual cues and save the resulting PNG directly to {target_fwd}. "
         f"Do not create extra docs or run tests. Finally reply ONLY JSON status=ok and output_file={target_fwd}."

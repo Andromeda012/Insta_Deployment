@@ -16,6 +16,7 @@ import argparse
 import base64
 import html
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -36,6 +37,7 @@ from config import (
     TEMPLATES_LAYOUTS_DIR,
     VARIATION_SPECS,
 )
+from utils.series_loader import canonical_template_type
 
 # Yalnızca HTML attribute içinde güvenli (tek tırnaklı) editoryal font yığınları
 SAFE_FONT_STACKS = {
@@ -180,31 +182,304 @@ def resolve_semantic_slot_indices(layout: dict, items: list[dict], custom_overri
     return layout
 
 
+_PROGRAMMATIC_TITLES = {
+    "B1": "STANDART KAPAKLAR",
+    "B2": "BOY KAPAKLAR",
+    "B3": "CAMLI KAPAKLAR",
+    "C2": "DAVLUMBAZLAR",
+    "D1": "ROZETLER",
+    "D2": "KULPLAR",
+}
+
+
+def build_programmatic_layout(tpl_type: str, items: list[dict], meta: dict) -> dict:
+    """B1/B2/B3/C2 (4'lü / 5'li yan yana grid) ve D1/D2 (sıralı teknik grid) için dinamik kare sayfa düzeni kurar."""
+    t = canonical_template_type(tpl_type)
+    is_tech = t in {"D1", "D2"}
+    bg_style = "technical_grid" if is_tech else "clean_white"
+    bg_color = "#F8FAFC" if is_tech else "#FFFFFF"
+    has_page_no = int(meta.get("page_left_number", meta.get("page_start_number", 0)) or 0) > 0
+    has_notes = bool(str(meta.get("notes") or "").strip())
+
+    elements: list[dict] = [
+        {
+            "id": "el_template_title",
+            "kind": "text",
+            "field": "template_title",
+            "x": 0.052,
+            "y": 0.044,
+            "w": 0.56,
+            "h": 0.042,
+            "font_family": "Cormorant Garamond",
+            "font_size_pt": 18.5,
+            "font_weight": 500,
+            "color": "#1F2227",
+            "bg_color": "transparent",
+            "text_align": "left",
+            "letter_spacing_em": 0.07,
+            "text_transform": "uppercase",
+            "rotate_deg": 0,
+            "visible": True,
+        },
+        {
+            "id": "el_series_name",
+            "kind": "text",
+            "field": "series_name",
+            "x": 0.052,
+            "y": 0.086,
+            "w": 0.34,
+            "h": 0.024,
+            "font_family": "Plus Jakarta Sans",
+            "font_size_pt": 8.4,
+            "font_weight": 500,
+            "color": "#767B84",
+            "bg_color": "transparent",
+            "text_align": "left",
+            "letter_spacing_em": 0.04,
+            "rotate_deg": 0,
+            "visible": True,
+        },
+        {
+            "id": "el_color_swatch",
+            "kind": "color_swatch",
+            "x": 0.705,
+            "y": 0.049,
+            "w": 0.243,
+            "h": 0.044,
+            "font_family": "Plus Jakarta Sans",
+            "font_size_pt": 10.0,
+            "font_weight": 700,
+            "color": "#475569",
+            "rotate_deg": 0,
+            "visible": True,
+        },
+        {
+            "id": "el_divider_top",
+            "kind": "divider",
+            "x": 0.052,
+            "y": 0.118,
+            "w": 0.896,
+            "h": 0.0018,
+            "color": "#CBD5E1" if is_tech else "#E3E5EA",
+            "visible": True,
+        },
+    ]
+
+    if has_notes:
+        elements.append({
+            "id": "el_notes",
+            "kind": "text",
+            "field": "notes",
+            "x": 0.30,
+            "y": 0.086,
+            "w": 0.39,
+            "h": 0.024,
+            "font_family": "Plus Jakarta Sans",
+            "font_size_pt": 8.0,
+            "font_weight": 500,
+            "color": "#767B84",
+            "bg_color": "transparent",
+            "text_align": "left",
+            "rotate_deg": 0,
+            "visible": True,
+        })
+
+    n = max(1, len(items))
+    slot_indices = list(range(len(items)))
+
+    if t in {"B1", "B2", "B3", "C2"}:
+        # 4'lü veya 5'li yan yana sunum (5'ten fazlaysa otomatik 2+ satıra sığar)
+        cols = n if n <= 5 else 4
+        rows = math.ceil(n / cols)
+        margin_x = 0.045
+        gap_x = 0.024 if cols <= 4 else 0.015
+        sw = (1.0 - 2.0 * margin_x - gap_x * max(0, cols - 1)) / cols
+
+        if rows == 1:
+            if t == "B2":
+                y0, sh, valign = 0.148, 0.680, "bottom"
+            elif t == "C2":
+                y0, sh, valign = 0.240, 0.470, "center"
+            else:
+                y0, sh, valign = 0.195, 0.560, "bottom"
+            row_step = sh
+        else:
+            y0 = 0.145
+            avail_h = 0.720
+            gap_y = 0.075
+            sh = (avail_h - gap_y * max(0, rows - 1)) / rows
+            row_step = sh + gap_y
+            valign = "bottom"
+
+        fsize = 9.8 if cols <= 4 else 8.8
+        for idx in slot_indices:
+            r = idx // cols
+            c = idx % cols
+            row_count = min(cols, n - r * cols)
+            row_span = row_count * sw + max(0, row_count - 1) * gap_x
+            row_x0 = (1.0 - row_span) * 0.5 if row_count < cols else margin_x
+            sx = row_x0 + c * (sw + gap_x)
+            sy = y0 + r * row_step
+            elements.append({
+                "id": f"slot_{idx}",
+                "kind": "piece_slot",
+                "slot_index": idx,
+                "x": round(sx, 4),
+                "y": round(sy, 4),
+                "w": round(sw, 4),
+                "h": round(sh, 4),
+                "valign": valign,
+                "callout_side": "bottom",
+                "callout_mode": "code_dim",
+                "callout_angle": 0,
+                "font_family": "Plus Jakarta Sans",
+                "font_size_pt": fsize,
+                "color": "#1C1E22",
+                "visible": True,
+            })
+    else:
+        # D1 (Rozetler) ve D2 (Kulplar): Sıralı Teknik Grid
+        if n <= 2:
+            cols, rows = n, 1
+        elif n == 3:
+            cols, rows = 3, 1
+        elif n == 4:
+            cols, rows = 2, 2
+        elif n <= 6:
+            cols, rows = 3, 2
+        elif n <= 9:
+            cols, rows = 3, 3
+        elif n <= 12:
+            cols, rows = 4, 3
+        else:
+            cols = 4
+            rows = math.ceil(n / cols)
+
+        margin_x = 0.062 if cols <= 3 else 0.052
+        gap_x = 0.045 if cols <= 2 else (0.032 if cols == 3 else 0.024)
+        sw = (1.0 - 2.0 * margin_x - gap_x * max(0, cols - 1)) / cols
+        y_top = 0.250 if rows == 1 else 0.155
+        avail_h = 0.440 if rows == 1 else 0.700
+        gap_y = 0.080 if rows <= 2 else (0.068 if rows == 3 else 0.058)
+        sh = max(0.095, (avail_h - gap_y * max(0, rows - 1)) / rows)
+        fsize = 9.2 if cols <= 3 else 8.2
+
+        for idx in slot_indices:
+            r = idx // cols
+            c = idx % cols
+            sx = margin_x + c * (sw + gap_x)
+            sy = y_top + r * (sh + gap_y)
+            elements.append({
+                "id": f"slot_{idx}",
+                "kind": "piece_slot",
+                "slot_index": idx,
+                "x": round(sx, 4),
+                "y": round(sy, 4),
+                "w": round(sw, 4),
+                "h": round(sh, 4),
+                "valign": "center",
+                "callout_side": "bottom",
+                "callout_mode": "code_dim",
+                "callout_angle": 0,
+                "font_family": "Consolas",
+                "font_size_pt": fsize,
+                "color": "#1C1E22",
+                "visible": True,
+            })
+
+    elements.extend([
+        {
+            "id": "el_disclaimer",
+            "kind": "text",
+            "field": "disclaimer",
+            "x": 0.052,
+            "y": 0.922,
+            "w": 0.52,
+            "h": 0.032,
+            "font_family": "Plus Jakarta Sans",
+            "font_size_pt": 7.4,
+            "font_weight": 500,
+            "color": "#767B84",
+            "bg_color": "transparent",
+            "text_align": "left",
+            "rotate_deg": 0,
+            "visible": True,
+        },
+        {
+            "id": "el_brand_footer",
+            "kind": "text",
+            "field": "brand",
+            "x": 0.58 if has_page_no else 0.62,
+            "y": 0.922,
+            "w": 0.285 if has_page_no else 0.328,
+            "h": 0.032,
+            "font_family": "Plus Jakarta Sans",
+            "font_size_pt": 6.9,
+            "font_weight": 500,
+            "color": "#868B94",
+            "bg_color": "transparent",
+            "text_align": "right",
+            "letter_spacing_em": 0.16,
+            "rotate_deg": 0,
+            "visible": True,
+        },
+        {
+            "id": "el_page_no",
+            "kind": "text",
+            "field": "page_no",
+            "x": 0.885,
+            "y": 0.919,
+            "w": 0.063,
+            "h": 0.038,
+            "font_family": "Cormorant Garamond",
+            "font_size_pt": 12.5,
+            "font_weight": 500,
+            "color": "#23262C",
+            "bg_color": "transparent",
+            "text_align": "right",
+            "rotate_deg": 0,
+            "visible": has_page_no,
+        },
+    ])
+
+    return {
+        "id": f"auto_{t.lower()}",
+        "name": f"Şablon {t}",
+        "template_type": t,
+        "proportional_mm": True,
+        "page_size_mm": [210, 210],
+        "background_style": bg_style,
+        "background_color": bg_color,
+        "elements": elements,
+    }
+
+
 def load_active_layout(meta: dict) -> dict:
-    """Önce meta.custom_layout, yoksa layout_preset JSON, o da yoksa gömülü güvenli varsayılanı yükler."""
+    """Şablona göre (A1/A2/A3 -> Şablon A dizgisi, B1..D2 -> programatik grid, C1 -> davlumbaz odak) aktif düzeni döndürür."""
     is_custom = isinstance(meta.get("custom_layout"), dict) and bool(meta["custom_layout"].get("elements"))
     if is_custom:
         return json.loads(json.dumps(meta["custom_layout"]))
+
+    t = canonical_template_type(meta.get("template_type"))
+    items = list(meta.get("items") or [])
+    if t in {"B1", "B2", "B3", "C2", "D1", "D2"}:
+        return build_programmatic_layout(t, items, meta)
+
     preset_id = str(meta.get("layout_preset") or "a_4lu_standart").strip()
     cand = TEMPLATES_LAYOUTS_DIR / f"{preset_id}.json"
     if not cand.exists():
-        t = str(meta.get("template_type") or "A").upper()
-        fallback_name = {
-            "A": "a_4lu_standart.json",
-            "B": "b_4lu_model_grid.json",
-            "C": "c_davlumbaz_odak.json",
-            "D": "d_teknik_aksesuar_grid.json",
-        }.get(t, "a_4lu_standart.json")
+        fallback_name = "c_davlumbaz_odak.json" if t == "C1" else "a_4lu_standart.json"
         cand = TEMPLATES_LAYOUTS_DIR / fallback_name
     if cand.exists():
         loaded = json.loads(cand.read_text(encoding="utf-8-sig"))
-        return resolve_semantic_slot_indices(loaded, list(meta.get("items") or []), custom_override=False)
-    return {"id": "fallback", "template_type": "A", "background_style": "clean_white", "elements": []}
+        return resolve_semantic_slot_indices(loaded, items, custom_override=False)
+    return {"id": "fallback", "template_type": t, "background_style": "clean_white", "elements": []}
 
 
 def ensure_all_items_have_slots(layout: dict, items: list[dict], template_type: str) -> dict:
     """Kullanıcının eklediği varyasyon sayısı alt şablondaki slot sayısından fazlaysa taşanlar için otomatik düzgün slot açar."""
-    if layout.get("allow_overflow_slots") is False or template_type == "C":
+    t = canonical_template_type(template_type)
+    if layout.get("allow_overflow_slots") is False or t == "C1":
         layout["elements"] = list(layout.get("elements") or [])
         return layout
     elements = list(layout.get("elements") or [])
@@ -216,12 +491,13 @@ def ensure_all_items_have_slots(layout: dict, items: list[dict], template_type: 
         return layout
 
     # Taşan parçaları alt-sağ veya ızgarada temizce konumlandır
-    is_grid = template_type in {"B", "D"}
-    cols = 4 if template_type == "B" else 3
+    is_grid = t in {"B1", "B2", "B3", "C2", "D1", "D2"}
+    cols = 4 if t in {"B1", "B2", "B3", "C2"} else 3
+    is_tech = t in {"D1", "D2"}
     for k, item_idx in enumerate(missing_indices):
         row = (len(existing_slots) + k) // cols
         col = (len(existing_slots) + k) % cols
-        cell_w = 0.20 if is_grid and template_type == "B" else 0.24
+        cell_w = 0.20 if (is_grid and not is_tech) else 0.24
         cell_h = 0.24 if not is_grid else 0.20
         x = min(0.72, 0.29 + col * 0.22) if not is_grid else (0.06 + col * 0.23)
         y = min(0.70, 0.14 + row * 0.27) if not is_grid else min(0.70, 0.16 + row * 0.24)
@@ -234,9 +510,9 @@ def ensure_all_items_have_slots(layout: dict, items: list[dict], template_type: 
             "w": round(cell_w, 4),
             "h": round(cell_h, 4),
             "callout_side": "bottom",
-            "callout_mode": "code_dim" if template_type in {"B", "D"} else "bracket_en",
+            "callout_mode": "code_dim" if is_grid else "bracket_en",
             "callout_angle": 0,
-            "font_family": "Consolas" if template_type == "D" else "Plus Jakarta Sans",
+            "font_family": "Consolas" if is_tech else "Plus Jakarta Sans",
             "font_size_pt": 9,
             "color": "#1C1E22",
             "visible": True,
@@ -287,7 +563,7 @@ def resolve_kitchen_image_path(meta: dict, out_dir: Path) -> Path:
         if p.exists():
             return p
     hood_custom = Path(str(meta.get("hood_image_path") or ""))
-    if str(meta.get("template_type") or "").upper() == "C" and hood_custom.is_file():
+    if canonical_template_type(meta.get("template_type")) == "C1" and hood_custom.is_file():
         return hood_custom
     room_img = Path((meta.get("room_assets") or {}).get("image_path", ""))
     if room_img.exists():
@@ -372,8 +648,11 @@ def resolve_text_field_value(el: dict, meta: dict, page_number: int) -> str:
         val = str(meta.get("model_code") or "")
     elif field == "series_name":
         val = str(meta.get("series_name") or meta.get("model_code") or "")
+    elif field == "template_title":
+        t = canonical_template_type(meta.get("template_type"))
+        val = _PROGRAMMATIC_TITLES.get(t, str(meta.get("series_name") or ""))
     elif field == "series_group":
-        val = str(meta.get("series_group") or "Standart Seri")
+        val = str(meta.get("series_group") or meta.get("series_name") or "Standart Seri")
     elif field == "disclaimer":
         val = str(meta.get("disclaimer") or FOOTER_DISCLAIMER)
     elif field == "compatible_doors":
@@ -384,7 +663,8 @@ def resolve_text_field_value(el: dict, meta: dict, page_number: int) -> str:
     elif field == "brand":
         val = BRAND_NAME
     elif field == "page_no":
-        val = f"{int(page_number):02d}"
+        pnum = int(page_number or 0)
+        val = f"{pnum:02d}" if pnum > 0 else ""
     else:
         val = str(el.get("custom_text") or "")
 
@@ -415,15 +695,16 @@ def render_designed_page_html(
       - 'overlays_only' : Altta baked_bg_uri (ComfyUI baskı görseli), üstte vektörel yazılar & ölçü çizgileri
     """
     bg_style = str(layout.get("background_style") or "clean_white")
-    bg_color = str(layout.get("background_color") or "#FFFFFF")
-    grid_cls = "tech-grid-bg" if (bg_style == "technical_grid" and render_mode != "overlays_only") else ""
+    bg_color = "#FFFFFF" if render_mode == "models_only" else str(layout.get("background_color") or "#FFFFFF")
+    grid_cls = "tech-grid-bg" if (bg_style == "technical_grid" and render_mode != "models_only") else ""
     models_only = render_mode == "models_only"
     overlays_only = render_mode == "overlays_only" and bool(baked_bg_uri)
 
     chunks: list[str] = []
     if overlays_only:
+        blend_css = ' style="mix-blend-mode:multiply;"' if bg_style == "technical_grid" else ""
         chunks.append(
-            f'<img class="full-baked-page1-bg" src="{baked_bg_uri}" alt="Stüdyo Katalog Sayfası" />'
+            f'<img class="full-baked-page1-bg"{blend_css} src="{baked_bg_uri}" alt="Stüdyo Katalog Sayfası" />'
         )
 
     for el in layout.get("elements") or []:
@@ -437,6 +718,8 @@ def render_designed_page_html(
         y = float(el.get("y", 0.05)) * 100.0
         w = float(el.get("w", 0.20)) * 100.0
         h = float(el.get("h", 0.10)) * 100.0
+        if kind == "text" and el.get("field") == "brand" and int(page_number or 0) <= 0 and x > 45.0 and (x + w) < 92.0:
+            w = 95.5 - x
         rot = float(el.get("rotate_deg", 0.0) or 0.0)
         rot_css = f"transform:rotate({rot}deg);transform-origin:center center;" if abs(rot) > 0.01 else ""
         base_pos = f"left:{x:.3f}%;top:{y:.3f}%;width:{w:.3f}%;height:{h:.3f}%;{rot_css}"
@@ -576,16 +859,23 @@ def render_kitchen_fullpage_html(
     """Şablon A'nın gerçekçi mutfak ortamı (210×210 mm tam kare showroom) sayfasını zarif editoryal mizanpajla üretir."""
     series_name = str(meta.get("series_name") or meta.get("model_code") or "Kapak").strip()
     color_name = str(meta.get("color_name") or "soft gri").strip()
+    tpl_type = canonical_template_type(meta.get("template_type"))
+    scene_alt = "Yatak Odası Sahnesi" if tpl_type == "A2" else "Mutfak Sahnesi"
     is_right_page = page_dom_id == "page-right"
     folio_cls = "folio-right" if is_right_page else "folio-left"
+    pnum = int(page_number or 0)
+    num_html = (
+        f'<span class="folio-num">{pnum:02d}</span><span class="folio-sep"></span>'
+        if pnum > 0
+        else ""
+    )
     return f"""
   <section class="catalog-page" id="{html.escape(page_dom_id)}">
-    <img class="full-kitchen-bg" src="{kitchen_uri}" alt="{html.escape(series_name)} Mutfak Sahnesi" />
+    <img class="full-kitchen-bg" src="{kitchen_uri}" alt="{html.escape(series_name)} {scene_alt}" />
     {f'<div class="kitchen-logo-badge"><img src="{logo_uri}" alt="Global Kapak" /></div>' if logo_uri else ''}
     <div class="kitchen-bottom-scrim"></div>
     <div class="kitchen-folio {folio_cls}">
-      <span class="folio-num">{int(page_number):02d}</span>
-      <span class="folio-sep"></span>
+      {num_html}
       <span class="folio-meta">{html.escape(series_name.lower())} &bull; {html.escape(color_name.lower())}</span>
     </div>
   </section>"""
@@ -598,19 +888,19 @@ def render_catalog_html(
     page1_render_mode: str = "auto",
     prefer_lit_pieces: bool = False,
 ) -> str:
-    tpl_type = str(meta.get("template_type") or "A").upper()
+    tpl_type = canonical_template_type(meta.get("template_type"))
     page_order = str(meta.get("page_order") or "variations_first").lower()
     items = resolve_piece_items_with_uris(meta, out_dir, prefer_lit_pieces=prefer_lit_pieces)
     needs_kitchen = (
         bool(meta.get("needs_kitchen_scene"))
         if "needs_kitchen_scene" in meta
-        else (tpl_type == "A" and len(items) >= int(MIN_VARIATIONS_FOR_KITCHEN_PAGE))
+        else (tpl_type in {"A1", "A2"} and len(items) >= int(MIN_VARIATIONS_FOR_KITCHEN_PAGE))
     )
     kitchen_jpeg_q = int(COMFY_PRINT_ENHANCE_CONFIG.get("pdf_kitchen_jpeg_quality", 95))
     page1_jpeg_q = int(COMFY_PRINT_ENHANCE_CONFIG.get("pdf_page1_jpeg_quality", 0))
     kitchen_uri = (
         encode_image_data_uri(resolve_kitchen_image_path(meta, out_dir), print_jpeg_quality=kitchen_jpeg_q)
-        if (not force_page1_only and (needs_kitchen or tpl_type == "C"))
+        if (not force_page1_only and (needs_kitchen or tpl_type == "C1"))
         else ""
     )
     logo_uri = encode_image_data_uri(LOGO_PATH)
@@ -629,8 +919,8 @@ def render_catalog_html(
     layout = load_active_layout(meta)
     layout = ensure_all_items_have_slots(layout, items, tpl_type)
 
-    page_1_no = int(meta.get("page_left_number", meta.get("page_start_number", 6)))
-    page_2_no = int(meta.get("page_right_number", page_1_no + 1))
+    page_1_no = int(meta.get("page_left_number", meta.get("page_start_number", 0)) or 0)
+    page_2_no = int(meta.get("page_right_number", (page_1_no + 1 if page_1_no > 0 else 0)) or 0)
 
     pages_html: list[str] = []
     if force_page1_only:
@@ -647,7 +937,7 @@ def render_catalog_html(
                 baked_bg_uri=baked_uri,
             )
         )
-    elif tpl_type == "A" and needs_kitchen:
+    elif tpl_type in {"A1", "A2"} and needs_kitchen:
         if page_order == "kitchen_first":
             pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, kitchen_logo_uri, page_1_no, "page-left"))
             pages_html.append(
@@ -1042,36 +1332,8 @@ def render_catalog_html(
 
 
 def _resolve_active_layout_dict(meta: dict) -> dict:
-    """Aktif şablon düzenini (özel düzen veya şablon ID) yükler."""
-    from config import discover_layout_presets
-
-    custom = meta.get("custom_layout")
-    if isinstance(custom, dict) and isinstance(custom.get("elements"), list):
-        return json.loads(json.dumps(custom))
-    presets = discover_layout_presets()
-    req_id = str(meta.get("layout_preset") or "").strip()
-    tpl = str(meta.get("template_type") or "A").upper()
-    picked = next((p for p in presets if p.get("id") == req_id), None)
-    if not picked and presets:
-        picked = presets[0]
-    if picked and picked.get("path") and Path(picked["path"]).exists():
-        try:
-            loaded = json.loads(Path(picked["path"]).read_text(encoding="utf-8-sig"))
-            if isinstance(loaded, dict) and isinstance(loaded.get("elements"), list):
-                return resolve_semantic_slot_indices(loaded, list(meta.get("items") or []), custom_override=False)
-        except Exception:
-            pass
-    # Tüm preset JSON'ları okuyarak şablon tipi (A/B/C/D) eşleşen ilk şablonu bul
-    for p in presets:
-        pp = p.get("path")
-        if pp and Path(pp).exists():
-            try:
-                loaded = json.loads(Path(pp).read_text(encoding="utf-8-sig"))
-                if str(loaded.get("template_type") or "").upper() == tpl:
-                    return loaded
-            except Exception:
-                continue
-    return {"template_type": tpl, "elements": []}
+    """Aktif şablon düzenini (özel düzen, programatik grid veya şablon ID) yükler."""
+    return load_active_layout(meta)
 
 
 _ACTIVE_SLOT_PROPORTIONS: dict[int, tuple[float, float, str]] = {}
@@ -1089,7 +1351,7 @@ def enrich_items_with_slot_proportions(meta: dict) -> dict:
         return meta
 
     elements = list(layout.get("elements") or [])
-    tpl = str(layout.get("template_type") or meta.get("template_type") or "A").upper()
+    tpl = canonical_template_type(layout.get("template_type") or meta.get("template_type") or "A1")
     used_indices = {
         int(e.get("slot_index", -1))
         for e in elements
@@ -1097,7 +1359,7 @@ def enrich_items_with_slot_proportions(meta: dict) -> dict:
     }
     missing = [idx for idx in range(len(items)) if idx not in used_indices]
     if missing:
-        if tpl == "A" and not isinstance(meta.get("custom_layout"), dict):
+        if tpl in {"A1", "A2", "A3"} and not isinstance(meta.get("custom_layout"), dict):
             # Mevcut yuvaların üstüne çakışmayı önlemek için tüm varyasyonları 2 temiz satıra dağıt
             non_slots = [e for e in elements if not (isinstance(e, dict) and e.get("kind") == "piece_slot")]
             first_slot = next((e for e in elements if isinstance(e, dict) and e.get("kind") == "piece_slot"), {})

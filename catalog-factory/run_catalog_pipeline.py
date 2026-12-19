@@ -34,7 +34,7 @@ from config import (
     STUDIO_RENDER_SETTINGS,
     discover_room_templates,
 )
-from utils.series_loader import resolve_series_metadata, scan_input_series
+from utils.series_loader import canonical_template_type, resolve_series_metadata, scan_input_series
 
 
 def ensure_runtime_packages(need_merge: bool = False) -> None:
@@ -298,22 +298,26 @@ def main() -> int:
         series_json = series_out / "series_resolved.json"
         series_json.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
-        tpl_type = str(meta.get("template_type") or "A").upper()
+        tpl_type = canonical_template_type(meta.get("template_type"))
         item_cnt = len(meta.get("items") or [])
         has_ready_hood = bool(meta.get("hood_image_path") and Path(meta["hood_image_path"]).exists())
         needs_kitchen = (
             bool(meta.get("needs_kitchen_scene"))
             if "needs_kitchen_scene" in meta
-            else ((tpl_type == "A" and item_cnt >= int(MIN_VARIATIONS_FOR_KITCHEN_PAGE)) or (tpl_type == "C" and not has_ready_hood))
+            else ((tpl_type in {"A1", "A2"} and item_cnt >= int(MIN_VARIATIONS_FOR_KITCHEN_PAGE)) or (tpl_type == "C1" and not has_ready_hood))
         )
+        scene_tr = "Yatak Odası" if tpl_type == "A2" else ("Davlumbaz Mutfak" if tpl_type == "C1" else "Mutfak")
 
         print(
             f"\n=== [{idx + 1}/{len(series_dirs)}] {meta['model_code']} | Şablon {tpl_type} ({meta['layout_preset']}) "
-            f"| {item_cnt} parça | Sayfa: {meta['page_left_number']}"
-            f"{('-' + str(meta['page_right_number'])) if (tpl_type == 'A' and needs_kitchen) else ''} ==="
+            f"| {item_cnt} parça"
+            + (f" | Sayfa: {meta['page_left_number']}{('-' + str(meta['page_right_number'])) if (tpl_type in {'A1', 'A2'} and needs_kitchen) else ''}" if int(meta.get("page_left_number") or 0) > 0 else "")
+            + " ==="
         )
-        if tpl_type == "A" and not needs_kitchen:
-            print(f"[Bilgi] Şablon A'da 4'ten az varyasyon ({item_cnt} adet) bulunduğu için 2. sayfa mutfak üretilmeyecek (1 Kare Sayfa).")
+        if tpl_type in {"A1", "A2"} and not needs_kitchen:
+            print(f"[Bilgi] Şablon {tpl_type}'de 4'ten az varyasyon ({item_cnt} adet) bulunduğu için 2. sayfa {scene_tr.lower()} üretilmeyecek (1 Kare Sayfa).")
+        elif tpl_type == "A3":
+            print("[Bilgi] Şablon A3 seçildi — mekan sahnesi olmadan 1 sayfa seri sunumu üretiliyor.")
 
         # 1. Blender Stüdyo Parça Render'ları (ve yalnız Comfy/Gemini gerekiyorsa eski mutfak katmanı)
         manifest_pieces = series_out / "pieces_manifest.json"
@@ -468,7 +472,7 @@ def main() -> int:
             p2_src = None
             if needs_kitchen and kitchen_png.exists() and kitchen_png.stat().st_size > 512 and not is_white_studio_backdrop_image(kitchen_png):
                 p2_src = kitchen_png
-            elif tpl_type == "C" and hood_path and hood_path.exists():
+            elif tpl_type == "C1" and hood_path and hood_path.exists():
                 p2_src = hood_path
             elif needs_kitchen and precomp_png.exists():
                 p2_src = precomp_png
@@ -510,7 +514,7 @@ def main() -> int:
             "template_type": tpl_type,
             "layout_preset": meta["layout_preset"],
             "room_template": meta["room_template"],
-            "pages": [meta["page_left_number"], meta["page_right_number"]] if tpl_type == "A" else [meta["page_left_number"]],
+            "pages": [meta["page_left_number"], meta["page_right_number"]] if (tpl_type in {"A1", "A2"} and needs_kitchen) else [meta["page_left_number"]],
             "pdf": str(pdf_path),
         })
 
