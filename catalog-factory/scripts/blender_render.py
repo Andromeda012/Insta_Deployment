@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import sys
 from collections import deque
@@ -1014,15 +1015,39 @@ def _attach_crevice_ao(
             bsdf.inputs["Roughness"].default_value = float(base_roughness_socket_or_val)
 
 
-def build_door_pbr_material(meta: dict) -> bpy.types.Material:
-    """meta.json içindeki renk (color_hex) ve yüzey bitişlerine göre Soft Touch / Parlak / Hareli PBR materyal üretir."""
-    finishes = meta.get("finishes") or {}
+def _resolve_item_finishes_dict(it: dict | None, meta: dict) -> dict:
+    """Parça satırında özel yüzey bitişi belirtilmişse onu, aksi halde genel meta['finishes'] ayarını döndürür."""
+    base = dict(meta.get("finishes") or {})
+    if not isinstance(it, dict):
+        return base
+    if isinstance(it.get("finishes"), dict):
+        return dict(it["finishes"])
+    fin_mode = str(it.get("finish") or "").strip().lower()
+    if fin_mode == "parlak":
+        return {"parlak": True, "soft_touch": False, "hareli": False}
+    if fin_mode == "hareli":
+        return {"parlak": False, "soft_touch": False, "hareli": True}
+    if fin_mode == "soft_touch":
+        return {"parlak": False, "soft_touch": True, "hareli": False}
+    return base
+
+
+def build_door_pbr_material(
+    meta: dict,
+    color_hex_override: str | None = None,
+    finishes_override: dict | None = None,
+    mat_name_suffix: str = "",
+) -> bpy.types.Material:
+    """meta.json veya parça bazlı renk (color_hex) ve yüzey bitişlerine göre Soft Touch / Parlak / Hareli PBR materyal üretir."""
+    finishes = finishes_override if finishes_override is not None else (meta.get("finishes") or {})
     is_parlak = bool(finishes.get("parlak", False))
     is_hareli = bool(finishes.get("hareli", False))
     is_soft = bool(finishes.get("soft_touch", True)) and not is_parlak
 
-    base_rgba = hex_to_linear_rgba(meta.get("color_hex", "#D8DCE0"))
-    mat = bpy.data.materials.new(name=f"DoorFinish_{meta.get('model_code', 'GKM')}")
+    eff_hex = str(color_hex_override or meta.get("color_hex") or "#D8DCE0").strip() or "#D8DCE0"
+    base_rgba = hex_to_linear_rgba(eff_hex)
+    mat_code = re.sub(r"[^A-Za-z0-9_-]+", "_", str(meta.get("model_code") or "GKM")).strip("_") or "GKM"
+    mat = bpy.data.materials.new(name=f"DoorFinish_{mat_code}{mat_name_suffix}")
     nt = ensure_node_tree(mat)
     nodes = nt.nodes
     links = nt.links
@@ -1367,7 +1392,7 @@ def prepare_and_render_variation_items(
     pieces_dir.mkdir(parents=True, exist_ok=True)
     for old_png in pieces_dir.glob("*.png"):
         old_png.unlink(missing_ok=True)
-    door_mat = build_door_pbr_material(meta)
+    mat_cache: dict[tuple[str, bool, bool, bool], bpy.types.Material] = {}
     piece_transforms = dict(meta.get("piece_transforms") or {})
 
     # Önce tüm 3D objeleri oluştur ve stüdyoda gizli tut (tek seferde tek obje görünür)
@@ -1377,6 +1402,22 @@ def prepare_and_render_variation_items(
     for idx, it in enumerate(items):
         item_id = str(it.get("id") or f"v{idx + 1}")
         vtype = str(it.get("variation_type") or "kapak")
+        item_hex = (str(it.get("color_hex") or meta.get("color_hex") or "#D8DCE0").strip() or "#D8DCE0").upper()
+        item_fin = _resolve_item_finishes_dict(it, meta)
+        mat_key = (
+            item_hex,
+            bool(item_fin.get("parlak", False)),
+            bool(item_fin.get("soft_touch", True)),
+            bool(item_fin.get("hareli", False)),
+        )
+        if mat_key not in mat_cache:
+            mat_cache[mat_key] = build_door_pbr_material(
+                meta,
+                color_hex_override=item_hex,
+                finishes_override=item_fin,
+                mat_name_suffix=f"_{len(mat_cache) + 1}",
+            )
+        door_mat = mat_cache[mat_key]
         w_mm = float(it.get("width_mm") or VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])["width_mm"])
         h_mm = float(it.get("height_mm") or VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])["height_mm"])
         d_mm = float(it.get("depth_mm") or VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])["depth_mm"])

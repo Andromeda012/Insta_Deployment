@@ -1062,6 +1062,7 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
     series_name = ""
     color_name = ""
     color_hex = "#D8DCE0"
+    item_swatches = []
     for cand_meta in (out_dir / "series_resolved.json", in_dir / "meta.json"):
         if cand_meta.exists():
             try:
@@ -1072,6 +1073,13 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
                 series_name = str(mjson.get("series_name") or "").strip()
                 color_name = str(mjson.get("color_name") or "").strip()
                 color_hex = str(mjson.get("color_hex") or color_hex).strip()
+                for it in mjson.get("items") or []:
+                    if isinstance(it, dict):
+                        item_swatches.append({
+                            "code": str(it.get("code") or "").strip(),
+                            "color_name": str(it.get("color_name") or color_name).strip(),
+                            "color_hex": str(it.get("color_hex") or color_hex).strip(),
+                        })
                 break
             except Exception:
                 pass
@@ -1110,6 +1118,7 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
         "series_name": series_name,
         "color_name": color_name,
         "color_hex": color_hex,
+        "item_swatches": item_swatches,
         "updated_ts": updated_ts,
         "studio_url": rel_url("studio_doors.png"),
         "precomp_url": rel_url("kitchen_precomp.png"),
@@ -1241,7 +1250,7 @@ def inspect_agy_cli_local() -> dict:
     return {"agy_ready": True, "agy_installed": True, "agy_logged_in": logged_in, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.19-v16"
+CATALOG_BRIDGE_VERSION = "2026.12.19-v17"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -2063,17 +2072,9 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 target_series = ""
 
                 if not run_all:
-                    model_code = _safe_series_token(body.get("modelCode") or "")
-                    if not model_code:
-                        self.send_json(400, {"ok": False, "error": "Model Kodu zorunludur (örn: GK-400)."})
-                        return
-                    series_name_raw = str(body.get("seriesName") or "").strip()
-                    series_token = _safe_series_token(series_name_raw) if series_name_raw else ""
-                    folder_name = f"{model_code}_{series_token}" if (series_token and series_token.lower() != model_code.lower()) else model_code
-                    target_series = folder_name
-
-                    series_dir = factory_dir / "input_series" / folder_name
-                    series_dir.mkdir(parents=True, exist_ok=True)
+                    raw_tpl_in = str(body.get("templateType") or "A1").strip().upper()
+                    norm_tpl_in = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}.get(raw_tpl_in, raw_tpl_in)
+                    is_b_tpl = norm_tpl_in in ("B1", "B2", "B3")
 
                     items_in = body.get("items") if isinstance(body.get("items"), list) else []
                     # Geriye dönük uyumluluk: eski istemcilerden body['files'] gelirse items formatına dönüştür
@@ -2086,6 +2087,41 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                                     "filename": fobj.get("filename") or fobj.get("name") or "",
                                     "base64": fobj.get("base64") or fobj.get("dataUrl") or "",
                                 })
+
+                    item_codes = [
+                        str(it.get("code") or "").strip()
+                        for it in items_in
+                        if isinstance(it, dict) and str(it.get("code") or "").strip()
+                    ]
+                    req_folder = _safe_series_token(body.get("folderName") or "")
+                    series_name_raw = str(body.get("seriesName") or "").strip()
+                    raw_mc = _safe_series_token(body.get("modelCode") or "")
+
+                    if is_b_tpl:
+                        if req_folder:
+                            folder_name = req_folder
+                        elif raw_mc:
+                            folder_name = raw_mc
+                        elif item_codes:
+                            code_toks = [_safe_series_token(c) for c in item_codes[:5]]
+                            code_toks = [c for c in code_toks if c]
+                            folder_name = _safe_series_token("_".join([norm_tpl_in] + code_toks))[:64]
+                        else:
+                            folder_name = f"{norm_tpl_in}_{int(time.time())}"
+                        model_code = raw_mc or (", ".join(item_codes[:5])[:48] if item_codes else norm_tpl_in)
+                    else:
+                        if not raw_mc and not (only_pdf and req_folder):
+                            self.send_json(400, {"ok": False, "error": "Model Kodu zorunludur (örn: GK-400)."})
+                            return
+                        model_code = raw_mc or req_folder
+                        series_token = _safe_series_token(series_name_raw) if series_name_raw else ""
+                        folder_name = req_folder or (
+                            f"{model_code}_{series_token}" if (series_token and series_token.lower() != model_code.lower()) else model_code
+                        )
+                    target_series = folder_name
+
+                    series_dir = factory_dir / "input_series" / folder_name
+                    series_dir.mkdir(parents=True, exist_ok=True)
 
                     saved_items = []
                     rejected_files = []
@@ -2143,7 +2179,10 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                                 "id": it_id,
                                 "variation_type": vtype,
                                 "label": str(it.get("label") or "").strip(),
-                                "code": str(it.get("code") or model_code).strip(),
+                                "code": str(it.get("code") or ("" if is_b_tpl else model_code)).strip(),
+                                "color_name": str(it.get("color_name") or "").strip(),
+                                "color_hex": str(it.get("color_hex") or "").strip(),
+                                "finish": str(it.get("finish") or "").strip().lower(),
                                 "dimensions": str(it.get("dimensions") or "").strip(),
                                 "width_mm": float(it.get("width_mm") or 400),
                                 "height_mm": float(it.get("height_mm") or 600),
@@ -2174,8 +2213,6 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                             hood_filename = f"hood_custom{hext}"
                             (series_dir / hood_filename).write_bytes(hbytes)
 
-                    raw_tpl_in = str(body.get("templateType") or "A1").strip().upper()
-                    norm_tpl_in = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}.get(raw_tpl_in, raw_tpl_in)
                     meta_override = {
                         "model_code": model_code,
                         "series_name": series_name_raw or "Standart Seri",
@@ -2213,18 +2250,31 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     if page_no is not None and str(page_no).strip().isdigit() and int(str(page_no).strip()) > 0:
                         meta_override["page_start_number"] = int(str(page_no).strip())
 
-                    # Eğer sadece PDF yenileniyorsa, diskteki önceki meta.items dosya adlarını koru
+                    # Eğer sadece PDF yenileniyorsa, diskteki önceki meta.items dosyalarını koruyup yeni kod/renkleri birleştir
                     old_meta_f = series_dir / "meta.json"
                     if only_pdf and old_meta_f.exists():
                         try:
                             old_meta = json.loads(old_meta_f.read_text(encoding="utf-8-sig"))
-                            if old_meta.get("items") and not meta_override.get("items"):
-                                meta_override["items"] = old_meta["items"]
-                            elif old_meta.get("items") and meta_override.get("items"):
+                            old_items = list(old_meta.get("items") or [])
+                            if old_items and not meta_override.get("items"):
+                                if items_in:
+                                    merged_pdf_items = []
+                                    for idx, oit in enumerate(old_items):
+                                        nit = dict(oit)
+                                        if idx < len(items_in) and isinstance(items_in[idx], dict):
+                                            in_it = items_in[idx]
+                                            for fk in ("code", "color_name", "color_hex", "finish", "notes", "dimensions", "width_mm", "height_mm", "rotate_deg", "flip_front"):
+                                                if in_it.get(fk) not in (None, ""):
+                                                    nit[fk] = in_it[fk]
+                                        merged_pdf_items.append(nit)
+                                    meta_override["items"] = merged_pdf_items
+                                else:
+                                    meta_override["items"] = old_items
+                            elif old_items and meta_override.get("items"):
                                 for idx, nit in enumerate(meta_override["items"]):
-                                    if idx < len(old_meta["items"]) and not nit.get("file") and not nit.get("png_file"):
-                                        nit["file"] = old_meta["items"][idx].get("file", "")
-                                        nit["png_file"] = old_meta["items"][idx].get("png_file", "")
+                                    if idx < len(old_items) and not nit.get("file") and not nit.get("png_file"):
+                                        nit["file"] = old_items[idx].get("file", "")
+                                        nit["png_file"] = old_items[idx].get("png_file", "")
                             if not hood_filename and old_meta.get("hood_image"):
                                 meta_override["hood_image"] = old_meta["hood_image"]
                         except Exception:

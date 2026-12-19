@@ -193,15 +193,248 @@ _PROGRAMMATIC_TITLES = {
 
 
 def build_programmatic_layout(tpl_type: str, items: list[dict], meta: dict) -> dict:
-    """B1/B2/B3/C2 (4'lü / 5'li yan yana grid) ve D1/D2 (sıralı teknik grid) için dinamik kare sayfa düzeni kurar."""
+    """B1/B2/B3 (2x2, 2+3 ve dikey 1xN çoklu-renk vitrin) ile C2/D1/D2 için dinamik kare sayfa düzeni kurar."""
     t = canonical_template_type(tpl_type)
+    has_page_no = int(meta.get("page_left_number", meta.get("page_start_number", 0)) or 0) > 0
+    n = max(1, len(items))
+    slot_indices = list(range(len(items)))
+
+    if t in {"B1", "B2", "B3"}:
+        elements: list[dict] = [
+            {
+                "id": "el_logo",
+                "kind": "image",
+                "source": "logo",
+                "trim_logo": True,
+                "object_fit": "contain",
+                "multiply": True,
+                "x": 0.036,
+                "y": 0.030,
+                "w": 0.145,
+                "h": 0.042,
+                "visible": True,
+            }
+        ]
+
+        if t == "B2":
+            # Boy Kapaklar — Görsel 2 formatı: Üstte logo, altında 1x4 / 1x5 tam boy dikey kapaklar
+            if n <= 5:
+                cols = n
+                if n == 4:
+                    left_m, right_m, gap_x, y0, sh, fsize = 0.096, 0.044, 0.052, 0.106, 0.796, 13.8
+                    sw = (1.0 - left_m - right_m - gap_x * 3.0) / 4.0
+                    xs = [left_m + c * (sw + gap_x) for c in range(4)]
+                elif n == 5:
+                    left_m, right_m, gap_x, y0, sh, fsize = 0.088, 0.038, 0.044, 0.140, 0.740, 11.8
+                    sw = (1.0 - left_m - right_m - gap_x * 4.0) / 5.0
+                    xs = [left_m + c * (sw + gap_x) for c in range(5)]
+                else:
+                    sw, gap_x, y0, sh, fsize = 0.178, 0.072, 0.106, 0.796, 14.0
+                    span_w = n * sw + max(0, n - 1) * gap_x
+                    start_x = max(0.115, (1.0 - span_w) * 0.5 + 0.025)
+                    xs = [start_x + c * (sw + gap_x) for c in range(n)]
+
+                for idx in slot_indices:
+                    elements.append({
+                        "id": f"slot_{idx}",
+                        "kind": "piece_slot",
+                        "slot_index": idx,
+                        "x": round(xs[idx], 4),
+                        "y": round(y0, 4),
+                        "w": round(sw, 4),
+                        "h": round(sh, 4),
+                        "valign": "center",
+                        "halign": "center",
+                        "callout_side": "left",
+                        "callout_mode": "b_tall_vertical",
+                        "b_join": "single",
+                        "dot_bottom_pct": 15,
+                        "callout_angle": 0,
+                        "font_family": "Plus Jakarta Sans",
+                        "font_size_pt": fsize,
+                        "color": "#262930",
+                        "visible": True,
+                    })
+            else:
+                cols = 4
+                rows = math.ceil(n / cols)
+                left_m, right_m, gap_x, gap_y = 0.090, 0.040, 0.048, 0.045
+                sw = (1.0 - left_m - right_m - gap_x * (cols - 1)) / cols
+                sh = (0.790 - gap_y * (rows - 1)) / rows
+                for idx in slot_indices:
+                    r, c = idx // cols, idx % cols
+                    elements.append({
+                        "id": f"slot_{idx}",
+                        "kind": "piece_slot",
+                        "slot_index": idx,
+                        "x": round(left_m + c * (sw + gap_x), 4),
+                        "y": round(0.106 + r * (sh + gap_y), 4),
+                        "w": round(sw, 4),
+                        "h": round(sh, 4),
+                        "valign": "center",
+                        "halign": "center",
+                        "callout_side": "left",
+                        "callout_mode": "b_tall_vertical",
+                        "b_join": "single",
+                        "dot_bottom_pct": 15,
+                        "callout_angle": 0,
+                        "font_family": "Plus Jakarta Sans",
+                        "font_size_pt": 11.4,
+                        "color": "#262930",
+                        "visible": True,
+                    })
+
+            elements.extend([
+                {
+                    "id": "el_disclaimer",
+                    "kind": "text",
+                    "field": "disclaimer",
+                    "x": 0.042,
+                    "y": 0.940,
+                    "w": 0.58,
+                    "h": 0.028,
+                    "font_family": "Plus Jakarta Sans",
+                    "font_size_pt": 7.4,
+                    "font_weight": 400,
+                    "color": "#767B84",
+                    "bg_color": "transparent",
+                    "text_align": "left",
+                    "rotate_deg": 0,
+                    "visible": True,
+                },
+                {
+                    "id": "el_page_no",
+                    "kind": "text",
+                    "field": "page_no",
+                    "x": 0.892,
+                    "y": 0.936,
+                    "w": 0.064,
+                    "h": 0.032,
+                    "font_family": "Plus Jakarta Sans",
+                    "font_size_pt": 11.5,
+                    "font_weight": 400,
+                    "color": "#262930",
+                    "bg_color": "transparent",
+                    "text_align": "right",
+                    "rotate_deg": 0,
+                    "visible": has_page_no,
+                },
+            ])
+        else:
+            # Şablon B1 (Standart) & B3 (Camlı): 4'lü = 2x2 (Görsel 1), 5'li = 2 Üst + 3 Alt (Görsel 3)
+            slot_specs: list[tuple[float, float, float, float, str, str, float, float]] = []
+            if n == 4:
+                # 2x2: her sütunda üst/alt sol kenarlar hizalanır ve ince dikey çizgi kesintisiz iner
+                xs = (0.190, 0.624)
+                ys = (0.038, 0.498)
+                for idx in slot_indices:
+                    r, c = idx // 2, idx % 2
+                    join_role = "top" if r == 0 else "bot"
+                    slot_specs.append((xs[c], ys[r], 0.282, 0.422, "left", join_role, 22.0, 15.0))
+            elif n == 5:
+                # 5'li: üstte 2 büyük kapak, altta 3 kapak (Görsel 3)
+                top_xs = (0.190, 0.624)
+                bot_xs = (0.106, 0.415, 0.724)
+                for idx in slot_indices:
+                    if idx < 2:
+                        slot_specs.append((top_xs[idx], 0.044, 0.284, 0.426, "center", "single", 26.0, 14.5))
+                    else:
+                        slot_specs.append((bot_xs[idx - 2], 0.548, 0.232, 0.348, "center", "single", 23.0, 13.0))
+            elif n == 1:
+                slot_specs.append((0.340, 0.175, 0.360, 0.580, "center", "single", 24.0, 16.0))
+            elif n == 2:
+                for idx, sx in enumerate((0.190, 0.624)):
+                    slot_specs.append((sx, 0.200, 0.282, 0.540, "center", "single", 24.0, 15.0))
+            elif n == 3:
+                for idx, sx in enumerate((0.106, 0.415, 0.724)):
+                    slot_specs.append((sx, 0.260, 0.232, 0.420, "center", "single", 24.0, 13.2))
+            else:
+                cols = 3
+                rows = math.ceil(n / cols)
+                col_xs = (0.106, 0.415, 0.724)
+                gap_y = 0.052
+                sh = (0.830 - gap_y * (rows - 1)) / rows
+                for idx in slot_indices:
+                    r, c = idx // cols, idx % cols
+                    slot_specs.append((col_xs[c], 0.075 + r * (sh + gap_y), 0.232, sh, "center", "single", 22.0, 11.8))
+
+            for idx, (sx, sy, sw, sh, hal, join_role, dot_pct, fsz) in enumerate(slot_specs):
+                elements.append({
+                    "id": f"slot_{idx}",
+                    "kind": "piece_slot",
+                    "slot_index": idx,
+                    "x": round(sx, 4),
+                    "y": round(sy, 4),
+                    "w": round(sw, 4),
+                    "h": round(sh, 4),
+                    "valign": "center",
+                    "halign": hal,
+                    "callout_side": "left",
+                    "callout_mode": "b_vertical",
+                    "b_join": join_role,
+                    "dot_bottom_pct": dot_pct,
+                    "callout_angle": 0,
+                    "font_family": "Plus Jakarta Sans",
+                    "font_size_pt": fsz,
+                    "color": "#262930",
+                    "visible": True,
+                })
+
+            elements.extend([
+                {
+                    "id": "el_disclaimer",
+                    "kind": "text",
+                    "field": "disclaimer",
+                    "x": 0.430,
+                    "y": 0.942,
+                    "w": 0.525,
+                    "h": 0.026,
+                    "font_family": "Plus Jakarta Sans",
+                    "font_size_pt": 7.4,
+                    "font_weight": 400,
+                    "color": "#767B84",
+                    "bg_color": "transparent",
+                    "text_align": "right",
+                    "rotate_deg": 0,
+                    "visible": True,
+                },
+                {
+                    "id": "el_page_no",
+                    "kind": "text",
+                    "field": "page_no",
+                    "x": 0.042,
+                    "y": 0.938,
+                    "w": 0.065,
+                    "h": 0.032,
+                    "font_family": "Plus Jakarta Sans",
+                    "font_size_pt": 11.5,
+                    "font_weight": 400,
+                    "color": "#262930",
+                    "bg_color": "transparent",
+                    "text_align": "left",
+                    "rotate_deg": 0,
+                    "visible": has_page_no,
+                },
+            ])
+
+        return {
+            "id": f"auto_{t.lower()}",
+            "name": f"Şablon {t}",
+            "template_type": t,
+            "proportional_mm": True,
+            "row_proportional": True,
+            "page_size_mm": [210, 210],
+            "background_style": "clean_white",
+            "background_color": "#FFFFFF",
+            "elements": elements,
+        }
+
     is_tech = t in {"D1", "D2"}
     bg_style = "technical_grid" if is_tech else "clean_white"
     bg_color = "#F8FAFC" if is_tech else "#FFFFFF"
-    has_page_no = int(meta.get("page_left_number", meta.get("page_start_number", 0)) or 0) > 0
     has_notes = bool(str(meta.get("notes") or "").strip())
 
-    elements: list[dict] = [
+    elements = [
         {
             "id": "el_template_title",
             "kind": "text",
@@ -284,11 +517,7 @@ def build_programmatic_layout(tpl_type: str, items: list[dict], meta: dict) -> d
             "visible": True,
         })
 
-    n = max(1, len(items))
-    slot_indices = list(range(len(items)))
-
-    if t in {"B1", "B2", "B3", "C2"}:
-        # 4'lü veya 5'li yan yana sunum (5'ten fazlaysa otomatik 2+ satıra sığar)
+    if t == "C2":
         cols = n if n <= 5 else 4
         rows = math.ceil(n / cols)
         margin_x = 0.045
@@ -296,12 +525,7 @@ def build_programmatic_layout(tpl_type: str, items: list[dict], meta: dict) -> d
         sw = (1.0 - 2.0 * margin_x - gap_x * max(0, cols - 1)) / cols
 
         if rows == 1:
-            if t == "B2":
-                y0, sh, valign = 0.148, 0.680, "bottom"
-            elif t == "C2":
-                y0, sh, valign = 0.240, 0.470, "center"
-            else:
-                y0, sh, valign = 0.195, 0.560, "bottom"
+            y0, sh, valign = 0.240, 0.470, "center"
             row_step = sh
         else:
             y0 = 0.145
@@ -533,7 +757,14 @@ def resolve_piece_items_with_uris(meta: dict, out_dir: Path, prefer_lit_pieces: 
     resolved: list[dict] = []
     for idx, it in enumerate(manifest_items):
         meta_it = meta_items[idx] if idx < len(meta_items) and isinstance(meta_items[idx], dict) else {}
-        merged_it = {**it, **{k: meta_it[k] for k in ("width_mm", "height_mm", "dimensions", "label", "en_label", "code", "notes") if meta_it.get(k)}}
+        merged_it = {
+            **it,
+            **{
+                k: meta_it[k]
+                for k in ("width_mm", "height_mm", "dimensions", "label", "en_label", "code", "notes", "color_name", "color_hex", "finish")
+                if meta_it.get(k)
+            },
+        }
         vkey = str(merged_it.get("variation_type") or "kapak")
         spec = VARIATION_SPECS.get(vkey, VARIATION_SPECS["kapak"])
         png_rel = str(merged_it.get("png_relpath") or "").strip()
@@ -550,6 +781,8 @@ def resolve_piece_items_with_uris(meta: dict, out_dir: Path, prefer_lit_pieces: 
             "tr_label": str(merged_it.get("label") or spec["tr_label"]),
             "en_label": str(merged_it.get("en_label") or spec["en_label"]),
             "code": str(merged_it.get("code") or meta.get("model_code") or ""),
+            "color_name": str(merged_it.get("color_name") or meta.get("color_name") or "").strip(),
+            "color_hex": str(merged_it.get("color_hex") or meta.get("color_hex") or "#D8DCE0").strip(),
             "dimensions": str(merged_it.get("dimensions") or f"{int(merged_it.get('width_mm', 400))} × {int(merged_it.get('height_mm', 600))} mm"),
             "uri": uri,
             "slot_idx": idx,
@@ -592,8 +825,39 @@ def render_callout_html(el: dict, item: dict) -> str:
     tr_txt = html.escape(item.get("tr_label") or "Kapak")
     en_txt = html.escape(item.get("en_label") or "")
     code_txt = html.escape(item.get("code") or "")
+    color_txt = html.escape(item.get("color_name") or "")
     dim_txt = html.escape(item.get("dimensions") or "")
     note_txt = html.escape(item.get("notes") or "")
+
+    if mode in {"b_vertical", "b_tall_vertical"}:
+        dot_bottom = float(el.get("dot_bottom_pct") or (15.0 if mode == "b_tall_vertical" else 23.0))
+        b_join = str(el.get("b_join") or "single").lower()
+        join_cls = {"top": "co-b-join-top", "bot": "co-b-join-bot"}.get(b_join, "co-b-join-single")
+        if mode == "b_tall_vertical":
+            c_sz = max(7.2, fsize * 0.58)
+            txt_block = (
+                f'<div class="co-b-text-inline" style="font-family:{ff};color:{color};">'
+                f'<span class="co-b-code" style="font-size:{fsize:.1f}pt;">{code_txt}</span>'
+                + (f'<span class="co-b-color-in" style="font-size:{c_sz:.1f}pt;">{color_txt}</span>' if color_txt else "")
+                + '</div>'
+            )
+        else:
+            c_sz = max(7.2, fsize * 0.55)
+            txt_block = (
+                f'<div class="co-b-text-stacked" style="font-family:{ff};color:{color};">'
+                f'  <div class="co-b-code" style="font-size:{fsize:.1f}pt;">{code_txt}</div>'
+                + (f'  <div class="co-b-color" style="font-size:{c_sz:.1f}pt;">{color_txt}</div>' if color_txt else "")
+                + '</div>'
+            )
+        return (
+            f'<div class="co-wrap co-b-left {join_cls}">'
+            f'  <div class="co-b-line"></div>'
+            f'  <div class="co-b-anchor" style="bottom:{dot_bottom:.1f}%;">'
+            f'    {txt_block}'
+            f'    <div class="co-b-dot"></div>'
+            f'  </div>'
+            f'</div>'
+        )
 
     if mode == "code_dim":
         sub = f"{dim_txt}" + (f" • {note_txt}" if note_txt else "")
@@ -686,6 +950,7 @@ def render_designed_page_html(
     page_dom_id: str,
     render_mode: str = "full",
     baked_bg_uri: str = "",
+    trimmed_logo_uri: str = "",
 ) -> str:
     """Şablon JSON içindeki her öğeyi 210×210 mm kare sayfaya %100 WYSIWYG konumlandırır.
 
@@ -794,14 +1059,18 @@ def render_designed_page_html(
 
         if kind == "image":
             src_kind = str(el.get("source") or "hood_scene")
-            uri = logo_uri if src_kind == "logo" else hood_or_kitchen_uri
+            if src_kind == "logo":
+                uri = (trimmed_logo_uri or logo_uri) if el.get("trim_logo") else logo_uri
+            else:
+                uri = hood_or_kitchen_uri
             if not uri:
                 continue
             fit = "contain" if str(el.get("object_fit")) == "contain" else "cover"
             br = float(el.get("border_radius_mm") or 0.0)
+            blend_style = "mix-blend-mode:multiply;" if el.get("multiply") else ""
             chunks.append(
                 f'<div class="el-abs el-image" style="{base_pos}border-radius:{br}mm;overflow:hidden;">'
-                f'  <img src="{uri}" style="width:100%;height:100%;object-fit:{fit};display:block;" alt="" />'
+                f'  <img src="{uri}" style="width:100%;height:100%;object-fit:{fit};display:block;{blend_style}" alt="" />'
                 f'</div>'
             )
             continue
@@ -819,17 +1088,19 @@ def render_designed_page_html(
             if (not st_w or not st_h) and s_idx in _ACTIVE_SLOT_PROPORTIONS:
                 st_w, st_h, s_valign = _ACTIVE_SLOT_PROPORTIONS[s_idx]
             valign_mode = el.get("valign") or s_valign or "center"
+            halign_mode = str(el.get("halign") or "center")
+            align_css = "flex-start" if halign_mode == "left" else ("flex-end" if halign_mode == "right" else "center")
             valign_css = "object-position:center bottom;" if valign_mode == "bottom" else ""
             if overlays_only:
                 raw_inner = '<div class="piece-baked-spacer" style="width:100%;height:100%;"></div>'
             elif uri:
                 raw_inner = f'<img class="piece-img" src="{uri}" style="{valign_css}" alt="{html.escape(item.get("tr_label") or "")}" />'
             else:
-                raw_inner = f'<div class="piece-placeholder">{html.escape(item.get("tr_label") or "")}</div>'
+                raw_inner = f'<div class="piece-placeholder">{html.escape(item.get("code") or item.get("tr_label") or "")}</div>'
             if st_w and st_h:
                 flex_justify = "flex-end" if valign_mode == "bottom" else ("flex-start" if valign_mode == "top" else "center")
                 img_tag = (
-                    f'<div class="piece-slot-flex" style="justify-content:{flex_justify};">'
+                    f'<div class="piece-slot-flex" style="justify-content:{flex_justify};align-items:{align_css};">'
                     f'<div class="piece-stage" style="width:{float(st_w):.2f}%;height:{float(st_h):.2f}%;">'
                     f'{raw_inner}{co_html}</div></div>'
                 )
@@ -935,6 +1206,7 @@ def render_catalog_html(
                 "page-left",
                 render_mode=effective_p1_mode,
                 baked_bg_uri=baked_uri,
+                trimmed_logo_uri=kitchen_logo_uri,
             )
         )
     elif tpl_type in {"A1", "A2"} and needs_kitchen:
@@ -951,6 +1223,7 @@ def render_catalog_html(
                     "page-right",
                     render_mode=effective_p1_mode,
                     baked_bg_uri=baked_uri,
+                    trimmed_logo_uri=kitchen_logo_uri,
                 )
             )
         else:
@@ -965,6 +1238,7 @@ def render_catalog_html(
                     "page-left",
                     render_mode=effective_p1_mode,
                     baked_bg_uri=baked_uri,
+                    trimmed_logo_uri=kitchen_logo_uri,
                 )
             )
             pages_html.append(render_kitchen_fullpage_html(meta, kitchen_uri, kitchen_logo_uri, page_2_no, "page-right"))
@@ -981,6 +1255,7 @@ def render_catalog_html(
                 "page-left",
                 render_mode=effective_p1_mode,
                 baked_bg_uri=baked_uri,
+                trimmed_logo_uri=kitchen_logo_uri,
             )
         )
 
@@ -1226,6 +1501,93 @@ def render_catalog_html(
       margin-left: 2.4mm;
     }}
 
+    /* Şablon B (B1/B2/B3) — Dikey İnce Çizgi, Nokta ve 90° CCW Model + Renk Etiketi */
+    .co-b-left {{
+      top: 0;
+      bottom: 0;
+      right: calc(100% + 2.4mm);
+      width: 0;
+    }}
+    .co-b-left .co-b-line {{
+      position: absolute;
+      right: 0;
+      width: 0;
+      border-right: 0.22mm solid #9EA4AE;
+    }}
+    .co-b-left.co-b-join-single .co-b-line {{
+      top: 6%;
+      bottom: 8%;
+    }}
+    .co-b-left.co-b-join-top .co-b-line {{
+      top: 12%;
+      bottom: -4.8%;
+    }}
+    .co-b-left.co-b-join-bot .co-b-line {{
+      top: -4.8%;
+      bottom: 8%;
+    }}
+    .co-b-left .co-b-anchor {{
+      position: absolute;
+      right: 0;
+      width: 0;
+      height: 0;
+    }}
+    .co-b-left .co-b-dot {{
+      position: absolute;
+      right: -0.76mm;
+      bottom: -0.76mm;
+      width: 1.72mm;
+      height: 1.72mm;
+      border-radius: 50%;
+      background: #3D4148;
+      z-index: 2;
+    }}
+    .co-b-text-stacked {{
+      position: absolute;
+      right: 2.2mm;
+      bottom: 2.1mm;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      white-space: nowrap;
+      text-align: left;
+    }}
+    .co-b-text-stacked .co-b-code {{
+      display: block;
+      font-weight: 400;
+      color: #262930;
+      line-height: 1.04;
+      letter-spacing: 0.01em;
+    }}
+    .co-b-text-stacked .co-b-color {{
+      display: block;
+      font-weight: 400;
+      color: #5C626C;
+      line-height: 1.12;
+      margin-block-start: 0.45mm;
+    }}
+    .co-b-text-inline {{
+      position: absolute;
+      right: 2.1mm;
+      bottom: 2.0mm;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      white-space: nowrap;
+      text-align: left;
+    }}
+    .co-b-text-inline .co-b-code {{
+      font-weight: 400;
+      color: #262930;
+      line-height: 1.02;
+      vertical-align: baseline;
+    }}
+    .co-b-text-inline .co-b-color-in {{
+      font-weight: 400;
+      color: #5C626C;
+      line-height: 1.05;
+      margin-inline-start: 2.6mm;
+      vertical-align: baseline;
+    }}
+
     /* Mutfak Tam Sayfa (Şablon A 2. Sayfa — Editoryal Dergi Görünümü) */
     .full-kitchen-bg {{
       position: absolute;
@@ -1469,6 +1831,26 @@ def enrich_items_with_slot_proportions(meta: dict) -> dict:
         slot_pairs.append((s_idx, sw, sh, str(el.get("valign") or ""), w_mm, h_mm))
 
     if not slot_pairs:
+        return meta
+
+    if layout.get("row_proportional"):
+        tier_scales: dict[float, float] = {}
+        for _, sw, sh, _, wm, hm in slot_pairs:
+            tier = round(sh, 2)
+            sc = min(sw / wm, sh / hm)
+            tier_scales[tier] = min(tier_scales[tier], sc) if tier in tier_scales else sc
+
+        for s_idx, sw, sh, sval, wm, hm in slot_pairs:
+            tier = round(sh, 2)
+            item_s = min(tier_scales[tier], sw / wm, sh / hm)
+            stage_w_pct = max(8.0, min(100.0, ((item_s * wm) / sw) * 100.0))
+            stage_h_pct = max(8.0, min(100.0, ((item_s * hm) / sh) * 100.0))
+            items[s_idx]["_stage_w_pct"] = round(stage_w_pct, 3)
+            items[s_idx]["_stage_h_pct"] = round(stage_h_pct, 3)
+            items[s_idx]["_slot_valign"] = sval or "center"
+            _ACTIVE_SLOT_PROPORTIONS[s_idx] = (round(stage_w_pct, 3), round(stage_h_pct, 3), sval or "center")
+
+        meta["items"] = items
         return meta
 
     all_scales = [min(sw / wm, sh / hm) for _, sw, sh, _, wm, hm in slot_pairs]

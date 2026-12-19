@@ -533,10 +533,40 @@ def _inspect_upscale_nodes(object_info: dict) -> dict | None:
     return {"upscale_model": picked, "has_sharpen": "ImageSharpen" in object_info}
 
 
-def build_page1_studio_relight_prompt(meta: dict, single_piece: bool = True) -> str:
-    color_name = str(meta.get("color_name") or "Soft Gri").strip()
-    color_hex = str(meta.get("color_hex") or "#D8DCE0").strip()
-    finishes = meta.get("finishes") or {}
+def _resolve_item_finishes_for_relight(item: dict | None, meta: dict) -> dict:
+    base = dict(meta.get("finishes") or {})
+    if not isinstance(item, dict):
+        return base
+    if isinstance(item.get("finishes"), dict):
+        return dict(item["finishes"])
+    fin_mode = str(item.get("finish") or "").strip().lower()
+    if fin_mode == "parlak":
+        return {"parlak": True, "soft_touch": False, "hareli": False}
+    if fin_mode == "hareli":
+        return {"parlak": False, "soft_touch": False, "hareli": True}
+    if fin_mode == "soft_touch":
+        return {"parlak": False, "soft_touch": True, "hareli": False}
+    return base
+
+
+def _is_multi_color_catalog(meta: dict, items: list[dict] | None) -> bool:
+    """Şablon B1/B2/B3 veya birden fazla renk içeren sayfalarda her kapağın kendi rengini korur."""
+    t = str(meta.get("template_type") or "A1").strip().upper()
+    t = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}.get(t, t)
+    if t in {"B1", "B2", "B3"}:
+        return True
+    hexes = {
+        str(it.get("color_hex") or "").strip().upper()
+        for it in (items or [])
+        if isinstance(it, dict) and str(it.get("color_hex") or "").strip()
+    }
+    return len(hexes) > 1
+
+
+def build_page1_studio_relight_prompt(meta: dict, single_piece: bool = True, item: dict | None = None) -> str:
+    color_name = str((item or {}).get("color_name") or meta.get("color_name") or "Soft Gri").strip()
+    color_hex = str((item or {}).get("color_hex") or meta.get("color_hex") or "#D8DCE0").strip()
+    finishes = _resolve_item_finishes_for_relight(item, meta)
     if finishes.get("parlak"):
         finish_desc = "refined high-gloss lacquered surface with smooth controlled specular bevel highlights"
     elif finishes.get("hareli"):
@@ -895,6 +925,15 @@ def equalize_blender_pieces_flat_field(out_dir: Path) -> None:
     except Exception:
         return
 
+    meta: dict = {}
+    resolved_json = out_dir / "series_resolved.json"
+    if resolved_json.exists():
+        try:
+            meta = json.loads(resolved_json.read_text(encoding="utf-8-sig"))
+        except Exception:
+            meta = {}
+    is_multi_color = _is_multi_color_catalog(meta, mdata.get("items") or [])
+
     loaded_pieces: list[tuple[Path, np.ndarray, np.ndarray, bool]] = []
     for it in mdata.get("items") or []:
         rel = str(it.get("png_relpath") or "").strip()
@@ -917,6 +956,19 @@ def equalize_blender_pieces_flat_field(out_dir: Path) -> None:
             continue
 
     if not loaded_pieces:
+        return
+
+    if is_multi_color:
+        # Çok renkli Şablon B1/B2/B3 sayfalarında her kapağın yalnızca yüzey gölge eğimini sıfırla; kendi rengini koru
+        for pp, rgba, _, _ in loaded_pieces:
+            try:
+                out_arr = np.empty_like(rgba, dtype=np.uint8)
+                out_arr[..., :3] = np.clip(rgba[..., :3], 0.0, 255.0).astype(np.uint8)
+                out_arr[..., 3] = np.clip(rgba[..., 3], 0.0, 255.0).astype(np.uint8)
+                Image.fromarray(out_arr, mode="RGBA").save(pp, format="PNG", optimize=True)
+            except Exception:
+                continue
+        print(f"[Işık-Denge] {len(loaded_pieces)} çoklu-renk kapak parçası kendi rengi korunarak 2B düz-alanla dengelendi.", flush=True)
         return
 
     # Referans parlaklığı ve pah kontrastını Standart/Camlı/Çekmece (uzun olmayan) kapakların medyanından al
@@ -1191,13 +1243,17 @@ def relight_pieces_with_comfy(
 
     mdata = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
     m_items = list(mdata.get("items") or [])
+    is_multi_color = _is_multi_color_catalog(meta, m_items)
     piece_paths: list[Path] = []
+    piece_meta_list: list[dict] = []
     for it in m_items:
         rel = str(it.get("png_relpath") or "").strip()
         if rel and (out_dir / rel).exists():
             piece_paths.append(out_dir / rel)
+            piece_meta_list.append(it)
         elif it.get("png_file") and Path(it["png_file"]).exists():
             piece_paths.append(Path(it["png_file"]))
+            piece_meta_list.append(it)
 
     if not piece_paths:
         raise FileNotFoundError(f"Işıklandırılacak parça PNG bulunamadı: {out_dir}")
@@ -1205,6 +1261,7 @@ def relight_pieces_with_comfy(
     # Tüm parçalarda eşit parlaklık, ton ve pah parıltısı için normal kapakları başlangıç referans tabanı al
     non_tall_stats: list[tuple[np.ndarray, float, float]] = []
     all_stats: list[tuple[np.ndarray, float, float]] = []
+    per_piece_stats: list[tuple[np.ndarray, float, float]] = []
     is_tall_flags: list[bool] = []
     for pp in piece_paths:
         with Image.open(pp) as pim:
@@ -1215,9 +1272,13 @@ def relight_pieces_with_comfy(
         if np.any(mask):
             m_rgb, m_luma = _trimmed_door_stats(arr[..., :3], mask)
             m_spec = _piece_highlight_contrast(arr[..., :3], mask, m_luma)
-            all_stats.append((m_rgb, m_luma, m_spec))
+            st_tuple = (m_rgb, m_luma, m_spec)
+            per_piece_stats.append(st_tuple)
+            all_stats.append(st_tuple)
             if not is_t:
-                non_tall_stats.append((m_rgb, m_luma, m_spec))
+                non_tall_stats.append(st_tuple)
+        else:
+            per_piece_stats.append((np.array([180.0, 180.0, 180.0], dtype=np.float32), 180.0, 20.0))
 
     stat_pool = non_tall_stats if non_tall_stats else all_stats
     if stat_pool:
@@ -1245,7 +1306,6 @@ def relight_pieces_with_comfy(
         object_info = get_object_info(url)
         qwen_info = _inspect_qwen_nodes(object_info)
 
-        prompt_text = build_page1_studio_relight_prompt(meta, single_piece=True)
         fixed_seed = 202611 + int(meta.get("page_left_number", 6))
         prefix_base = f"kcf_piece_{meta.get('series_slug', 'seri')}_"
 
@@ -1253,6 +1313,13 @@ def relight_pieces_with_comfy(
         try:
             for step_i, p_idx in enumerate(comfy_indices):
                 pp = piece_paths[p_idx]
+                it_meta = piece_meta_list[p_idx] if p_idx < len(piece_meta_list) else None
+                prompt_text = build_page1_studio_relight_prompt(meta, single_piece=True, item=it_meta)
+                if is_multi_color:
+                    t_rgb, t_luma, t_spec = per_piece_stats[p_idx]
+                else:
+                    t_rgb, t_luma, t_spec = series_target_rgb, series_target_luma, series_target_spec
+
                 raw_rgba = Image.open(pp).convert("RGBA")
                 pw, ph = raw_rgba.size
                 pad = max(48, int(round(max(pw, ph) * 0.16)))
@@ -1309,9 +1376,9 @@ def relight_pieces_with_comfy(
                     lit_piece = _composite_single_piece_relight(
                         raw_rgba,
                         gen_crop,
-                        series_target_rgb=series_target_rgb,
-                        series_target_luma=series_target_luma,
-                        series_target_spec=series_target_spec,
+                        series_target_rgb=t_rgb,
+                        series_target_luma=t_luma,
+                        series_target_spec=t_spec,
                     )
                     lit_piece.save(lit_dir / pp.name, format="PNG", optimize=True)
 
@@ -1326,14 +1393,14 @@ def relight_pieces_with_comfy(
         finally:
             free_vram(url)
 
-        if post_qwen_stats:
+        if post_qwen_stats and not is_multi_color:
             series_target_rgb = np.median(np.stack([s[0] for s in post_qwen_stats], axis=0), axis=0).astype(np.float32)
             series_target_luma = float(np.median([s[1] for s in post_qwen_stats]))
             series_target_spec = float(np.median([s[2] for s in post_qwen_stats]))
 
-    # Boy Kapak'ları (ve varsa kalan uzun parçaları) post-Qwen normal kapakların tam renk/parlaklık/pah tonuna kilitle
-    # (Qwen'e gönderilmediği için üst/alt uç oyma kabartmalarında sıfır hayalet gölge oluşur)
-    for t_idx in (tall_indices if regular_indices else []):
+    # Boy Kapak'ları (ve varsa kalan uzun parçaları) post-Qwen kapak veya çok-renkli kendi tonuna kilitle
+    tall_process_list = tall_indices if (regular_indices or is_multi_color) else []
+    for t_idx in tall_process_list:
         pp = piece_paths[t_idx]
         raw_rgba = Image.open(pp).convert("RGBA")
         raw_arr = np.asarray(raw_rgba, dtype=np.float32)
@@ -1342,18 +1409,22 @@ def relight_pieces_with_comfy(
         mask = (alpha_u8 / 255.0) > 0.55
         if np.any(mask):
             rgb = equalize_piece_2d_flat_field(rgb, mask)
+            if is_multi_color:
+                t_rgb, t_luma, t_spec = per_piece_stats[t_idx]
+            else:
+                t_rgb, t_luma, t_spec = series_target_rgb, series_target_luma, series_target_spec
             cur_rgb, cur_luma = _trimmed_door_stats(rgb, mask)
-            luma_corr = float(np.clip(series_target_luma / max(cur_luma, 10.0), 0.72, 1.50))
+            luma_corr = float(np.clip(t_luma / max(cur_luma, 10.0), 0.72, 1.50))
             rgb = np.clip(rgb * luma_corr, 0.0, 255.0)
             cur_rgb2, cur_luma2 = _trimmed_door_stats(rgb, mask)
-            rgb = np.clip(rgb + (series_target_rgb - cur_rgb2) * 0.75, 0.0, 255.0)
-            rgb = _match_piece_bevel_highlights(rgb, mask, cur_luma2, series_target_spec)
-            rgb = _apply_highlight_soft_knee(rgb, series_target_luma)
+            rgb = np.clip(rgb + (t_rgb - cur_rgb2) * 0.75, 0.0, 255.0)
+            rgb = _match_piece_bevel_highlights(rgb, mask, cur_luma2, t_spec)
+            rgb = _apply_highlight_soft_knee(rgb, t_luma)
         out_arr = np.empty_like(raw_arr, dtype=np.uint8)
         out_arr[..., :3] = np.clip(rgb, 0.0, 255.0).astype(np.uint8)
         out_arr[..., 3] = np.clip(alpha_u8, 0.0, 255.0).astype(np.uint8)
         Image.fromarray(out_arr, mode="RGBA").save(lit_dir / pp.name, format="PNG", optimize=True)
-        print(f"[Işık-Kilit] {pp.name} -> sıfır hayalet gölge + birebir post-Qwen kapak tonu uygulandı.", flush=True)
+        print(f"[Işık-Kilit] {pp.name} -> sıfır hayalet gölge + {'kendi rengi' if is_multi_color else 'birebir post-Qwen kapak tonu'} uygulandı.", flush=True)
 
     print(f"[ComfyUI-Parça] Tüm parçalar eşit stüdyo ışığıyla hazırlandı ({len(piece_paths)} adet).")
     return lit_dir

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import glob
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -505,7 +506,9 @@ def main() -> int:
         flat_pdf_dir = out_root / "PDF_CIKTILARI"
         flat_pdf_dir.mkdir(parents=True, exist_ok=True)
         if pdf_path.exists():
-            shutil.copyfile(pdf_path, flat_pdf_dir / f"{meta['model_code']}_{meta['series_slug']}.pdf")
+            safe_code = re.sub(r'[\\/:*?"<>|,\s]+', "-", str(meta.get("model_code") or "")).strip("-")
+            flat_name = f"{meta['series_slug']}.pdf" if tpl_type in {"B1", "B2", "B3"} else f"{safe_code}_{meta['series_slug']}.pdf"
+            shutil.copyfile(pdf_path, flat_pdf_dir / flat_name)
 
         series_pdfs.append(pdf_path)
         manifest.append({

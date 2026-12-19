@@ -1062,16 +1062,16 @@
         <div class="cf-tpl-desc">Örnek mekân görseli olmadan sadece Şablon A'nın 1. sunum sayfası.</div>
       </button>
       <button type="button" class="cf-tpl-card" data-tpl="B1" onclick="selectCatalogTemplateType('B1')">
-        <div class="cf-tpl-title"><span>Şablon B1 • Standart</span><span class="fix-badge">4'lü / 5'li</span></div>
-        <div class="cf-tpl-desc">4 veya 5 standart kapak modeli yan yana (Model Kodu + ölçü).</div>
+        <div class="cf-tpl-title"><span>Şablon B1 • Standart</span><span class="fix-badge">2×2 / 5'li</span></div>
+        <div class="cf-tpl-desc">4'lü (2×2) veya 5'li (2+3) standart kapak; her modelde ayrı kod ve renk.</div>
       </button>
       <button type="button" class="cf-tpl-card" data-tpl="B2" onclick="selectCatalogTemplateType('B2')">
-        <div class="cf-tpl-title"><span>Şablon B2 • Boy Kapak</span><span class="fix-badge">4'lü / 5'li</span></div>
-        <div class="cf-tpl-desc">4 veya 5 boy kapak modeli dikey yan yana (Model Kodu + ölçü).</div>
+        <div class="cf-tpl-title"><span>Şablon B2 • Boy Kapak</span><span class="fix-badge">Dikey 4'lü/5'li</span></div>
+        <div class="cf-tpl-desc">Boy kapaklar dikey yan yana; her model için ayrı kod ve renk seçimi.</div>
       </button>
       <button type="button" class="cf-tpl-card" data-tpl="B3" onclick="selectCatalogTemplateType('B3')">
-        <div class="cf-tpl-title"><span>Şablon B3 • Camlı</span><span class="fix-badge">4'lü / 5'li</span></div>
-        <div class="cf-tpl-desc">4 veya 5 camlı kapak modeli yan yana (Model Kodu + ölçü).</div>
+        <div class="cf-tpl-title"><span>Şablon B3 • Camlı</span><span class="fix-badge">2×2 / 5'li</span></div>
+        <div class="cf-tpl-desc">4'lü (2×2) veya 5'li (2+3) camlı kapak; her modelde ayrı kod ve renk.</div>
       </button>
       <button type="button" class="cf-tpl-card" data-tpl="C1" onclick="selectCatalogTemplateType('C1')">
         <div class="cf-tpl-title"><span>Şablon C1 • Davlumbaz</span><span class="fix-badge ok">Mutfaklı</span></div>
@@ -1094,12 +1094,12 @@
     <div class="grid-2" style="gap:16px;align-items:start;">
       <!-- SOL SÜTUN: ANA MODEL BİLGİLERİ + KULP DETAYI + PARÇA LİSTESİ -->
       <div id="cfLeftCol" style="display:grid;gap:11px;min-width:0;">
-        <div class="cf-form-pair">
-          <div class="field" style="margin:0;">
+        <div class="cf-form-pair" id="cfTopMetaPair">
+          <div class="field" id="cfModelCodeWrap" style="margin:0;">
             <label for="cfModelCode" id="cfModelCodeLabel">Model Kodu * (Örn: GK-400)</label>
             <input type="text" id="cfModelCode" class="input" placeholder="GK-400">
           </div>
-          <div class="field" style="margin:0;">
+          <div class="field" id="cfSeriesNameWrap" style="margin:0;">
             <label for="cfSeriesName">Seri Adı *</label>
             <select id="cfSeriesName" class="select">
               <option value="Standart Seri">Standart Seri</option>
@@ -1110,10 +1110,10 @@
           </div>
         </div>
 
-        <div class="cf-form-pair">
+        <div class="cf-form-pair" id="cfGlobalColorRow">
           <div class="field" style="margin:0;">
             <label for="cfColorName">Renk Adı</label>
-            <input type="text" id="cfColorName" class="input" value="soft gri">
+            <input type="text" id="cfColorName" class="input" value="soft gri" list="cfColorPresets">
           </div>
           <div class="field" style="margin:0;">
             <label for="cfColorHexText">Renk Kodu (Hex)</label>
@@ -1124,8 +1124,24 @@
           </div>
         </div>
 
-        <div class="field" style="margin:0;">
-          <label>Yüzey Bitişi</label>
+        <datalist id="cfColorPresets">
+          <option value="Soft Gri">
+          <option value="Beyaz Huş">
+          <option value="Soft Aytaşı">
+          <option value="Saten Beyaz">
+          <option value="Bute Krem">
+          <option value="Soft Su Yeşili">
+          <option value="Soft Fildişi">
+          <option value="Soft Antrasit">
+          <option value="Kulplu">
+          <option value="Safir Mavi">
+          <option value="Kaşmir">
+          <option value="Vizon">
+          <option value="Mat Siyah">
+        </datalist>
+
+        <div class="field" id="cfGlobalFinishesRow" style="margin:0;">
+          <label id="cfGlobalFinishesLabel">Yüzey Bitişi</label>
           <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#cbd5e1;min-height:32px;align-items:center;padding:0 2px;">
             <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
               <input type="checkbox" id="cfFinishParlak">
@@ -4440,7 +4456,7 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.19-v16';
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.19-v17';
 const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
 const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
@@ -4561,8 +4577,37 @@ const CF_VAR_MAP = Object.fromEntries(CF_VARIATION_TYPES.map(v => [v.key, v]));
 
 const CF_ALL_TEMPLATES = new Set(['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'D1', 'D2']);
 const CF_TPL_LEGACY_MAP = { A: 'A1', B: 'B1', C: 'C1', D: 'D1' };
+const CF_MULTI_COLOR_B_SET = new Set(['B1', 'B2', 'B3']);
+const CF_COLOR_PRESET_HEX = {
+  'soft gri': '#9FA7AF',
+  'beyaz huş': '#EAE2D3',
+  'beyaz hus': '#EAE2D3',
+  'soft aytaşı': '#D4CCB9',
+  'soft aytasi': '#D4CCB9',
+  'saten beyaz': '#F4F5F3',
+  'bute krem': '#DFCFAF',
+  'soft su yeşili': '#96B5A5',
+  'soft su yesili': '#96B5A5',
+  'soft fildişi': '#E8E3D8',
+  'soft fildisi': '#E8E3D8',
+  'soft antrasit': '#3B4046',
+  'kulplu': '#8D7E71',
+  'safir mavi': '#35536E',
+  'kaşmir': '#C4BAB0',
+  'kasmir': '#C4BAB0',
+  'vizon': '#A79B8E',
+  'mat siyah': '#23262A'
+};
+const CF_B_STARTER_SWATCHES = [
+  { name: 'Soft Gri', hex: '#9FA7AF' },
+  { name: 'Beyaz Huş', hex: '#EAE2D3' },
+  { name: 'Soft Aytaşı', hex: '#D4CCB9' },
+  { name: 'Kulplu', hex: '#8D7E71' },
+  { name: 'Soft Su Yeşili', hex: '#96B5A5' }
+];
 
 function isTemplateAFamily(t) { return t === 'A1' || t === 'A2' || t === 'A3'; }
+function isMultiModelBTemplate(t) { return CF_MULTI_COLOR_B_SET.has(t); }
 function isCodeGridTemplate(t) { return ['B1', 'B2', 'B3', 'C2', 'D1', 'D2'].includes(t); }
 
 function defaultVariationTypeForTemplate(t) {
@@ -4575,13 +4620,17 @@ function defaultVariationTypeForTemplate(t) {
   return 'kapak';
 }
 
-function makeEmptyVarRow(vtype) {
+function makeEmptyVarRow(vtype, colorPreset) {
   cfVarSeq++;
   const spec = CF_VAR_MAP[vtype] || CF_VAR_MAP.kapak;
+  const sw = colorPreset || { name: 'Soft Gri', hex: '#9FA7AF' };
   return {
     id: `v${cfVarSeq}`,
     variation_type: vtype,
     code: '',
+    color_name: sw.name,
+    color_hex: sw.hex,
+    finish: '',
     width_mm: spec.w,
     height_mm: spec.h,
     depth_mm: spec.d,
@@ -4627,11 +4676,12 @@ window.syncCatalogHandleColorState = function () {
 
 let cfTemplateType = 'A1';
 let cfVarSeq = 4;
+let cfActiveFolderName = '';
 let cfVariations = [
-  { id: 'v1', variation_type: 'boy_kapak', code: '', width_mm: 400, height_mm: 1800, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' },
-  { id: 'v2', variation_type: 'camli', code: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' },
-  { id: 'v3', variation_type: 'cekmece', code: '', width_mm: 400, height_mm: 200, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' },
-  { id: 'v4', variation_type: 'kapak', code: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' }
+  { id: 'v1', variation_type: 'boy_kapak', code: '', color_name: 'Soft Gri', color_hex: '#9FA7AF', finish: '', width_mm: 400, height_mm: 1800, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' },
+  { id: 'v2', variation_type: 'camli', code: '', color_name: 'Soft Gri', color_hex: '#9FA7AF', finish: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' },
+  { id: 'v3', variation_type: 'cekmece', code: '', color_name: 'Soft Gri', color_hex: '#9FA7AF', finish: '', width_mm: 400, height_mm: 200, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' },
+  { id: 'v4', variation_type: 'kapak', code: '', color_name: 'Soft Gri', color_hex: '#9FA7AF', finish: '', width_mm: 400, height_mm: 600, depth_mm: 18, rotate_deg: 0, flip_front: false, notes: '', filename: '', size: 0, dataUrl: '' }
 ];
 let cfCustomHoodDataUrl = '';
 let cfCustomHoodName = '';
@@ -4641,6 +4691,32 @@ let cfPreparedSeriesCache = [];
 function getActiveModelCodeSafe() {
   return String(document.getElementById('cfModelCode')?.value || '').trim();
 }
+
+window.updateCatalogVarColor = function (idx, hexVal) {
+  const row = cfVariations[idx];
+  if (!row) return;
+  const cleanHex = /^#[0-9a-fA-F]{6}$/.test(String(hexVal || '').trim())
+    ? String(hexVal).trim().toUpperCase()
+    : '#9FA7AF';
+  row.color_hex = cleanHex;
+  const badgeEl = document.getElementById(`cfVarHexBadge_${idx}`);
+  if (badgeEl) badgeEl.textContent = cleanHex;
+};
+
+window.handleCatalogVarColorName = function (idx, nameVal) {
+  const row = cfVariations[idx];
+  if (!row) return;
+  const raw = String(nameVal ?? '');
+  row.color_name = raw;
+  const mappedHex = CF_COLOR_PRESET_HEX[raw.trim().toLowerCase()];
+  if (mappedHex) {
+    row.color_hex = mappedHex;
+    const pickerEl = document.getElementById(`cfVarColor_${idx}`);
+    const badgeEl = document.getElementById(`cfVarHexBadge_${idx}`);
+    if (pickerEl) pickerEl.value = mappedHex;
+    if (badgeEl) badgeEl.textContent = mappedHex;
+  }
+};
 
 window.renderCatalogVariationsList = function () {
   const listEl = document.getElementById('cfVariationsList');
@@ -4652,9 +4728,9 @@ window.renderCatalogVariationsList = function () {
       A1: `📐 Model Varyasyonları (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
       A2: `📐 Model Varyasyonları (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
       A3: `📐 Model Varyasyonları (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
-      B1: `📐 Standart Kapaklar (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
-      B2: `📐 Boy Kapaklar (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
-      B3: `📐 Camlı Kapaklar (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
+      B1: `📐 Standart Kapak Modelleri (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
+      B2: `📐 Boy Kapak Modelleri (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
+      B3: `📐 Camlı Kapak Modelleri (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
       C1: `📐 Davlumbaz 3D Modeli (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
       C2: `📐 Davlumbaz Modelleri (<span id="cfVarCountBadge">${cfVariations.length}</span> model)`,
       D1: `📐 Rozet Modelleri (<span id="cfVarCountBadge">${cfVariations.length}</span> adet)`,
@@ -4665,27 +4741,43 @@ window.renderCatalogVariationsList = function () {
   if (!listEl) return;
 
   const mainCode = getActiveModelCodeSafe() || 'GK-400';
+  const isMultiB = isMultiModelBTemplate(cfTemplateType);
   const isCodeMode = isCodeGridTemplate(cfTemplateType);
   const isTechMode = cfTemplateType === 'D1' || cfTemplateType === 'D2';
 
   listEl.innerHTML = cfVariations.map((v, idx) => {
     const spec = CF_VAR_MAP[v.variation_type] || CF_VAR_MAP.kapak;
     const hasFile = Boolean(v.dataUrl || v.filename);
+    const safeHex = /^#[0-9a-fA-F]{6}$/.test(String(v.color_hex || '')) ? String(v.color_hex).toUpperCase() : '#9FA7AF';
+    const bCodePlaceholder = idx === 0 ? 'M 45' : (idx === 1 ? 'M 74' : (idx === 2 ? 'M 47' : (idx === 3 ? 'M 67' : 'Panjur')));
     return `
       <div class="cf-var-row ${hasFile ? 'has-file' : ''}" ondragover="event.preventDefault();this.style.borderColor='var(--gold)';this.style.background='rgba(245,158,11,0.08)';" ondragleave="this.style.borderColor='';this.style.background='';" ondrop="handleCatalogVarDrop(event, ${idx}, this)">
         <div class="cf-var-top">
           <strong style="font-size:11.5px;color:var(--gold);min-width:24px;">#${idx + 1}</strong>
-          <select class="select" style="flex:1;min-width:130px;padding:5px 8px;font-size:11.5px;" onchange="changeCatalogVarType(${idx}, this.value)">
+          <select class="select" style="flex:1;min-width:122px;padding:5px 8px;font-size:11.5px;" onchange="changeCatalogVarType(${idx}, this.value)">
             ${CF_VARIATION_TYPES.map(t => `<option value="${t.key}" ${v.variation_type === t.key ? 'selected' : ''}>${m7EscapeAttr(t.label)}</option>`).join('')}
           </select>
-          ${isCodeMode ? `<input type="text" class="input" style="width:94px;padding:5px 7px;font-size:11.5px;" placeholder="${m7EscapeAttr(mainCode)}" value="${m7EscapeAttr(v.code)}" oninput="updateCatalogVarField(${idx},'code',this.value)">` : ''}
+          ${isCodeMode ? `<input type="text" class="input" style="width:${isMultiB ? '96px' : '94px'};padding:5px 7px;font-size:11.5px;font-weight:600;" placeholder="${m7EscapeAttr(isMultiB ? bCodePlaceholder : mainCode)}" value="${m7EscapeAttr(v.code)}" oninput="updateCatalogVarField(${idx},'code',this.value)">` : ''}
           <span style="color:var(--muted);font-size:10px;">En</span>
-          <input type="number" class="input" style="width:60px;padding:5px 6px;font-size:11.5px;" value="${Number(v.width_mm) || spec.w}" oninput="updateCatalogVarField(${idx},'width_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
+          <input type="number" class="input" style="width:58px;padding:5px 6px;font-size:11.5px;" value="${Number(v.width_mm) || spec.w}" oninput="updateCatalogVarField(${idx},'width_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
           <span style="color:var(--muted);font-size:11px;">×</span>
           <span style="color:var(--muted);font-size:10px;">Boy</span>
-          <input type="number" class="input" style="width:60px;padding:5px 6px;font-size:11.5px;" value="${Number(v.height_mm) || spec.h}" oninput="updateCatalogVarField(${idx},'height_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
+          <input type="number" class="input" style="width:58px;padding:5px 6px;font-size:11.5px;" value="${Number(v.height_mm) || spec.h}" oninput="updateCatalogVarField(${idx},'height_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
           <span style="color:var(--muted);font-size:10.5px;">mm</span>
         </div>
+
+        ${isMultiB ? `
+        <div class="cf-var-sub" style="padding:5px 7px;border-radius:7px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);">
+          <input type="color" id="cfVarColor_${idx}" value="${safeHex}" title="Kapak rengini seçin" style="width:28px;height:26px;flex-shrink:0;border:1px solid var(--border);background:none;border-radius:6px;cursor:pointer;padding:1px;" oninput="updateCatalogVarColor(${idx}, this.value)">
+          <input type="text" id="cfVarColorName_${idx}" class="input" list="cfColorPresets" style="flex:1;min-width:110px;padding:4px 7px;font-size:11.5px;" placeholder="Renk Adı (Örn: Soft Gri)" value="${m7EscapeAttr(v.color_name || '')}" oninput="handleCatalogVarColorName(${idx}, this.value)">
+          <span id="cfVarHexBadge_${idx}" style="font-family:Consolas,monospace;font-size:10.5px;color:var(--muted);min-width:56px;text-align:center;">${safeHex}</span>
+          <select class="select" style="width:94px;padding:4px 6px;font-size:11px;" title="Bu kapak için yüzey bitişi" onchange="updateCatalogVarField(${idx},'finish',this.value)">
+            <option value="" ${!v.finish ? 'selected' : ''}>Genel Yüzey</option>
+            <option value="soft_touch" ${v.finish === 'soft_touch' ? 'selected' : ''}>Soft Touch</option>
+            <option value="parlak" ${v.finish === 'parlak' ? 'selected' : ''}>Parlak</option>
+            <option value="hareli" ${v.finish === 'hareli' ? 'selected' : ''}>Hareli</option>
+          </select>
+        </div>` : ''}
 
         <div class="cf-var-sub">
           <button type="button" class="cf-mini-btn" style="${hasFile ? 'border-color:#10b981;color:#6ee7b7;' : 'border-color:var(--gold);color:var(--gold);'}" title="Dosya seçin veya sürükleyip bırakın" onclick="document.getElementById('cfVarFile_${idx}').click()">
@@ -4711,7 +4803,8 @@ window.renderCatalogVariationsList = function () {
 window.addCatalogVariationRow = function (defaultType) {
   const fallback = defaultVariationTypeForTemplate(cfTemplateType);
   const pickType = defaultType || (isTemplateAFamily(cfTemplateType) && cfVariations.length === 1 ? '4karecam' : fallback);
-  cfVariations.push(makeEmptyVarRow(pickType));
+  const sw = CF_B_STARTER_SWATCHES[cfVariations.length % CF_B_STARTER_SWATCHES.length];
+  cfVariations.push(makeEmptyVarRow(pickType, sw));
   window.renderCatalogVariationsList();
 };
 
@@ -4719,7 +4812,8 @@ window.seedGridVariations = function (targetCount) {
   const count = Math.max(1, Number(targetCount) || 4);
   const vtype = defaultVariationTypeForTemplate(cfTemplateType);
   while (cfVariations.length < count) {
-    cfVariations.push(makeEmptyVarRow(vtype));
+    const sw = CF_B_STARTER_SWATCHES[cfVariations.length % CF_B_STARTER_SWATCHES.length];
+    cfVariations.push(makeEmptyVarRow(vtype, sw));
   }
   while (cfVariations.length > count) {
     const last = cfVariations[cfVariations.length - 1];
@@ -4743,7 +4837,7 @@ window.updateCatalogVarField = function (idx, field, val) {
     const n = Number(val);
     if (Number.isFinite(n) && n > 0) row.height_mm = n;
     row._customDims = true;
-  } else if (field === 'code' || field === 'notes') {
+  } else if (field === 'code' || field === 'notes' || field === 'finish') {
     row[field] = String(val ?? '');
   }
 };
@@ -4931,6 +5025,15 @@ function updateCatalogTemplateActionState() {
     } else if (t === 'C2') {
       if (nonRoomTitle) nonRoomTitle.textContent = "📐 Şablon C2 • Mutfaksız 4'lü / 5'li Davlumbaz Grid";
       if (nonRoomBody) nonRoomBody.textContent = 'Eklenen davlumbaz modelleri örnek mutfak sahnesi olmadan yan yana sıralanıp kare PDF olarak üretilir.';
+    } else if (t === 'B1') {
+      if (nonRoomTitle) nonRoomTitle.textContent = cfVariations.length === 5 ? "📐 Şablon B1 • 5'li Standart Kapak (2 Üst + 3 Alt)" : "📐 Şablon B1 • 4'lü Standart Kapak (2×2)";
+      if (nonRoomBody) nonRoomBody.textContent = 'Her kapak modeline ayrı kod ve renk verin; solda dikey model + renk etiketiyle baskıya hazır tek kare PDF üretilir.';
+    } else if (t === 'B2') {
+      if (nonRoomTitle) nonRoomTitle.textContent = `📐 Şablon B2 • ${cfVariations.length}'lü Boy Kapak (Dikey Yan Yana)`;
+      if (nonRoomBody) nonRoomBody.textContent = 'Boy kapaklar aynı hizada dikey yan yana sıralanır; her kapak kendi model kodu, rengi ve yüzeyiyle basılır.';
+    } else if (t === 'B3') {
+      if (nonRoomTitle) nonRoomTitle.textContent = cfVariations.length === 5 ? "📐 Şablon B3 • 5'li Camlı Kapak (2 Üst + 3 Alt)" : "📐 Şablon B3 • 4'lü Camlı Kapak (2×2)";
+      if (nonRoomBody) nonRoomBody.textContent = 'Camlı kapaklar boşluklu ve iç derinlik gölgeli olarak her birinin kendi kodu & rengiyle kare PDF olarak basılır.';
     } else {
       if (nonRoomTitle) nonRoomTitle.textContent = `📐 Şablon ${t} • Tek Sayfa Kare PDF`;
       if (nonRoomBody) nonRoomBody.textContent = 'Eklediğiniz tüm parçalar Blender 3B + ComfyUI stüdyo ışığıyla üretilip tek kare sayfaya yerleştirilir (Antigravity kotası harcamaz).';
@@ -4957,6 +5060,7 @@ window.selectCatalogTemplateType = function (rawTpl) {
   const up = String(rawTpl || 'A1').toUpperCase();
   const mapped = CF_TPL_LEGACY_MAP[up] || up;
   cfTemplateType = CF_ALL_TEMPLATES.has(mapped) ? mapped : 'A1';
+  cfActiveFolderName = '';
 
   document.querySelectorAll('#cfTemplateCards .cf-tpl-card').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-tpl') === cfTemplateType);
@@ -4965,7 +5069,17 @@ window.selectCatalogTemplateType = function (rawTpl) {
   const t = cfTemplateType;
   const isC1 = t === 'C1';
   const isTech = t === 'D1' || t === 'D2';
+  const isMultiB = isMultiModelBTemplate(t);
   const isMultiGrid45 = ['B1', 'B2', 'B3', 'C2'].includes(t);
+
+  const mcWrap = document.getElementById('cfModelCodeWrap');
+  const snWrap = document.getElementById('cfSeriesNameWrap');
+  const gColorRow = document.getElementById('cfGlobalColorRow');
+  const gFinLbl = document.getElementById('cfGlobalFinishesLabel');
+  if (mcWrap) mcWrap.style.display = isMultiB ? 'none' : 'block';
+  if (snWrap) snWrap.style.gridColumn = isMultiB ? '1 / -1' : '';
+  if (gColorRow) gColorRow.style.display = isMultiB ? 'none' : 'grid';
+  if (gFinLbl) gFinLbl.textContent = isMultiB ? 'Varsayılan Yüzey Bitişi (Her satırda değiştirilebilir)' : 'Yüzey Bitişi';
 
   const compatWrap = document.getElementById('cfCompatibleWrap');
   const notesWrap = document.getElementById('cfNotesWrap');
@@ -4976,8 +5090,14 @@ window.selectCatalogTemplateType = function (rawTpl) {
 
   const seed4 = document.getElementById('btnCfSeed4');
   const seed5 = document.getElementById('btnCfSeed5');
-  if (seed4) seed4.style.display = isMultiGrid45 ? 'inline-block' : 'none';
-  if (seed5) seed5.style.display = isMultiGrid45 ? 'inline-block' : 'none';
+  if (seed4) {
+    seed4.style.display = isMultiGrid45 ? 'inline-block' : 'none';
+    seed4.textContent = (t === 'B1' || t === 'B3') ? "4'lü (2×2)" : "4'lü Satır";
+  }
+  if (seed5) {
+    seed5.style.display = isMultiGrid45 ? 'inline-block' : 'none';
+    seed5.textContent = (t === 'B1' || t === 'B3') ? "5'li (2+3)" : "5'li Satır";
+  }
 
   const hoodUploadWrap = document.getElementById('cfCustomHoodUploadWrap');
   if (hoodUploadWrap) hoodUploadWrap.style.display = isC1 ? 'block' : 'none';
@@ -5003,7 +5123,7 @@ window.selectCatalogTemplateType = function (rawTpl) {
       cfVariations = [makeEmptyVarRow('davlumbaz')];
     } else if (isMultiGrid45 || isTech) {
       const defVt = defaultVariationTypeForTemplate(t);
-      cfVariations = Array.from({ length: 4 }, () => makeEmptyVarRow(defVt));
+      cfVariations = Array.from({ length: 4 }, (_, i) => makeEmptyVarRow(defVt, CF_B_STARTER_SWATCHES[i % CF_B_STARTER_SWATCHES.length]));
     } else if (isTemplateAFamily(t)) {
       const hasAStarter = cfVariations.length === 4 && cfVariations.some(v => v.variation_type === 'boy_kapak');
       if (!hasAStarter) {
@@ -5179,7 +5299,16 @@ function renderCatalogPreparedModels(seriesList) {
         const sName = m7EscapeAttr(s.series_name || '');
         const cName = m7EscapeAttr(s.color_name || '');
         const cHex = /^#[0-9a-fA-F]{3,8}$/.test(String(s.color_hex || '')) ? s.color_hex : '#D8DCE0';
-        const subMeta = [sName, cName].filter(Boolean).join(' • ');
+        const swList = Array.isArray(s.item_swatches) && s.item_swatches.length ? s.item_swatches : null;
+        const swatchHtml = (isMultiModelBTemplate(tpl) && swList)
+          ? swList.slice(0, 6).map(sw => {
+              const sh = /^#[0-9a-fA-F]{3,8}$/.test(String(sw.color_hex || '')) ? sw.color_hex : '#9FA7AF';
+              return `<span style="width:11px;height:11px;border-radius:3px;border:1px solid #64748b;background:${m7EscapeAttr(sh)};display:inline-block;" title="${m7EscapeAttr((sw.code ? sw.code + ' • ' : '') + (sw.color_name || ''))}"></span>`;
+            }).join('')
+          : (cHex ? `<span style="width:11px;height:11px;border-radius:3px;border:1px solid #64748b;background:${cHex};display:inline-block;" title="${cName}"></span>` : '');
+        const subMeta = isMultiModelBTemplate(tpl)
+          ? [sName, swList ? swList.map(sw => sw.color_name).filter(Boolean).slice(0, 4).join(', ') : cName].filter(Boolean).join(' • ')
+          : [sName, cName].filter(Boolean).join(' • ');
         return `
           <div class="cf-prepared-item">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
@@ -5191,7 +5320,7 @@ function renderCatalogPreparedModels(seriesList) {
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <span class="fix-badge ok" style="font-size:10px;padding:1px 6px;">${tpl}</span>
                   <strong style="color:#fff;font-size:13px;">${code}</strong>
-                  ${cHex ? `<span style="width:11px;height:11px;border-radius:3px;border:1px solid #64748b;background:${cHex};display:inline-block;" title="${cName}"></span>` : ''}
+                  ${swatchHtml}
                 </div>
                 <div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${subMeta || m7EscapeAttr(s.folder_name)}</div>
               </div>
@@ -5322,10 +5451,17 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
     return;
   }
   const form = readCatalogFormMeta();
-  if (!form.modelCode) return alert('Model Kodu zorunludur (örn: GK-400).');
+  const isMultiB = isMultiModelBTemplate(form.templateType);
+  if (!isMultiB && !form.modelCode) return alert('Model Kodu zorunludur (örn: GK-400).');
   const hasFile = cfVariations.some(v => Boolean(v.dataUrl || v.filename));
   if (!onlyPdf && !hasFile) {
     return alert('Lütfen eklediğiniz satırlardan en az 1 adet .stl, .glb veya .png yükleyin.');
+  }
+  if (isMultiB && !onlyPdf) {
+    const missingCodeRow = cfVariations.find(v => Boolean(v.dataUrl || v.filename) && !String(v.code || '').trim());
+    if (missingCodeRow) {
+      return alert('Şablon B için yüklediğiniz her kapak satırına Model Kodu yazmalısınız (Örn: M 45).');
+    }
   }
   if (cfVariations.some((_, idx) => fixCatalogVarOrientation(idx, true))) {
     window.renderCatalogVariationsList();
@@ -5346,7 +5482,10 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
     const itemsPayload = cfVariations.map(v => ({
       id: v.id,
       variation_type: v.variation_type,
-      code: v.code || form.modelCode,
+      code: isMultiB ? String(v.code || '').trim() : (v.code || form.modelCode),
+      color_name: isMultiB ? String(v.color_name || '').trim() : form.colorName,
+      color_hex: isMultiB ? String(v.color_hex || '#9FA7AF').trim() : form.colorHex,
+      finish: isMultiB ? String(v.finish || '').trim() : '',
       label: (CF_VAR_MAP[v.variation_type] || CF_VAR_MAP.kapak).tr_label || (CF_VAR_MAP[v.variation_type] || CF_VAR_MAP.kapak).label,
       dimensions: `${v.width_mm} × ${v.height_mm} mm`,
       width_mm: v.width_mm,
@@ -5362,7 +5501,8 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
     const out = await callModule9Api('catalog-start', 'POST', {
       runAll: false,
       onlyPdf: Boolean(onlyPdf),
-      modelCode: form.modelCode,
+      folderName: (isMultiB && onlyPdf && cfActiveFolderName) ? cfActiveFolderName : '',
+      modelCode: isMultiB ? '' : form.modelCode,
       seriesGroup: form.seriesGroup,
       seriesName: form.seriesName,
       colorName: form.colorName,
@@ -5391,6 +5531,7 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
       force: form.force,
       items: itemsPayload
     });
+    if (out.series && out.series !== 'ALL') cfActiveFolderName = out.series;
     pollCatalogJob(out.job_id);
   } catch (err) {
     setCatalogActionButtonsDisabled(false);

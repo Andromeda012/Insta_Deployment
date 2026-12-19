@@ -259,12 +259,18 @@ def normalize_items_list(series_dir: Path, raw_items: list | None, models_info: 
                 if (swapped or not str(it.get("dimensions") or "").strip())
                 else str(it.get("dimensions") or "").strip()
             )
+            raw_fin = it.get("finishes") if isinstance(it.get("finishes"), dict) else None
+            fin_mode = str(it.get("finish") or "").strip().lower()
             normalized.append({
                 "id": str(it.get("id") or f"v{idx + 1}"),
                 "variation_type": vkey,
                 "label": str(it.get("label") or spec["tr_label"]).strip(),
                 "en_label": str(it.get("en_label") or spec["en_label"]).strip(),
                 "code": str(it.get("code") or model_code).strip(),
+                "color_name": str(it.get("color_name") or "").strip(),
+                "color_hex": str(it.get("color_hex") or "").strip(),
+                "finish": fin_mode,
+                "finishes": raw_fin,
                 "dimensions": dim_text,
                 "width_mm": w_mm,
                 "height_mm": h_mm,
@@ -401,11 +407,14 @@ def resolve_series_metadata(
         "has_manual_meta_json": False,
     }
 
+    raw_meta: dict = {}
     raw_items = None
     meta_path = series_dir / "meta.json"
     if meta_path.exists():
         raw_meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
         resolved["has_manual_meta_json"] = True
+        if raw_meta.get("model_code") is not None and str(raw_meta.get("model_code")).strip() == "":
+            resolved["model_code"] = ""
         for k in (
             "model_code",
             "series_name",
@@ -456,6 +465,9 @@ def resolve_series_metadata(
 
     t = canonical_template_type(resolved.get("template_type"))
     resolved["template_type"] = t
+    if t in {"B1", "B2", "B3"} and not str(resolved.get("model_code") or "").strip():
+        item_codes = [str(it.get("code") or "").strip() for it in (raw_items or []) if isinstance(it, dict) and str(it.get("code") or "").strip()]
+        resolved["model_code"] = (", ".join(item_codes[:5])[:48] if item_codes else f"Sablon-{t}")
     if t == "C1" and not (resolved.get("has_manual_meta_json") and raw_meta.get("room_template")):
         if any(r["name"] == "davlumbaz_odak_mutfak" for r in rooms):
             resolved["room_template"] = "davlumbaz_odak_mutfak"
