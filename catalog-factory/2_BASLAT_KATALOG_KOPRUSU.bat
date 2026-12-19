@@ -120,6 +120,9 @@ if not exist "%BRIDGE_SCRIPT%" (
 )
 
 echo [3/3] Modul 9 Katalog Arayuzu (http://127.0.0.1:8199/#catalogFactoryCard) aciliyor...
+for /f "tokens=5" %%P in ('netstat -ano 2^>nul ^| findstr ":8199 " ^| findstr "LISTENING"') do (
+  taskkill /F /PID %%P >nul 2>&1
+)
 start "" cmd /c "timeout /t 3 /nobreak >nul && start http://127.0.0.1:8199/#catalogFactoryCard"
 "%PY_BIN%" "%BRIDGE_SCRIPT%"
 echo.

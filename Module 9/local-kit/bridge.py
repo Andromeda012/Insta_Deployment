@@ -1491,6 +1491,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 html = load_module9_html()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(html)))
                 self.end_headers()
                 self.wfile.write(html)
@@ -2108,7 +2109,8 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                             folder_name = _safe_series_token("_".join([norm_tpl_in] + code_toks))[:64]
                         else:
                             folder_name = f"{norm_tpl_in}_{int(time.time())}"
-                        model_code = raw_mc or (", ".join(item_codes[:5])[:48] if item_codes else norm_tpl_in)
+                        is_auto_b = (not raw_mc) or raw_mc.upper().startswith(f"{norm_tpl_in}_") or raw_mc.upper() == norm_tpl_in
+                        model_code = (", ".join(item_codes[:5])[:48] if (is_auto_b and item_codes) else (raw_mc or norm_tpl_in))
                     else:
                         if not raw_mc and not (only_pdf and req_folder):
                             self.send_json(400, {"ok": False, "error": "Model Kodu zorunludur (örn: GK-400)."})

@@ -4757,7 +4757,7 @@ window.renderCatalogVariationsList = function () {
           <select class="select" style="flex:1;min-width:122px;padding:5px 8px;font-size:11.5px;" onchange="changeCatalogVarType(${idx}, this.value)">
             ${CF_VARIATION_TYPES.map(t => `<option value="${t.key}" ${v.variation_type === t.key ? 'selected' : ''}>${m7EscapeAttr(t.label)}</option>`).join('')}
           </select>
-          ${isCodeMode ? `<input type="text" class="input" style="width:${isMultiB ? '96px' : '94px'};padding:5px 7px;font-size:11.5px;font-weight:600;" placeholder="${m7EscapeAttr(isMultiB ? bCodePlaceholder : mainCode)}" value="${m7EscapeAttr(v.code)}" oninput="updateCatalogVarField(${idx},'code',this.value)">` : ''}
+          ${isCodeMode ? `<input type="text" id="cfVarCode_${idx}" class="input" style="width:${isMultiB ? '96px' : '94px'};padding:5px 7px;font-size:11.5px;font-weight:600;" placeholder="${m7EscapeAttr(isMultiB ? bCodePlaceholder : mainCode)}" value="${m7EscapeAttr(v.code)}" oninput="updateCatalogVarField(${idx},'code',this.value)" onchange="updateCatalogVarField(${idx},'code',this.value)">` : ''}
           <span style="color:var(--muted);font-size:10px;">En</span>
           <input type="number" class="input" style="width:58px;padding:5px 6px;font-size:11.5px;" value="${Number(v.width_mm) || spec.w}" oninput="updateCatalogVarField(${idx},'width_mm',this.value)" onchange="fixCatalogVarOrientation(${idx})">
           <span style="color:var(--muted);font-size:11px;">×</span>
@@ -5452,6 +5452,16 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
   }
   const form = readCatalogFormMeta();
   const isMultiB = isMultiModelBTemplate(form.templateType);
+  if (isMultiB) {
+    cfVariations.forEach((v, idx) => {
+      const codeInp = document.getElementById(`cfVarCode_${idx}`);
+      if (codeInp) v.code = String(codeInp.value || '').trim();
+      const cNameInp = document.getElementById(`cfVarColorName_${idx}`);
+      if (cNameInp) v.color_name = String(cNameInp.value || '').trim();
+      const cHexInp = document.getElementById(`cfVarColor_${idx}`);
+      if (cHexInp && /^#[0-9a-fA-F]{6}$/.test(cHexInp.value)) v.color_hex = cHexInp.value.toUpperCase();
+    });
+  }
   if (!isMultiB && !form.modelCode) return alert('Model Kodu zorunludur (örn: GK-400).');
   const hasFile = cfVariations.some(v => Boolean(v.dataUrl || v.filename));
   if (!onlyPdf && !hasFile) {
@@ -5479,6 +5489,11 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
   }
 
   try {
+    const bCodes = cfVariations.map(v => String(v.code || '').trim()).filter(Boolean);
+    const autoBCode = isMultiB
+      ? ([form.templateType, ...bCodes].slice(0, 6).join('_').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || form.templateType)
+      : '';
+
     const itemsPayload = cfVariations.map(v => ({
       id: v.id,
       variation_type: v.variation_type,
@@ -5502,7 +5517,7 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
       runAll: false,
       onlyPdf: Boolean(onlyPdf),
       folderName: (isMultiB && onlyPdf && cfActiveFolderName) ? cfActiveFolderName : '',
-      modelCode: isMultiB ? '' : form.modelCode,
+      modelCode: isMultiB ? autoBCode : form.modelCode,
       seriesGroup: form.seriesGroup,
       seriesName: form.seriesName,
       colorName: form.colorName,
