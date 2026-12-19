@@ -422,6 +422,7 @@ def build_programmatic_layout(tpl_type: str, items: list[dict], meta: dict) -> d
             "name": f"Şablon {t}",
             "template_type": t,
             "proportional_mm": True,
+            "fit_each_slot": True,
             "row_proportional": True,
             "page_size_mm": [210, 210],
             "background_style": "clean_white",
@@ -1831,6 +1832,19 @@ def enrich_items_with_slot_proportions(meta: dict) -> dict:
         slot_pairs.append((s_idx, sw, sh, str(el.get("valign") or ""), w_mm, h_mm))
 
     if not slot_pairs:
+        return meta
+
+    if layout.get("fit_each_slot"):
+        for s_idx, sw, sh, sval, wm, hm in slot_pairs:
+            item_s = min(sw / wm, sh / hm)
+            stage_w_pct = max(8.0, min(100.0, ((item_s * wm) / sw) * 100.0))
+            stage_h_pct = max(8.0, min(100.0, ((item_s * hm) / sh) * 100.0))
+            items[s_idx]["_stage_w_pct"] = round(stage_w_pct, 3)
+            items[s_idx]["_stage_h_pct"] = round(stage_h_pct, 3)
+            items[s_idx]["_slot_valign"] = sval or "center"
+            _ACTIVE_SLOT_PROPORTIONS[s_idx] = (round(stage_w_pct, 3), round(stage_h_pct, 3), sval or "center")
+
+        meta["items"] = items
         return meta
 
     if layout.get("row_proportional"):

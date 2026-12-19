@@ -177,8 +177,23 @@ def _enforce_template_a_canonical_size(
     h_mm: float,
     raw_dim: str | None,
 ) -> tuple[float, float, bool]:
-    """Şablon A (A1/A2/A3) için tüm standart/camlı kapakları 400×600 mm, tüm çekmeceleri 400×200 mm ve boy kapağı 400×1800 mm sabitler."""
-    if canonical_template_type(template_type) not in {"A1", "A2", "A3"}:
+    """Şablon A (A1/A2/A3) için tüm standart/camlı kapakları 400×600 mm, tüm çekmeceleri 400×200 mm ve boy kapağı 400×1800 mm sabitler;
+    Şablon B (B1/B2/B3) için ise cm/birim kaynaklı anormal küçük (<140mm) veya aşırı büyük (>2600mm) STL ölçülerini standart mm'ye çevirir."""
+    t = canonical_template_type(template_type)
+    if t in {"B1", "B2", "B3"}:
+        if vkey in {"boy_kapak", "kapak", "standart_kapak", "camli", "camli_kapak", "4karecam", "6karecam", "8karecam", "sag", "sol"}:
+            if max(w_mm, h_mm) < 250.0 and min(w_mm, h_mm) >= 12.0:
+                # AutoCAD cm dışa aktarımı (ör. 40x60 cm -> 400x600 mm)
+                nw, nh = w_mm * 10.0, h_mm * 10.0
+                if 140.0 <= min(nw, nh) and max(nw, nh) <= 2600.0:
+                    return nw, nh, True
+            if min(w_mm, h_mm) < 120.0 or max(w_mm, h_mm) > 2600.0:
+                if vkey == "boy_kapak":
+                    return 400.0, 1800.0, True
+                return 400.0, 600.0, True
+        return w_mm, h_mm, False
+
+    if t not in {"A1", "A2", "A3"}:
         return w_mm, h_mm, False
     if vkey in {"kapak", "standart_kapak", "camli", "camli_kapak", "4karecam", "6karecam", "8karecam", "sag", "sol"}:
         if (round(w_mm), round(h_mm)) != (400, 600):

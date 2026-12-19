@@ -4495,7 +4495,7 @@ function readFileAsDataUrlPromise(file, fallbackBuf) {
   });
 }
 
-function detectStlDimensionsMm(buf, isDrawerType) {
+function detectStlDimensionsMm(buf, isDrawerType, variationType) {
   if (!buf || buf.byteLength < 84) return null;
   const view = new DataView(buf);
   let minX = Infinity, minY = Infinity, minZ = Infinity;
@@ -4543,11 +4543,18 @@ function detectStlDimensionsMm(buf, isDrawerType) {
   if (count < 3 || !Number.isFinite(minX)) return null;
   let spans = [maxX - minX, maxY - minY, maxZ - minZ].sort((a, b) => a - b);
   if (spans[2] <= 0) return null;
+  const isSmallHardware = ['rozet', 'kulp', 'aksesuar'].includes(String(variationType || '').toLowerCase());
   let factor = 1;
-  if (spans[2] > 0.02 && spans[2] < 3.5) factor = 1000;
-  else if (spans[2] >= 3.5 && spans[2] < 18) return null;
+  if (spans[2] > 0.02 && spans[2] < 3.5) {
+    factor = 1000;
+  } else if (!isSmallHardware && spans[2] >= 12 && spans[2] < 240 && spans[0] <= 12) {
+    factor = 10;
+  } else if (spans[2] >= 3.5 && spans[2] < 12) {
+    return null;
+  }
   spans = spans.map(s => Math.round(s * factor));
   const [dMm, midMm, longMm] = spans;
+  if (!isSmallHardware && (longMm < 140 || midMm < 100)) return null;
   if (longMm < 18 || longMm > 2800 || midMm < 10) return null;
   return isDrawerType
     ? { w: longMm, h: midMm, d: Math.max(4, Math.min(280, dMm)) }
@@ -4890,9 +4897,10 @@ window.handleCatalogVarFile = async function (idx, file) {
     row.size = buf.byteLength;
     row.dataUrl = dataUrl;
     row._rawBuf = /\.stl$/i.test(cleanName) ? buf : null;
-    if (!isTemplateAFamily(cfTemplateType) && /\.stl$/i.test(cleanName) && !row._customDims) {
+    const skipAutoDoorDims = isTemplateAFamily(cfTemplateType) || isMultiModelBTemplate(cfTemplateType);
+    if (!skipAutoDoorDims && /\.stl$/i.test(cleanName) && !row._customDims) {
       const isDrawer = CF_DRAWER_KEYS.has(row.variation_type);
-      const stlDims = detectStlDimensionsMm(buf, isDrawer);
+      const stlDims = detectStlDimensionsMm(buf, isDrawer, row.variation_type);
       if (stlDims) {
         row.width_mm = stlDims.w;
         row.height_mm = stlDims.h;
@@ -4911,7 +4919,7 @@ window.readCatalogVarStlDims = function (idx) {
   const row = cfVariations[idx];
   if (!row || !row._rawBuf) return alert('Ölçü okumak için önce bu satıra .stl dosyası seçin.');
   const isDrawer = row.variation_type === 'cekmece' || row.variation_type === 'dar_cekmece';
-  const stlDims = detectStlDimensionsMm(row._rawBuf, isDrawer);
+  const stlDims = detectStlDimensionsMm(row._rawBuf, isDrawer, row.variation_type);
   if (!stlDims) return alert('Bu STL dosyasından geçerli mm ölçüsü okunamadı.');
   row.width_mm = stlDims.w;
   row.height_mm = stlDims.h;
