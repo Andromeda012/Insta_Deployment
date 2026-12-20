@@ -6,6 +6,7 @@
   <title>Modül 9 — Katalog Görsel Fabrikası</title>
   <script src="/js/clerk-module-guard.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="vendor/pdf-lib.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
@@ -1117,8 +1118,11 @@
     </h2>
 
     <div class="m7-alert-banner" id="cfRemoteWarn">
-      <span>🖥️ <strong>Canlı ERP modundasınız:</strong> Katalog PDF üretimi şirket bilgisayarınızdaki yerel köprüyle çalışır. Sağ üstten <strong>📐 Kapak Katalog Kiti (.zip)</strong> indirip <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> açtığınızda tek tıkla PDF alabilirsiniz.</span>
-      <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="downloadCatalogKitZip()">📐 Kiti İndir (.zip)</button>
+      <span>🖥️ <strong>3B Üretim (Şirket Bilgisayarı):</strong> .STL modellerinden 3B katalog sayfası üretimi yalnızca Blender/GPU kurulu şirket bilgisayarındaki yerel köprüyle çalışır. <strong>Hazır PDF'lerinizi kendi bilgisayarınızda birleştirmek için kit gerekmez:</strong> doğrudan <strong>📚 PDF Katalog Birleştirici</strong> sekmesini kullanabilirsiniz.</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm" style="border-color:#10b981;color:#6ee7b7;" onclick="switchM9Tab('m9PaneMerge')">📚 PDF Birleştiriciye Git</button>
+        <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="downloadCatalogKitZip()">📐 Kiti İndir (.zip)</button>
+      </div>
     </div>
 
     <div id="cfEnvInfo" style="margin-bottom:12px;font-size:11.5px;color:var(--muted);background:var(--panel-2);border:1px solid var(--border);border-radius:9px;padding:9px 12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;">
@@ -1454,15 +1458,15 @@
   <div class="m9-pane" id="m9PaneMerge">
   <div class="card" id="pdfMergeCard">
     <h2>
-      <span>📚 Sınırsız Katalog PDF Birleştirici <span class="fix-badge ok">100 MB+ / Kayıpsız Baskı</span></span>
+      <span>📚 Sınırsız Katalog PDF Birleştirici <span class="fix-badge ok">Kurulumsuz • 100 MB+ / Kayıpsız</span></span>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-secondary btn-sm" style="border-color:#38bdf8;color:#7dd3fc;" onclick="pmScanDesktopKatalog()">📂 Masaüstü KAPAK KATALOG Klasörünü Çek</button>
+        <button type="button" class="btn btn-secondary btn-sm" style="border-color:#38bdf8;color:#7dd3fc;" onclick="pmPickOrScanKatalog()">📂 Katalog Klasörü Seç (KAPAK KATALOG)</button>
+        <input type="file" id="pmDirInput" webkitdirectory directory multiple style="display:none;" onchange="pmAddFiles(this.files, true); this.value='';">
       </div>
     </h2>
 
-    <div class="m7-alert-banner" id="pmRemoteWarn">
-      <span>🖥️ <strong>Canlı ERP modundasınız:</strong> Web'deki 100 MB dosya sınırı olmadan sınırsız boyutta PDF birleştirmek için şirket bilgisayarınızda <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> uygulamasını açık tutun.</span>
-      <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="downloadCatalogKitZip()">📐 Kiti İndir (.zip)</button>
+    <div id="pmEngineInfo" style="margin-bottom:12px;font-size:12px;color:#a7f3d0;background:rgba(16,185,129,0.10);border:1px solid rgba(16,185,129,0.35);border-radius:9px;padding:9px 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+      <span>⚡ <strong>Kendi Bilgisayarınızda Doğrudan Çalışır:</strong> Katalog kiti veya ek kurulum gerekmez. 100 MB+ / tüm katalog PDF'leriniz sunucuya yüklenmeden kendi tarayıcınızda kayıpsız birleştirilir.</span>
     </div>
 
     <div class="pm-dropzone" id="pmDropZone"
@@ -1472,8 +1476,8 @@
          ondrop="pmHandleDropFiles(event)">
       <div style="font-size:24px;">📑</div>
       <strong style="font-size:13.5px;color:#fff;">PDF dosyalarını buraya sürükleyip bırakın veya tıklayıp toplu seçin</strong>
-      <div style="font-size:11.5px;color:var(--muted);">Boyut ve dosya sayısı sınırı yoktur (200 MB – 2 GB+ akışlı aktarım • vektör/DPI kalitesi %100 korunur).</div>
-      <input type="file" id="pmFileInput" accept=".pdf,application/pdf" multiple style="display:none;" onchange="pmAddFiles(this.files); this.value='';">
+      <div style="font-size:11.5px;color:var(--muted);">Boyut ve dosya sayısı sınırı yoktur • Ya da sağ üstten doğrudan <strong>KAPAK KATALOG</strong> klasörünü seçin.</div>
+      <input type="file" id="pmFileInput" accept=".pdf,application/pdf" multiple style="display:none;" onchange="pmAddFiles(this.files, false); this.value='';">
     </div>
 
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;margin-bottom:8px;">
@@ -1490,7 +1494,7 @@
 
     <div class="pm-list" id="pmQueueList">
       <div style="padding:18px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">
-        Henüz PDF eklenmedi. Yukarıdan dosya seçebilir veya <strong>📂 Masaüstü KAPAK KATALOG Klasörünü Çek</strong> butonuyla tüm bölümleri tek tıkla sıraya alabilirsiniz.
+        Henüz PDF eklenmedi. Yukarıdan PDF'lerinizi seçebilir veya <strong>📂 Katalog Klasörü Seç</strong> butonuyla tüm <code>KAPAK KATALOG</code> bölümlerini tek tıkla sıraya alabilirsiniz.
       </div>
     </div>
 
@@ -1500,7 +1504,7 @@
           <label for="pmOutputName">Çıktı Birleşik PDF Adı</label>
           <input type="text" id="pmOutputName" class="input" value="Global_Kapak_Katalog_2026_Final.pdf" placeholder="Global_Kapak_Katalog_2026_Final.pdf">
         </div>
-        <div style="display:flex;flex-direction:column;gap:8px;justify-content:flex-end;">
+        <div id="pmDesktopSaveWrap" style="display:none;flex-direction:column;gap:8px;justify-content:flex-end;">
           <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#cbd5e1;">
             <input type="checkbox" id="pmSaveDesktopCheck" checked>
             <span>Masaüstündeki <code>KAPAK KATALOG</code> klasörüne de doğrudan kaydet</span>
@@ -5530,12 +5534,13 @@ window.deleteCatalogSeries = async function (folderName, slug) {
 window.refreshCatalogFactoryStatus = async function () {
   const badge = document.getElementById('cfStatusBadge');
   const warn = document.getElementById('cfRemoteWarn');
-  const pmWarn = document.getElementById('pmRemoteWarn');
+  const pmDeskWrap = document.getElementById('pmDesktopSaveWrap');
   const envInfo = document.getElementById('cfEnvInfo');
+
+  if (pmDeskWrap) pmDeskWrap.style.display = _isLocalMode ? 'flex' : 'none';
 
   if (!_isLocalMode) {
     if (warn) warn.style.display = 'flex';
-    if (pmWarn) pmWarn.style.display = 'flex';
     if (badge) badge.textContent = '(Yerel Kitle Çalışır)';
     if (envInfo) {
       envInfo.innerHTML = '<span>📡 Uzak ERP tarayıcısı açık. Şirket bilgisayarınızda <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> açtığınızda doğrudan bu ekrandan 210×210 mm Kare Katalog PDF üretimi aktif olur.</span>';
@@ -5545,7 +5550,6 @@ window.refreshCatalogFactoryStatus = async function () {
   }
 
   if (warn) warn.style.display = 'none';
-  if (pmWarn) pmWarn.style.display = 'none';
   try {
     const st = await callModule9Api('catalog-status', 'GET');
     const series = st.existing_series || [];
@@ -5744,6 +5748,9 @@ let pmSeq = 0;
 let pmDragIdx = -1;
 let pmIsRunning = false;
 let pmPollTimer = null;
+let pmLastResultUrl = '';
+let pmLastResultBlob = null;
+let pmLastResultFilename = 'Global_Kapak_Katalog_2026_Final.pdf';
 
 function pmFormatMb(bytes) {
   const n = Number(bytes || 0);
@@ -5781,14 +5788,14 @@ function pmRenderQueue() {
   if (!listEl) return;
   if (!pmQueue.length) {
     listEl.innerHTML = `<div style="padding:18px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">
-      Henüz PDF eklenmedi. Yukarıdan dosya seçebilir veya <strong>📂 Masaüstü KAPAK KATALOG Klasörünü Çek</strong> butonuyla tüm bölümleri tek tıkla sıraya alabilirsiniz.
+      Henüz PDF eklenmedi. Yukarıdan dosya seçebilir veya <strong>📂 Katalog Klasörü Seç</strong> butonuyla tüm <code>KAPAK KATALOG</code> bölümlerini tek tıkla sıraya alabilirsiniz.
     </div>`;
     return;
   }
   listEl.innerHTML = pmQueue.map((it, idx) => {
     const srcBadge = it.kind === 'disk'
       ? `<span class="fix-badge ok">📂 ${m7EscapeAttr(it.group || 'Disk')}</span>`
-      : `<span class="fix-badge">📄 Dosya</span>`;
+      : `<span class="fix-badge">${m7EscapeAttr(it.group && it.group !== 'Bilgisayardan' ? `📁 ${it.group}` : '📄 Dosya')}</span>`;
     const pgBadge = it.page_count > 0 ? `<span>• ${it.page_count} sayfa</span>` : '';
     return `
       <div class="pm-row" draggable="true"
@@ -5828,27 +5835,36 @@ window.pmHandleDropFiles = function (ev) {
   }
 };
 
-window.pmAddFiles = function (fileList) {
+window.pmAddFiles = function (fileList, autoSortBook = false) {
   const arr = Array.from(fileList || []);
   let skipped = 0;
   for (const f of arr) {
     const isPdf = /\.pdf$/i.test(f.name || '') || f.type === 'application/pdf';
     if (!isPdf || !f.size) {
-      skipped++;
+      if (!autoSortBook) skipped++;
       continue;
     }
+    const relParts = String(f.webkitRelativePath || '').split('/').filter(Boolean);
+    if (autoSortBook && (relParts.includes('_merged') || relParts.includes('_merge_staging') || /^global_kapak_katalog_/i.test(f.name || ''))) {
+      continue;
+    }
+    const groupLabel = relParts.length >= 2 ? relParts[relParts.length - 2] : 'Bilgisayardan';
     pmSeq++;
     pmQueue.push({
       id: `pm_${pmSeq}`,
       kind: 'file',
       file: f,
       name: f.name,
-      group: 'Bilgisayardan',
+      group: groupLabel,
       size_bytes: f.size,
       page_count: 0
     });
   }
-  pmRenderQueue();
+  if (autoSortBook && pmQueue.length) {
+    window.pmSortBookOrder();
+  } else {
+    pmRenderQueue();
+  }
   if (skipped > 0) {
     alert(`${skipped} adet PDF olmayan veya boş dosya atlandı.`);
   }
@@ -5955,32 +5971,150 @@ window.pmSortByName = function () {
   pmRenderQueue();
 };
 
-window.pmScanDesktopKatalog = async function () {
-  if (!_isLocalMode) {
-    return alert('Masaüstü klasör taraması yalnızca yerel köprü (2_BASLAT_KATALOG_KOPRUSU.bat) açıkken çalışır.');
+window.pmPickOrScanKatalog = async function () {
+  if (_isLocalMode) {
+    try {
+      const res = await callModule9Api('catalog-merge-scan', 'GET');
+      const items = Array.isArray(res.entries) ? res.entries : [];
+      if (items.length) {
+        const diskEntries = items.map(e => ({
+          id: `pm_${++pmSeq}`,
+          kind: 'disk',
+          disk_path: e.disk_path,
+          name: e.name,
+          group: e.group || 'KAPAK KATALOG',
+          size_bytes: Number(e.size_bytes || 0),
+          page_count: Number(e.page_count || 0)
+        }));
+        const uploadedFiles = pmQueue.filter(it => it.kind === 'file');
+        pmQueue = [...diskEntries, ...uploadedFiles];
+        pmRenderQueue();
+        return;
+      }
+    } catch (_) {}
   }
-  try {
-    const res = await callModule9Api('catalog-merge-scan', 'GET');
-    const items = Array.isArray(res.entries) ? res.entries : [];
-    if (!items.length) {
-      return alert('Masaüstü "KAPAK KATALOG" veya "PDF_CIKTILARI" klasöründe henüz PDF bulunamadı.');
+  const dirInp = document.getElementById('pmDirInput');
+  if (dirInp) dirInp.click();
+};
+window.pmScanDesktopKatalog = window.pmPickOrScanKatalog;
+
+async function pmEnsurePdfLib() {
+  if (window.PDFLib && window.PDFLib.PDFDocument) return window.PDFLib;
+  await new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('Tarayıcı PDF motoru (pdf-lib) yüklenemedi.'));
+    document.head.appendChild(s);
+  });
+  if (!window.PDFLib || !window.PDFLib.PDFDocument) {
+    throw new Error('Tarayıcı PDF kütüphanesi başlatılamadı.');
+  }
+  return window.PDFLib;
+}
+
+window.pmSaveAsPickedFile = async function () {
+  if (!pmLastResultBlob) return;
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: pmLastResultFilename || 'Global_Kapak_Katalog_2026_Final.pdf',
+        types: [{ description: 'PDF Belgesi', accept: { 'application/pdf': ['.pdf'] } }]
+      });
+      const writable = await handle.createWritable();
+      await writable.write(pmLastResultBlob);
+      await writable.close();
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
     }
-    const diskEntries = items.map(e => ({
-      id: `pm_${++pmSeq}`,
-      kind: 'disk',
-      disk_path: e.disk_path,
-      name: e.name,
-      group: e.group || 'KAPAK KATALOG',
-      size_bytes: Number(e.size_bytes || 0),
-      page_count: Number(e.page_count || 0)
-    }));
-    const uploadedFiles = pmQueue.filter(it => it.kind === 'file');
-    pmQueue = [...diskEntries, ...uploadedFiles];
-    pmRenderQueue();
-  } catch (err) {
-    alert('Klasör taranamadı: ' + err.message);
+  }
+  if (pmLastResultUrl) {
+    const a = document.createElement('a');
+    a.href = pmLastResultUrl;
+    a.download = pmLastResultFilename || 'Global_Kapak_Katalog_2026_Final.pdf';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 800);
   }
 };
+
+async function pmRunBrowserMerge(rawOutName) {
+  let cleanOut = String(rawOutName || 'Global_Kapak_Katalog_2026_Final.pdf').trim().split(/[\\/]/).pop() || 'Global_Kapak_Katalog_2026_Final.pdf';
+  if (!/\.pdf$/i.test(cleanOut)) cleanOut += '.pdf';
+  pmLastResultFilename = cleanOut;
+
+  if (pmLastResultUrl) {
+    try { URL.revokeObjectURL(pmLastResultUrl); } catch (_) {}
+    pmLastResultUrl = '';
+  }
+  pmLastResultBlob = null;
+
+  pmSetProgress(2, 'Tarayıcı PDF birleştirme motoru hazırlanıyor...', `[Tarayıcı] ${pmQueue.length} adet PDF kayıpsız birleştirme için hazırlanıyor...`);
+  const { PDFDocument } = await pmEnsurePdfLib();
+  let mergedDoc = await PDFDocument.create();
+  let totalPages = 0;
+  const n = pmQueue.length;
+
+  for (let i = 0; i < n; i++) {
+    const it = pmQueue[i];
+    if (!it.file) {
+      throw new Error(`"${it.name}" yerel dosya işaretçisi eksik (yerel köprü gerektirir).`);
+    }
+    const pctBefore = 4 + Math.round((i / n) * 84);
+    pmSetProgress(pctBefore, `Birleştiriliyor (${i + 1}/${n}): ${it.name}`);
+
+    let buf = await it.file.arrayBuffer();
+    let srcDoc = await PDFDocument.load(buf, { ignoreEncryption: true });
+    buf = null;
+
+    const indices = srcDoc.getPageIndices();
+    const copied = await mergedDoc.copyPages(srcDoc, indices);
+    for (const pg of copied) mergedDoc.addPage(pg);
+    it.page_count = indices.length;
+    totalPages += indices.length;
+    srcDoc = null;
+
+    pmSetProgress(
+      4 + Math.round(((i + 1) / n) * 84),
+      `Eklendi (${i + 1}/${n}): ${it.name} (${totalPages} sayfa)`,
+      `[${i + 1}/${n}] ${it.name} (${indices.length} sayfa | ${pmFormatMb(it.size_bytes)})`
+    );
+    await new Promise(r => setTimeout(r, 8));
+  }
+
+  pmRenderQueue();
+  pmSetProgress(92, `Kayıpsız baskı PDF oluşturuluyor (${totalPages} sayfa)...`, 'Son PDF dosyası paketleniyor (kalite/DPI kaybı yok)...');
+  await new Promise(r => setTimeout(r, 15));
+
+  let outBytes = await mergedDoc.save({ useObjectStreams: false });
+  mergedDoc = null;
+  const outSize = outBytes.byteLength;
+  pmLastResultBlob = new Blob([outBytes], { type: 'application/pdf' });
+  outBytes = null;
+  pmLastResultUrl = URL.createObjectURL(pmLastResultBlob);
+
+  pmSetProgress(100, `Tamamlandı • ${totalPages} Sayfa (${pmFormatMb(outSize)})`, `✅ Hazır: ${cleanOut} (${totalPages} sayfa | ${pmFormatMb(outSize)})`);
+  const resBox = document.getElementById('pmResultBox');
+  if (resBox) {
+    resBox.style.display = 'flex';
+    const saveAsBtn = (typeof window.showSaveFilePicker === 'function')
+      ? `<button type="button" class="btn btn-secondary btn-sm" onclick="pmSaveAsPickedFile()">💾 Klasör Seçerek Kaydet</button>`
+      : '';
+    resBox.innerHTML = `
+      <div>
+        <strong style="color:#6ee7b7;font-size:13px;">✅ Birleştirme Başarılı: ${m7EscapeAttr(cleanOut)}</strong>
+        <div style="font-size:11.5px;color:#e2e8f0;margin-top:2px;">
+          Toplam <strong>${totalPages} sayfa</strong> • Boyut: <strong>${pmFormatMb(outSize)}</strong> (Kurulumsuz Tarayıcı Çıktısı • Kayıpsız Baskı Kalitesi)
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="${pmLastResultUrl}" target="_blank" class="btn btn-secondary btn-sm" style="text-decoration:none;">👁️ Aç</a>
+        ${saveAsBtn}
+        <a href="${pmLastResultUrl}" download="${m7EscapeAttr(cleanOut)}" class="btn btn-primary btn-sm" style="width:auto;text-decoration:none;">📥 Birleşik PDF İndir</a>
+      </div>`;
+  }
+}
 
 function pmPollMergeJob(jobId) {
   if (pmPollTimer) clearTimeout(pmPollTimer);
@@ -6044,11 +6178,12 @@ function pmPollMergeJob(jobId) {
 
 window.pmStartMerge = async function () {
   if (pmIsRunning) return;
-  if (!_isLocalMode) {
-    return alert('Sınırsız boyutlu (100 MB+) PDF birleştirme için yerel köprü (2_BASLAT_KATALOG_KOPRUSU.bat) açık olmalıdır.');
-  }
   if (!pmQueue.length) {
     return alert('Lütfen birleştirilecek en az 1 PDF ekleyin.');
+  }
+  const hasDiskItems = pmQueue.some(it => it.kind === 'disk');
+  if (hasDiskItems && !_isLocalMode) {
+    return alert('Listede yerel köprü disk yolu var; kurulumsuz tarayıcı modunda birleştirmek için dosyaları sürükleyip bırakarak veya Klasör Seç ile ekleyin.');
   }
 
   const outName = String(document.getElementById('pmOutputName')?.value || 'Global_Kapak_Katalog_2026_Final.pdf').trim();
@@ -6063,6 +6198,14 @@ window.pmStartMerge = async function () {
   if (btn) btn.disabled = true;
 
   try {
+    const useLocalBridge = _isLocalMode && (hasDiskItems || saveDesktop);
+    if (!useLocalBridge) {
+      await pmRunBrowserMerge(outName);
+      pmIsRunning = false;
+      if (btn) btn.disabled = false;
+      return;
+    }
+
     const mergeId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const fileItems = pmQueue.filter(it => it.kind === 'file');
     const totalUploadBytes = fileItems.reduce((s, it) => s + (Number(it.size_bytes) || 0), 0);

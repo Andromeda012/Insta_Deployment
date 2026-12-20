@@ -1860,6 +1860,31 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 self.send_json(500, {"ok": False, "error": str(exc)})
             return
 
+        if parsed.path.startswith("/vendor/") or parsed.path.startswith("/Module%209/vendor/"):
+            rel_raw = parsed.path.split("/vendor/", 1)[1]
+            rel = Path(urllib.parse.unquote(rel_raw)).name
+            for v_dir in (HERE / "vendor", HERE.parent / "vendor", HERE.parent / "Module 9" / "vendor"):
+                target = v_dir / rel
+                if target.exists() and target.is_file():
+                    data = target.read_bytes()
+                    ctype = mimetypes.guess_type(target.name)[0] or "application/javascript; charset=utf-8"
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+            try:
+                remote_data = http_bytes(f"{REMOTE_BASE}/Module%209/vendor/{urllib.parse.quote(rel)}", timeout=20)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(remote_data)))
+                self.end_headers()
+                self.wfile.write(remote_data)
+                return
+            except Exception:
+                pass
+
         if parsed.path.startswith("/local-kit/") or parsed.path.startswith("/Module%209/local-kit/"):
             rel_raw = parsed.path.split("/local-kit/", 1)[1]
             rel = Path(urllib.parse.unquote(rel_raw)).name
