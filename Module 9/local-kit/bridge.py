@@ -1250,7 +1250,7 @@ def inspect_agy_cli_local() -> dict:
     return {"agy_ready": True, "agy_installed": True, "agy_logged_in": logged_in, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.19-v18"
+CATALOG_BRIDGE_VERSION = "2026.12.20-v19"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -1446,6 +1446,345 @@ def start_catalog_job(
     return job_id
 
 
+def find_desktop_dir_local() -> Path:
+    cands = [
+        Path.home() / "Desktop",
+        Path.home() / "OneDrive" / "Desktop",
+        Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop",
+    ]
+    for c in cands:
+        if (c / "KAPAK KATALOG").exists():
+            return c
+    for c in cands:
+        if c.exists():
+            return c
+    return Path.home()
+
+
+def get_merge_base_dirs(factory_dir: Path | None) -> tuple[Path, Path]:
+    if factory_dir and factory_dir.exists():
+        out_root = (factory_dir / "output_series").resolve()
+    else:
+        out_root = (HERE / "output_series").resolve()
+    staging_root = (out_root / "_merge_staging").resolve()
+    merged_root = (out_root / "_merged").resolve()
+    staging_root.mkdir(parents=True, exist_ok=True)
+    merged_root.mkdir(parents=True, exist_ok=True)
+    return staging_root, merged_root
+
+
+def _safe_merge_id(raw_id: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9_-]+", "", str(raw_id or ""))
+    if len(clean) < 4:
+        return f"m_{uuid.uuid4().hex[:10]}"
+    return clean[:48]
+
+
+def _count_pdf_pages_fast(pdf_path: Path) -> int:
+    try:
+        import pypdf  # type: ignore
+
+        reader = pypdf.PdfReader(str(pdf_path), strict=False)
+        return len(reader.pages)
+    except Exception:
+        pass
+    try:
+        # Lightweight fallback when bare bridge Python lacks pypdf (~scans page markers/Count)
+        size = pdf_path.stat().st_size
+        head = pdf_path.read_bytes() if size <= 6 * 1024 * 1024 else b""
+        if head:
+            cnts = [int(m) for m in re.findall(rb"/Type\s*/Pages\b[^>]*?/Count\s+(\d+)", head)]
+            if cnts:
+                return max(cnts)
+            leaves = len(re.findall(rb"/Type\s*/Page\b(?!s)", head))
+            if leaves > 0:
+                return leaves
+    except Exception:
+        pass
+    return 0
+
+
+def _catalog_merge_sort_key(group_name: str, filename: str) -> tuple:
+    g_up = str(group_name or "").upper().strip()
+    fn_low = str(filename or "").lower().strip()
+    m_num = re.match(r"^(\d+)[_-]", fn_low)
+    lead_num = int(m_num.group(1)) if m_num else 999
+
+    if "ŞABLON DIŞI" in g_up or "SABLON DISI" in g_up:
+        if lead_num <= 3:
+            return (0, lead_num, fn_low)
+        if lead_num == 4:
+            return (10, 0, fn_low)
+        if lead_num == 5:
+            return (20, 0, fn_low)
+        if lead_num == 6:
+            return (30, 0, fn_low)
+        if lead_num == 7:
+            return (40, 0, fn_low)
+        if lead_num == 8:
+            return (50, 0, fn_low)
+        if lead_num == 9:
+            return (60, 0, fn_low)
+        return (70, lead_num, fn_low)
+
+    folder_weights = {
+        "ŞABLON A1": (11, 0),
+        "ŞABLON A2": (12, 0),
+        "ŞABLON A3": (13, 0),
+        "ŞABLON B1": (21, 0),
+        "ŞABLON B2": (31, 0),
+        "ŞABLON B3": (41, 0),
+        "ŞABLON C1": (51, 0),
+        "ŞABLON C2": (52, 0),
+        "ŞABLON D1": (61, 0),
+        "ŞABLON D2": (62, 0),
+        "PDF_CIKTILARI": (80, 0),
+    }
+    w1, w2 = folder_weights.get(g_up, (85, 0))
+    return (w1, w2, lead_num, fn_low)
+
+
+def scan_catalog_merge_sources(factory_dir: Path | None) -> dict:
+    desktop = find_desktop_dir_local()
+    katalog_root = desktop / "KAPAK KATALOG"
+    entries = []
+    seen = set()
+
+    def add_pdf(fp: Path, group_label: str):
+        try:
+            rfp = str(fp.resolve()).lower()
+            if rfp in seen or not fp.is_file() or fp.suffix.lower() != ".pdf":
+                return
+            seen.add(rfp)
+            st = fp.stat()
+            if st.st_size <= 0:
+                return
+            entries.append({
+                "kind": "disk",
+                "disk_path": str(fp.resolve()),
+                "name": fp.name,
+                "group": group_label,
+                "size_bytes": int(st.st_size),
+                "page_count": _count_pdf_pages_fast(fp),
+                "_sort": _catalog_merge_sort_key(group_label, fp.name),
+            })
+        except Exception:
+            pass
+
+    if katalog_root.exists() and katalog_root.is_dir():
+        for sub in sorted(katalog_root.iterdir(), key=lambda p: p.name.lower()):
+            if sub.is_dir():
+                for pdf_f in sorted(sub.glob("*.pdf"), key=lambda p: p.name.lower()):
+                    add_pdf(pdf_f, sub.name)
+            elif sub.is_file() and sub.suffix.lower() == ".pdf":
+                if not sub.name.lower().startswith("global_kapak_katalog_"):
+                    add_pdf(sub, "KAPAK KATALOG")
+
+    if factory_dir and factory_dir.exists():
+        flat_dir = factory_dir / "output_series" / "PDF_CIKTILARI"
+        if flat_dir.exists() and flat_dir.is_dir():
+            for pdf_f in sorted(flat_dir.glob("*.pdf"), key=lambda p: p.name.lower()):
+                add_pdf(pdf_f, "PDF_CIKTILARI")
+
+    entries.sort(key=lambda e: e["_sort"])
+    for e in entries:
+        e.pop("_sort", None)
+    return {
+        "ok": True,
+        "desktop_katalog_dir": str(katalog_root) if katalog_root.exists() else "",
+        "entries": entries,
+    }
+
+
+_MERGE_WORKER_PY = r"""
+import json, sys, shutil
+from pathlib import Path
+import pypdf
+
+cfg = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
+inputs = [Path(p) for p in cfg["inputs"]]
+out_pdf = Path(cfg["output"])
+tmp_pdf = out_pdf.with_suffix(".pdf.tmp")
+tmp_pdf.parent.mkdir(parents=True, exist_ok=True)
+
+writer = pypdf.PdfWriter()
+total = len(inputs)
+total_pages = 0
+
+for idx, src in enumerate(inputs, start=1):
+    reader = pypdf.PdfReader(str(src), strict=False)
+    n_pg = len(reader.pages)
+    writer.append(reader)
+    total_pages += n_pg
+    print(f"[MERGE_PROG] {idx}/{total}|{total_pages}|{src.name}", flush=True)
+
+print(f"[MERGE_WRITE] 0/0|{total_pages}|{out_pdf.name}", flush=True)
+with open(tmp_pdf, "wb") as fp:
+    writer.write(fp)
+
+if out_pdf.exists():
+    out_pdf.unlink()
+tmp_pdf.replace(out_pdf)
+
+desktop_copy = cfg.get("desktop_copy") or ""
+if desktop_copy:
+    dpath = Path(desktop_copy)
+    dpath.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(str(out_pdf), str(dpath))
+print(f"[MERGE_DONE] {total_pages}|{out_pdf.stat().st_size}|{out_pdf.name}", flush=True)
+"""
+
+
+def start_catalog_merge_job(
+    factory_dir: Path | None,
+    resolved_inputs: list[Path],
+    output_name: str,
+    save_to_desktop: bool,
+    staging_cleanup_dirs: list[Path],
+) -> str:
+    job_id = f"merge_{uuid.uuid4().hex[:10]}"
+    staging_root, merged_root = get_merge_base_dirs(factory_dir)
+    try:
+        import pypdf  # noqa: F401
+        py_exe = sys.executable
+    except Exception:
+        py_exe = find_catalog_python(factory_dir)
+
+    safe_out = Path(str(output_name or "Global_Kapak_Katalog_2026_Final.pdf").strip()).name
+    safe_out = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", safe_out).strip(" ._") or "Global_Kapak_Katalog_2026_Final"
+    if not safe_out.lower().endswith(".pdf"):
+        safe_out += ".pdf"
+
+    out_pdf = merged_root / safe_out
+    desktop = find_desktop_dir_local()
+    katalog_dir = desktop / "KAPAK KATALOG"
+    desktop_copy = str((katalog_dir if katalog_dir.exists() else desktop) / safe_out) if save_to_desktop else ""
+
+    job_cfg_path = staging_root / f"{job_id}_cfg.json"
+    job_cfg_path.write_text(
+        json.dumps({
+            "inputs": [str(p) for p in resolved_inputs],
+            "output": str(out_pdf),
+            "desktop_copy": desktop_copy,
+        }, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    total_files = len(resolved_inputs)
+    with _CATALOG_JOBS_LOCK:
+        _CATALOG_JOBS[job_id] = {
+            "job_id": job_id,
+            "kind": "pdf_merge",
+            "status": "running",
+            "series": safe_out,
+            "logs": [f"[Birleştirme] {total_files} PDF dosyası kayıpsız birleştiriliyor -> {safe_out}"],
+            "returncode": None,
+            "error": "",
+            "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "finished_at": "",
+            "progress_done": 0,
+            "progress_total": total_files,
+            "progress_pct": 0,
+            "current_file": resolved_inputs[0].name if resolved_inputs else "",
+            "total_pages": 0,
+            "output_size_bytes": 0,
+            "output_filename": safe_out,
+            "result_url": "",
+            "desktop_path": "",
+        }
+
+    def _merge_worker():
+        env = os.environ.copy()
+        env["PYTHONUNBUFFERED"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        try:
+            chk = subprocess.run([py_exe, "-c", "import pypdf"], capture_output=True, text=True, env=env, timeout=15)
+            if chk.returncode != 0:
+                with _CATALOG_JOBS_LOCK:
+                    _CATALOG_JOBS[job_id]["logs"].append("[Sistem] pypdf kütüphanesi otomatik kuruluyor...")
+                subprocess.run([py_exe, "-m", "pip", "install", "-q", "pypdf"], capture_output=True, text=True, env=env, timeout=120)
+
+            proc = subprocess.Popen(
+                [py_exe, "-c", _MERGE_WORKER_PY, str(job_cfg_path)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env=env,
+            )
+            for raw_line in iter(proc.stdout.readline, b""):
+                line = raw_line.decode("utf-8", errors="replace").rstrip()
+                if not line:
+                    continue
+                with _CATALOG_JOBS_LOCK:
+                    job = _CATALOG_JOBS[job_id]
+                    if line.startswith("[MERGE_PROG] "):
+                        parts = line[13:].split("|", 2)
+                        cnt_pair = parts[0].split("/")
+                        done_i = int(cnt_pair[0])
+                        tot_i = max(1, int(cnt_pair[1]))
+                        cur_pages = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else job["total_pages"]
+                        cur_fn = parts[2] if len(parts) > 2 else ""
+                        job["progress_done"] = done_i
+                        job["progress_total"] = tot_i
+                        job["progress_pct"] = min(92, int(round((done_i / tot_i) * 90)))
+                        job["total_pages"] = cur_pages
+                        job["current_file"] = cur_fn
+                        job["logs"].append(f"[{done_i}/{tot_i}] Eklendi: {cur_fn} (Toplam {cur_pages} sayfa)")
+                    elif line.startswith("[MERGE_WRITE] "):
+                        job["progress_pct"] = 95
+                        job["current_file"] = safe_out
+                        job["logs"].append(f"PDF diske yazılıyor ({safe_out})...")
+                    elif line.startswith("[MERGE_DONE] "):
+                        parts = line[13:].split("|", 2)
+                        tpg = int(parts[0]) if parts[0].isdigit() else job["total_pages"]
+                        osz = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+                        job["progress_done"] = total_files
+                        job["progress_pct"] = 100
+                        job["total_pages"] = tpg
+                        job["output_size_bytes"] = osz
+                        job["logs"].append(f"✅ Tamamlandı: {safe_out} ({tpg} sayfa | {osz / (1024*1024):.2f} MB)")
+                    else:
+                        job["logs"].append(line)
+                    if len(job["logs"]) > 250:
+                        job["logs"] = job["logs"][-250:]
+            rc = proc.wait()
+            with _CATALOG_JOBS_LOCK:
+                job = _CATALOG_JOBS[job_id]
+                job["returncode"] = rc
+                job["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                if rc == 0 and out_pdf.exists():
+                    job["status"] = "done"
+                    job["output_size_bytes"] = out_pdf.stat().st_size
+                    q = urllib.parse.urlencode({"action": "catalog-file", "path": f"_merged/{safe_out}", "t": str(int(out_pdf.stat().st_mtime))})
+                    job["result_url"] = f"/api/module9?{q}"
+                    job["merged_pdf_url"] = job["result_url"]
+                    if desktop_copy and Path(desktop_copy).exists():
+                        job["desktop_path"] = desktop_copy
+                else:
+                    job["status"] = "error"
+                    job["error"] = f"PDF birleştirme hata kodu {rc} ile durdu."
+        except Exception as exc:
+            with _CATALOG_JOBS_LOCK:
+                job = _CATALOG_JOBS[job_id]
+                job["status"] = "error"
+                job["error"] = str(exc)
+                job["logs"].append(f"[HATA] {exc}")
+                job["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        finally:
+            try:
+                job_cfg_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+            for sdir in staging_cleanup_dirs:
+                try:
+                    if sdir.exists():
+                        shutil.rmtree(sdir, ignore_errors=True)
+                except Exception:
+                    pass
+
+    threading.Thread(target=_merge_worker, daemon=True).start()
+    return job_id
+
+
 class Module9LocalHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -1466,6 +1805,28 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or "0")
         raw = self.rfile.read(length) if length > 0 else b"{}"
         return json.loads(raw.decode("utf-8") or "{}")
+
+    def send_file_stream(self, target: Path, ctype: str, download: bool = False):
+        size = int(target.stat().st_size)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        if download:
+            ascii_fn = _safe_series_token(target.stem) + target.suffix
+            utf8_fn = urllib.parse.quote(target.name)
+            self.send_header("Content-Disposition", f'attachment; filename="{ascii_fn}"; filename*=UTF-8\'\'{utf8_fn}')
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        try:
+            with open(target, "rb") as fp:
+                while True:
+                    chunk = fp.read(1048576)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -1566,27 +1927,22 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 else:
                     self.send_json(200, {"ok": True, **snap})
                 return
+            if action == "catalog-merge-scan":
+                self.send_json(200, scan_catalog_merge_sources(find_catalog_factory_dir()))
+                return
             if action == "catalog-file":
                 factory_dir = find_catalog_factory_dir()
                 rel_p = urllib.parse.unquote((qs.get("path") or [""])[0]).lstrip("/\\")
-                if not factory_dir or not rel_p or ".." in Path(rel_p).parts:
+                if not rel_p or ".." in Path(rel_p).parts:
                     self.send_json(404, {"ok": False, "error": "Dosya yolu geçersiz"})
                     return
-                out_root = (factory_dir / "output_series").resolve()
+                out_root = ((factory_dir / "output_series") if factory_dir else (HERE / "output_series")).resolve()
                 target = (out_root / rel_p).resolve()
                 if not str(target).startswith(str(out_root)) or not target.exists() or not target.is_file():
                     self.send_json(404, {"ok": False, "error": f"Çıktı dosyası bulunamadı: {rel_p}"})
                     return
-                data = target.read_bytes()
                 ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-                self.send_response(200)
-                self.send_header("Content-Type", ctype)
-                if (qs.get("download") or ["0"])[0] == "1":
-                    self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(data)
+                self.send_file_stream(target, ctype, download=((qs.get("download") or ["0"])[0] == "1"))
                 return
             if action == "status":
                 gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip() or load_saved_gemini_key()
@@ -1637,6 +1993,65 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
         action = (qs.get("action") or [""])[0].lower()
         try:
+            if action == "catalog-merge-upload":
+                merge_id = _safe_merge_id((qs.get("merge_id") or [""])[0])
+                idx_raw = (qs.get("idx") or ["0"])[0]
+                offset_raw = (qs.get("offset") or ["0"])[0]
+                total_raw = (qs.get("total") or ["0"])[0]
+                is_last = (qs.get("last") or ["0"])[0] == "1"
+                raw_fn = urllib.parse.unquote((qs.get("filename") or ["dosya.pdf"])[0])
+                safe_fn = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", Path(raw_fn).name).strip(" .") or "dosya.pdf"
+                if not safe_fn.lower().endswith(".pdf"):
+                    safe_fn += ".pdf"
+                try:
+                    idx_num = max(0, int(idx_raw))
+                    offset = max(0, int(offset_raw))
+                    total_sz = max(0, int(total_raw))
+                except Exception:
+                    self.send_json(400, {"ok": False, "error": "Geçersiz parça indeks/boyut bilgisi."})
+                    return
+
+                staging_root, _ = get_merge_base_dirs(find_catalog_factory_dir())
+                job_stage = (staging_root / merge_id).resolve()
+                job_stage.mkdir(parents=True, exist_ok=True)
+                staged_key = f"{idx_num:04d}_{safe_fn}"
+                target_f = (job_stage / staged_key).resolve()
+                if not str(target_f).startswith(str(job_stage)):
+                    self.send_json(400, {"ok": False, "error": "Geçersiz dosya adı."})
+                    return
+
+                content_len = int(self.headers.get("Content-Length") or "0")
+                if offset > 0 and not target_f.exists():
+                    self.send_json(400, {"ok": False, "error": "Önceki parça eksik; lütfen dosyayı baştan gönderin."})
+                    return
+
+                mode = "wb" if offset == 0 else "r+b"
+                remaining = content_len
+                with open(target_f, mode) as fp:
+                    if offset > 0:
+                        fp.seek(offset)
+                    while remaining > 0:
+                        buf = self.rfile.read(min(remaining, 1048576))
+                        if not buf:
+                            break
+                        fp.write(buf)
+                        remaining -= len(buf)
+
+                if remaining > 0:
+                    self.send_json(400, {"ok": False, "error": "Aktarım bağlantısı kesildi (eksik bayt)."})
+                    return
+
+                cur_size = target_f.stat().st_size
+                pages = _count_pdf_pages_fast(target_f) if (is_last or (total_sz > 0 and cur_size >= total_sz)) else 0
+                self.send_json(200, {
+                    "ok": True,
+                    "merge_id": merge_id,
+                    "staged_key": staged_key,
+                    "bytes_written": cur_size,
+                    "page_count": pages,
+                })
+                return
+
             body = self.read_json_body()
             gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip() or load_saved_gemini_key()
 
@@ -2296,6 +2711,71 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     samples=body.get("samples"),
                 )
                 self.send_json(200, {"ok": True, "job_id": job_id, "series": target_series or "ALL"})
+                return
+
+            if action == "catalog-merge-start":
+                factory_dir = find_catalog_factory_dir()
+                staging_root, _ = get_merge_base_dirs(factory_dir)
+                merge_id = _safe_merge_id(body.get("merge_id") or "")
+                entries_in = body.get("entries") if isinstance(body.get("entries"), list) else []
+                output_name = str(body.get("output_name") or "Global_Kapak_Katalog_2026_Final.pdf").strip()
+                save_to_desktop = bool(body.get("save_to_desktop", True))
+
+                if not entries_in:
+                    self.send_json(400, {"ok": False, "error": "Birleştirilecek en az 1 PDF ekleyin."})
+                    return
+
+                desktop_root = find_desktop_dir_local().resolve()
+                allowed_disk_roots = [str(desktop_root), str(staging_root)]
+                if factory_dir and factory_dir.exists():
+                    allowed_disk_roots.append(str(factory_dir.resolve()))
+
+                resolved_inputs = []
+                cleanup_dirs = []
+                stage_dir = (staging_root / merge_id).resolve()
+                if stage_dir.exists():
+                    cleanup_dirs.append(stage_dir)
+
+                for entry in entries_in:
+                    if not isinstance(entry, dict):
+                        continue
+                    kind = str(entry.get("kind") or "staged").strip().lower()
+                    if kind == "disk":
+                        raw_p = str(entry.get("disk_path") or "").strip()
+                        if not raw_p:
+                            self.send_json(400, {"ok": False, "error": "Eksik yerel PDF yolu."})
+                            return
+                        cand = Path(raw_p).resolve()
+                        if not any(str(cand).startswith(root_s) for root_s in allowed_disk_roots):
+                            self.send_json(400, {"ok": False, "error": f"İzin verilmeyen dosya yolu: {cand.name}"})
+                            return
+                        if not cand.exists() or not cand.is_file() or cand.suffix.lower() != ".pdf":
+                            self.send_json(400, {"ok": False, "error": f"PDF dosyası bulunamadı: {cand.name}"})
+                            return
+                        resolved_inputs.append(cand)
+                    else:
+                        skey = Path(str(entry.get("staged_key") or "").strip()).name
+                        if not skey or not stage_dir.exists():
+                            self.send_json(400, {"ok": False, "error": f"Yüklenen PDF oturumda bulunamadı: {entry.get('name') or skey}"})
+                            return
+                        cand = (stage_dir / skey).resolve()
+                        if not str(cand).startswith(str(stage_dir)) or not cand.exists() or not cand.is_file():
+                            self.send_json(400, {"ok": False, "error": f"Aktarılan PDF dosyası eksik: {skey}"})
+                            return
+                        resolved_inputs.append(cand)
+
+                if not resolved_inputs:
+                    self.send_json(400, {"ok": False, "error": "Geçerli bir PDF girdisi bulunamadı."})
+                    return
+
+                job_id = start_catalog_merge_job(
+                    factory_dir,
+                    resolved_inputs=resolved_inputs,
+                    output_name=output_name,
+                    save_to_desktop=save_to_desktop,
+                    staging_cleanup_dirs=cleanup_dirs,
+                )
+                self.send_json(200, {"ok": True, "job_id": job_id, "total_files": len(resolved_inputs)})
                 return
 
             self.send_json(400, {"ok": False, "error": f"Desteklenmeyen yerel aksiyon: {action}"})

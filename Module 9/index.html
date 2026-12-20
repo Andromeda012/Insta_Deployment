@@ -683,6 +683,83 @@
     }
     .cf-prepared-thumbs a:hover { border-color: var(--gold); }
     .cf-prepared-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    /* Sınırsız Boyutlu PDF Katalog Birleştirici */
+    .pm-dropzone {
+      border: 1.8px dashed rgba(212, 175, 55, 0.45);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.02);
+      padding: 20px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+      display: grid;
+      gap: 6px;
+      justify-items: center;
+    }
+    .pm-dropzone:hover, .pm-dropzone.dragover {
+      border-color: var(--gold);
+      background: rgba(212, 175, 55, 0.08);
+    }
+    .pm-list {
+      display: grid;
+      gap: 6px;
+      max-height: 480px;
+      overflow-y: auto;
+      padding-right: 3px;
+    }
+    .pm-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      transition: border-color .12s, background .12s;
+    }
+    .pm-row.dragging { opacity: 0.45; }
+    .pm-row.drag-over { border-color: var(--gold); background: rgba(212, 175, 55, 0.11); }
+    .pm-handle {
+      cursor: grab;
+      color: var(--muted);
+      font-size: 14px;
+      user-select: none;
+      padding: 0 3px;
+    }
+    .pm-order-inp {
+      width: 46px;
+      padding: 3px 4px;
+      text-align: center;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--gold);
+      background: #0b0e14;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    .pm-meta-main {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      gap: 2px;
+    }
+    .pm-filename {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #fff;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pm-subline {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
   </style>
 </head>
 <body>
@@ -709,6 +786,7 @@
 
   <div class="m9-tabs" id="m9TabsBar" role="tablist">
     <button type="button" class="m9-tab-btn active" data-pane="m9PaneCatalog" onclick="switchM9Tab('m9PaneCatalog')">📐 Kare Kapak Katalog Fabrikası</button>
+    <button type="button" class="m9-tab-btn" data-pane="m9PaneMerge" onclick="switchM9Tab('m9PaneMerge')">📚 PDF Katalog Birleştirici</button>
     <button type="button" class="m9-tab-btn" data-pane="m9PaneStudio" onclick="switchM9Tab('m9PaneStudio')">📸 Mobilya Açılı Görsel &amp; ZIP</button>
     <button type="button" class="m9-tab-btn" data-pane="m9PaneTools" onclick="switchM9Tab('m9PaneTools')">🛠️ Hata Düzeltme &amp; Modül 7 Aktarım</button>
   </div>
@@ -1372,6 +1450,83 @@
     <div id="cfPreparedWrap" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);display:none;"></div>
   </div>
   </div><!-- /m9PaneCatalog -->
+
+  <div class="m9-pane" id="m9PaneMerge">
+  <div class="card" id="pdfMergeCard">
+    <h2>
+      <span>📚 Sınırsız Katalog PDF Birleştirici <span class="fix-badge ok">100 MB+ / Kayıpsız Baskı</span></span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm" style="border-color:#38bdf8;color:#7dd3fc;" onclick="pmScanDesktopKatalog()">📂 Masaüstü KAPAK KATALOG Klasörünü Çek</button>
+      </div>
+    </h2>
+
+    <div class="m7-alert-banner" id="pmRemoteWarn">
+      <span>🖥️ <strong>Canlı ERP modundasınız:</strong> Web'deki 100 MB dosya sınırı olmadan sınırsız boyutta PDF birleştirmek için şirket bilgisayarınızda <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> uygulamasını açık tutun.</span>
+      <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="downloadCatalogKitZip()">📐 Kiti İndir (.zip)</button>
+    </div>
+
+    <div class="pm-dropzone" id="pmDropZone"
+         onclick="document.getElementById('pmFileInput').click()"
+         ondragover="event.preventDefault();this.classList.add('dragover');"
+         ondragleave="this.classList.remove('dragover');"
+         ondrop="pmHandleDropFiles(event)">
+      <div style="font-size:24px;">📑</div>
+      <strong style="font-size:13.5px;color:#fff;">PDF dosyalarını buraya sürükleyip bırakın veya tıklayıp toplu seçin</strong>
+      <div style="font-size:11.5px;color:var(--muted);">Boyut ve dosya sayısı sınırı yoktur (200 MB – 2 GB+ akışlı aktarım • vektör/DPI kalitesi %100 korunur).</div>
+      <input type="file" id="pmFileInput" accept=".pdf,application/pdf" multiple style="display:none;" onchange="pmAddFiles(this.files); this.value='';">
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;margin-bottom:8px;">
+      <div id="pmStatsBar" style="font-size:12px;color:#cbd5e1;font-weight:600;">
+        Toplam 0 PDF • 0.00 MB
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm" style="border-color:var(--gold);color:var(--gold);" onclick="pmSortBookOrder()">✨ Önerilen Katalog Sırasına Diz</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="pmSortByName()">🔤 A → Z Sırala</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('pmFileInput').click()">+ Araya / Sona PDF Ekle</button>
+        <button type="button" class="btn btn-secondary btn-sm" style="color:#fca5a5;border-color:rgba(248,113,113,0.35);" onclick="pmClearQueue()">🗑️ Temizle</button>
+      </div>
+    </div>
+
+    <div class="pm-list" id="pmQueueList">
+      <div style="padding:18px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">
+        Henüz PDF eklenmedi. Yukarıdan dosya seçebilir veya <strong>📂 Masaüstü KAPAK KATALOG Klasörünü Çek</strong> butonuyla tüm bölümleri tek tıkla sıraya alabilirsiniz.
+      </div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);display:grid;gap:10px;">
+      <div class="cf-form-pair" style="align-items:end;">
+        <div class="field" style="margin:0;">
+          <label for="pmOutputName">Çıktı Birleşik PDF Adı</label>
+          <input type="text" id="pmOutputName" class="input" value="Global_Kapak_Katalog_2026_Final.pdf" placeholder="Global_Kapak_Katalog_2026_Final.pdf">
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;justify-content:flex-end;">
+          <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#cbd5e1;">
+            <input type="checkbox" id="pmSaveDesktopCheck" checked>
+            <span>Masaüstündeki <code>KAPAK KATALOG</code> klasörüne de doğrudan kaydet</span>
+          </label>
+        </div>
+      </div>
+
+      <button type="button" id="btnPmStartMerge" class="btn btn-primary" onclick="pmStartMerge()">
+        🚀 Sıradaki PDF'leri Kayıpsız Birleştir
+      </button>
+    </div>
+
+    <div class="progress-wrap" id="pmProgressWrap" style="margin-top:12px;">
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;">
+        <strong id="pmProgressLabel">Hazırlanıyor...</strong>
+        <span id="pmProgressPct">0%</span>
+      </div>
+      <div class="progress-bar-bg">
+        <div class="progress-bar-fill" id="pmProgressFill"></div>
+      </div>
+      <div class="log-box" id="pmLogBox" style="margin-top:8px;max-height:170px;"></div>
+    </div>
+
+    <div id="pmResultBox" style="display:none;margin-top:12px;padding:12px 14px;border-radius:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.45);align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"></div>
+  </div>
+  </div><!-- /m9PaneMerge -->
 </div>
 
 <!-- GÖRSEL MERKEZ ZOOM SEÇİCİ MODALI -->
@@ -4456,7 +4611,7 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.19-v18';
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.20-v19';
 const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
 const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
@@ -5375,10 +5530,12 @@ window.deleteCatalogSeries = async function (folderName, slug) {
 window.refreshCatalogFactoryStatus = async function () {
   const badge = document.getElementById('cfStatusBadge');
   const warn = document.getElementById('cfRemoteWarn');
+  const pmWarn = document.getElementById('pmRemoteWarn');
   const envInfo = document.getElementById('cfEnvInfo');
 
   if (!_isLocalMode) {
     if (warn) warn.style.display = 'flex';
+    if (pmWarn) pmWarn.style.display = 'flex';
     if (badge) badge.textContent = '(Yerel Kitle Çalışır)';
     if (envInfo) {
       envInfo.innerHTML = '<span>📡 Uzak ERP tarayıcısı açık. Şirket bilgisayarınızda <code>2_BASLAT_KATALOG_KOPRUSU.bat</code> açtığınızda doğrudan bu ekrandan 210×210 mm Kare Katalog PDF üretimi aktif olur.</span>';
@@ -5388,6 +5545,7 @@ window.refreshCatalogFactoryStatus = async function () {
   }
 
   if (warn) warn.style.display = 'none';
+  if (pmWarn) pmWarn.style.display = 'none';
   try {
     const st = await callModule9Api('catalog-status', 'GET');
     const series = st.existing_series || [];
@@ -5577,10 +5735,408 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
   }
 };
 
+// ============================================================
+// 7. SINIRSIZ BOYUTLU PDF KATALOG BİRLEŞTİRİCİ (STREAMING)
+// ============================================================
+const PM_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB akış parçaları (100 MB / 1 GB+ destekli)
+let pmQueue = []; // { id, kind: 'file'|'disk', file?, disk_path?, name, group, size_bytes, page_count }
+let pmSeq = 0;
+let pmDragIdx = -1;
+let pmIsRunning = false;
+let pmPollTimer = null;
+
+function pmFormatMb(bytes) {
+  const n = Number(bytes || 0);
+  if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function pmSetProgress(pct, label, logLine = '') {
+  const wrap = document.getElementById('pmProgressWrap');
+  const lbl = document.getElementById('pmProgressLabel');
+  const pctEl = document.getElementById('pmProgressPct');
+  const fill = document.getElementById('pmProgressFill');
+  const logBox = document.getElementById('pmLogBox');
+  if (wrap) wrap.style.display = 'block';
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  if (lbl && label) lbl.textContent = label;
+  if (pctEl) pctEl.textContent = `${clamped}%`;
+  if (fill) fill.style.width = `${clamped}%`;
+  if (logBox && logLine) {
+    logBox.style.display = 'block';
+    logBox.textContent += (logBox.textContent ? '\n' : '') + logLine;
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+}
+
+function pmRenderQueue() {
+  const listEl = document.getElementById('pmQueueList');
+  const statsEl = document.getElementById('pmStatsBar');
+  const totalBytes = pmQueue.reduce((acc, it) => acc + (Number(it.size_bytes) || 0), 0);
+  const knownPages = pmQueue.reduce((acc, it) => acc + (Number(it.page_count) || 0), 0);
+  if (statsEl) {
+    const pgText = knownPages > 0 ? ` • ${knownPages}+ Sayfa` : '';
+    statsEl.textContent = `Toplam ${pmQueue.length} PDF${pgText} • Toplam Boyut: ${pmFormatMb(totalBytes)} (Sınırsız)`;
+  }
+  if (!listEl) return;
+  if (!pmQueue.length) {
+    listEl.innerHTML = `<div style="padding:18px;border:1px dashed var(--border);border-radius:9px;text-align:center;color:var(--muted);font-size:12px;">
+      Henüz PDF eklenmedi. Yukarıdan dosya seçebilir veya <strong>📂 Masaüstü KAPAK KATALOG Klasörünü Çek</strong> butonuyla tüm bölümleri tek tıkla sıraya alabilirsiniz.
+    </div>`;
+    return;
+  }
+  listEl.innerHTML = pmQueue.map((it, idx) => {
+    const srcBadge = it.kind === 'disk'
+      ? `<span class="fix-badge ok">📂 ${m7EscapeAttr(it.group || 'Disk')}</span>`
+      : `<span class="fix-badge">📄 Dosya</span>`;
+    const pgBadge = it.page_count > 0 ? `<span>• ${it.page_count} sayfa</span>` : '';
+    return `
+      <div class="pm-row" draggable="true"
+           ondragstart="pmOnDragStart(event, ${idx})"
+           ondragover="pmOnDragOver(event, this)"
+           ondragleave="this.classList.remove('drag-over')"
+           ondrop="pmOnDropRow(event, ${idx}, this)"
+           ondragend="pmOnDragEnd()">
+        <span class="pm-handle" title="Sürükleyip sırayı değiştirin">⋮⋮</span>
+        <span style="font-size:11px;color:var(--muted);font-weight:700;">#</span>
+        <input type="number" class="pm-order-inp" min="1" max="${pmQueue.length}" value="${idx + 1}" title="Hedef sıra numarası yazıp Enter'a basın" onchange="pmJumpItem(${idx}, this.value)">
+        <div class="pm-meta-main">
+          <div class="pm-filename" title="${m7EscapeAttr(it.name)}">${m7EscapeAttr(it.name)}</div>
+          <div class="pm-subline">
+            ${srcBadge}
+            <span>${pmFormatMb(it.size_bytes)}</span>
+            ${pgBadge}
+          </div>
+        </div>
+        <div style="display:flex;gap:4px;flex-shrink:0;">
+          ${idx > 0 ? `<button type="button" class="cf-mini-btn" title="En Üste Taşı" onclick="pmMoveItem(${idx}, -9999)">⤒</button>` : ''}
+          ${idx > 0 ? `<button type="button" class="cf-mini-btn" title="Yukarı Taşı" onclick="pmMoveItem(${idx}, -1)">▲</button>` : ''}
+          ${idx < pmQueue.length - 1 ? `<button type="button" class="cf-mini-btn" title="Aşağı Taşı" onclick="pmMoveItem(${idx}, 1)">▼</button>` : ''}
+          ${idx < pmQueue.length - 1 ? `<button type="button" class="cf-mini-btn" title="En Alta Taşı" onclick="pmMoveItem(${idx}, 9999)">⤓</button>` : ''}
+          <button type="button" class="cf-mini-btn" style="color:#fca5a5;" title="Listeden Çıkar" onclick="pmRemoveItem(${idx})">✕</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+window.pmHandleDropFiles = function (ev) {
+  ev.preventDefault();
+  const dz = document.getElementById('pmDropZone');
+  if (dz) dz.classList.remove('dragover');
+  if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length) {
+    window.pmAddFiles(ev.dataTransfer.files);
+  }
+};
+
+window.pmAddFiles = function (fileList) {
+  const arr = Array.from(fileList || []);
+  let skipped = 0;
+  for (const f of arr) {
+    const isPdf = /\.pdf$/i.test(f.name || '') || f.type === 'application/pdf';
+    if (!isPdf || !f.size) {
+      skipped++;
+      continue;
+    }
+    pmSeq++;
+    pmQueue.push({
+      id: `pm_${pmSeq}`,
+      kind: 'file',
+      file: f,
+      name: f.name,
+      group: 'Bilgisayardan',
+      size_bytes: f.size,
+      page_count: 0
+    });
+  }
+  pmRenderQueue();
+  if (skipped > 0) {
+    alert(`${skipped} adet PDF olmayan veya boş dosya atlandı.`);
+  }
+};
+
+window.pmMoveItem = function (idx, delta) {
+  if (idx < 0 || idx >= pmQueue.length) return;
+  const target = Math.max(0, Math.min(pmQueue.length - 1, idx + delta));
+  if (target === idx) return;
+  const [moved] = pmQueue.splice(idx, 1);
+  pmQueue.splice(target, 0, moved);
+  pmRenderQueue();
+};
+
+window.pmJumpItem = function (idx, newPosVal) {
+  const n = Math.max(1, Math.min(pmQueue.length, Math.round(Number(newPosVal) || (idx + 1)))) - 1;
+  if (n === idx || idx < 0 || idx >= pmQueue.length) {
+    pmRenderQueue();
+    return;
+  }
+  const [moved] = pmQueue.splice(idx, 1);
+  pmQueue.splice(n, 0, moved);
+  pmRenderQueue();
+};
+
+window.pmRemoveItem = function (idx) {
+  if (idx < 0 || idx >= pmQueue.length) return;
+  pmQueue.splice(idx, 1);
+  pmRenderQueue();
+};
+
+window.pmClearQueue = function () {
+  if (!pmQueue.length) return;
+  if (!confirm('Listedeki tüm PDF girdileri temizlensin mi?')) return;
+  pmQueue = [];
+  pmRenderQueue();
+};
+
+window.pmOnDragStart = function (ev, idx) {
+  pmDragIdx = idx;
+  if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move';
+  const row = ev.currentTarget;
+  if (row) row.classList.add('dragging');
+};
+
+window.pmOnDragOver = function (ev, row) {
+  ev.preventDefault();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+  if (row) row.classList.add('drag-over');
+};
+
+window.pmOnDropRow = function (ev, targetIdx, row) {
+  ev.preventDefault();
+  if (row) row.classList.remove('drag-over');
+  if (pmDragIdx >= 0 && pmDragIdx !== targetIdx && pmDragIdx < pmQueue.length) {
+    const [moved] = pmQueue.splice(pmDragIdx, 1);
+    pmQueue.splice(targetIdx, 0, moved);
+    pmDragIdx = -1;
+    pmRenderQueue();
+  }
+};
+
+window.pmOnDragEnd = function () {
+  pmDragIdx = -1;
+  document.querySelectorAll('#pmQueueList .pm-row').forEach(r => r.classList.remove('dragging', 'drag-over'));
+};
+
+function pmBookSortKey(item) {
+  const g = String(item.group || '').toUpperCase();
+  const fn = String(item.name || '').toLowerCase();
+  const m = fn.match(/^(\d+)[_-]/);
+  const lead = m ? Number(m[1]) : 999;
+
+  if (g.includes('ŞABLON DIŞI') || g.includes('SABLON DISI') || m) {
+    if (lead <= 3) return `00_${String(lead).padStart(3, '0')}_${fn}`;
+    if (lead === 4) return `10_000_${fn}`;
+    if (lead === 5) return `20_000_${fn}`;
+    if (lead === 6) return `30_000_${fn}`;
+    if (lead === 7) return `40_000_${fn}`;
+    if (lead === 8) return `50_000_${fn}`;
+    if (lead === 9) return `60_000_${fn}`;
+    if (lead < 999) return `70_${String(lead).padStart(3, '0')}_${fn}`;
+  }
+  if (g.includes('A1') || /^gk-7(13|14|15|16|22)/.test(fn)) return `11_000_${fn}`;
+  if (g.includes('A2')) return `12_000_${fn}`;
+  if (g.includes('A3') || /^gk-(5|7|8)/.test(fn)) return `13_000_${fn}`;
+  if (g.includes('B1') || /^b1[_-]/.test(fn)) return `21_000_${fn}`;
+  if (g.includes('B2') || /^b2[_-]/.test(fn)) return `31_000_${fn}`;
+  if (g.includes('B3') || /^b3[_-]/.test(fn)) return `41_000_${fn}`;
+  if (g.includes('C1') || /^c1[_-]/.test(fn)) return `51_000_${fn}`;
+  if (g.includes('C2') || /^c2[_-]/.test(fn)) return `52_000_${fn}`;
+  if (g.includes('D1') || /^d1[_-]/.test(fn)) return `61_000_${fn}`;
+  if (g.includes('D2') || /^d2[_-]/.test(fn)) return `62_000_${fn}`;
+  return `80_000_${g}_${fn}`;
+}
+
+window.pmSortBookOrder = function () {
+  pmQueue.sort((a, b) => pmBookSortKey(a).localeCompare(pmBookSortKey(b), 'tr'));
+  pmRenderQueue();
+};
+
+window.pmSortByName = function () {
+  pmQueue.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'tr', { numeric: true }));
+  pmRenderQueue();
+};
+
+window.pmScanDesktopKatalog = async function () {
+  if (!_isLocalMode) {
+    return alert('Masaüstü klasör taraması yalnızca yerel köprü (2_BASLAT_KATALOG_KOPRUSU.bat) açıkken çalışır.');
+  }
+  try {
+    const res = await callModule9Api('catalog-merge-scan', 'GET');
+    const items = Array.isArray(res.entries) ? res.entries : [];
+    if (!items.length) {
+      return alert('Masaüstü "KAPAK KATALOG" veya "PDF_CIKTILARI" klasöründe henüz PDF bulunamadı.');
+    }
+    const diskEntries = items.map(e => ({
+      id: `pm_${++pmSeq}`,
+      kind: 'disk',
+      disk_path: e.disk_path,
+      name: e.name,
+      group: e.group || 'KAPAK KATALOG',
+      size_bytes: Number(e.size_bytes || 0),
+      page_count: Number(e.page_count || 0)
+    }));
+    const uploadedFiles = pmQueue.filter(it => it.kind === 'file');
+    pmQueue = [...diskEntries, ...uploadedFiles];
+    pmRenderQueue();
+  } catch (err) {
+    alert('Klasör taranamadı: ' + err.message);
+  }
+};
+
+function pmPollMergeJob(jobId) {
+  if (pmPollTimer) clearTimeout(pmPollTimer);
+  fetch(`/api/module9?action=catalog-job&id=${encodeURIComponent(jobId)}`, { cache: 'no-store' })
+    .then(r => r.json().catch(() => null))
+    .then(data => {
+      if (!data || !data.ok) {
+        pmIsRunning = false;
+        const btn = document.getElementById('btnPmStartMerge');
+        if (btn) btn.disabled = false;
+        return;
+      }
+      const logBox = document.getElementById('pmLogBox');
+      if (logBox && Array.isArray(data.logs)) {
+        logBox.style.display = 'block';
+        logBox.textContent = data.logs.join('\n');
+        logBox.scrollTop = logBox.scrollHeight;
+      }
+      if (data.status === 'running') {
+        const subPct = 45 + Math.round((Number(data.progress_pct || 0) * 55) / 100);
+        const curLbl = data.current_file
+          ? `PDF'ler birleştiriliyor (${data.progress_done || 0}/${data.progress_total || 0}): ${data.current_file}`
+          : 'PDF birleştiriliyor...';
+        pmSetProgress(subPct, curLbl);
+        pmPollTimer = setTimeout(() => pmPollMergeJob(jobId), 800);
+        return;
+      }
+      pmIsRunning = false;
+      const btn = document.getElementById('btnPmStartMerge');
+      if (btn) btn.disabled = false;
+      if (data.status === 'done') {
+        pmSetProgress(100, `Tamamlandı • ${data.total_pages || 0} Sayfa (${pmFormatMb(data.output_size_bytes || 0)})`);
+        const resBox = document.getElementById('pmResultBox');
+        if (resBox && data.result_url) {
+          resBox.style.display = 'flex';
+          const deskNote = data.desktop_path
+            ? `<div style="font-size:11px;color:#cbd5e1;margin-top:3px;">📂 Masaüstüne kaydedildi: <code>${m7EscapeAttr(data.desktop_path)}</code></div>`
+            : '';
+          resBox.innerHTML = `
+            <div>
+              <strong style="color:#6ee7b7;font-size:13px;">✅ Birleştirme Başarılı: ${m7EscapeAttr(data.output_filename || 'Katalog.pdf')}</strong>
+              <div style="font-size:11.5px;color:#e2e8f0;margin-top:2px;">
+                Toplam <strong>${data.total_pages || 0} sayfa</strong> • Boyut: <strong>${pmFormatMb(data.output_size_bytes || 0)}</strong> (Kayıpsız Baskı Kalitesi)
+              </div>
+              ${deskNote}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a href="${data.result_url}" target="_blank" class="btn btn-secondary btn-sm" style="text-decoration:none;">👁️ Aç</a>
+              <a href="${data.result_url}&download=1" class="btn btn-primary btn-sm" style="width:auto;text-decoration:none;">📥 Birleşik PDF İndir</a>
+            </div>`;
+        }
+      } else {
+        pmSetProgress(0, `Hata: ${data.error || 'Birleştirme başarısız'}`);
+        alert('PDF birleştirme başarısız oldu: ' + (data.error || 'Bilinmeyen hata'));
+      }
+    })
+    .catch(() => {
+      pmPollTimer = setTimeout(() => pmPollMergeJob(jobId), 1400);
+    });
+}
+
+window.pmStartMerge = async function () {
+  if (pmIsRunning) return;
+  if (!_isLocalMode) {
+    return alert('Sınırsız boyutlu (100 MB+) PDF birleştirme için yerel köprü (2_BASLAT_KATALOG_KOPRUSU.bat) açık olmalıdır.');
+  }
+  if (!pmQueue.length) {
+    return alert('Lütfen birleştirilecek en az 1 PDF ekleyin.');
+  }
+
+  const outName = String(document.getElementById('pmOutputName')?.value || 'Global_Kapak_Katalog_2026_Final.pdf').trim();
+  const saveDesktop = Boolean(document.getElementById('pmSaveDesktopCheck')?.checked);
+  const btn = document.getElementById('btnPmStartMerge');
+  const resBox = document.getElementById('pmResultBox');
+  const logBox = document.getElementById('pmLogBox');
+  if (resBox) resBox.style.display = 'none';
+  if (logBox) logBox.textContent = '';
+
+  pmIsRunning = true;
+  if (btn) btn.disabled = true;
+
+  try {
+    const mergeId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const fileItems = pmQueue.filter(it => it.kind === 'file');
+    const totalUploadBytes = fileItems.reduce((s, it) => s + (Number(it.size_bytes) || 0), 0);
+    let uploadedBytes = 0;
+
+    const payloadEntries = [];
+    for (let idx = 0; idx < pmQueue.length; idx++) {
+      const it = pmQueue[idx];
+      if (it.kind === 'disk') {
+        payloadEntries.push({ kind: 'disk', disk_path: it.disk_path, name: it.name });
+        continue;
+      }
+      const file = it.file;
+      const totalSz = file.size;
+      let offset = 0;
+      let stagedKey = '';
+      while (offset < totalSz) {
+        const end = Math.min(totalSz, offset + PM_CHUNK_BYTES);
+        const slice = file.slice(offset, end);
+        const isLast = end >= totalSz ? '1' : '0';
+        const q = new URLSearchParams({
+          action: 'catalog-merge-upload',
+          merge_id: mergeId,
+          idx: String(idx),
+          offset: String(offset),
+          total: String(totalSz),
+          last: isLast,
+          filename: file.name
+        });
+        const resp = await fetch(`/api/module9?${q.toString()}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: slice,
+          cache: 'no-store'
+        });
+        const j = await resp.json().catch(() => null);
+        if (!resp.ok || !j?.ok) {
+          throw new Error(j?.error || `Aktarım hatası (${file.name})`);
+        }
+        stagedKey = j.staged_key;
+        if (isLast === '1' && j.page_count > 0) {
+          it.page_count = Number(j.page_count);
+        }
+        uploadedBytes += (end - offset);
+        offset = end;
+        const pct = totalUploadBytes > 0 ? Math.round((uploadedBytes / totalUploadBytes) * 45) : 45;
+        pmSetProgress(pct, `PDF'ler aktarılıyor: ${it.name} (${pmFormatMb(uploadedBytes)} / ${pmFormatMb(totalUploadBytes)})`);
+      }
+      payloadEntries.push({ kind: 'staged', staged_key: stagedKey, name: it.name });
+    }
+
+    if (fileItems.length > 0) pmRenderQueue();
+    pmSetProgress(46, 'Kayıpsız birleştirme motoru başlatılıyor...');
+    const startRes = await callModule9Api('catalog-merge-start', 'POST', {
+      merge_id: mergeId,
+      output_name: outName,
+      save_to_desktop: saveDesktop,
+      entries: payloadEntries
+    });
+    pmPollMergeJob(startRes.job_id);
+  } catch (err) {
+    pmIsRunning = false;
+    if (btn) btn.disabled = false;
+    pmSetProgress(0, `Aktarım Hatası: ${err.message}`, `❌ ${err.message}`);
+    alert('Hata: ' + err.message);
+  }
+};
+
 if (window.location.hash === '#fixStudioCard' || window.location.hash === '#m7BulkCard') {
   window.switchM9Tab('m9PaneTools');
 } else if (window.location.hash === '#studio') {
   window.switchM9Tab('m9PaneStudio');
+} else if (window.location.hash === '#pdfMergeCard') {
+  window.switchM9Tab('m9PaneMerge');
 } else {
   window.switchM9Tab('m9PaneCatalog');
 }
