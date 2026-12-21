@@ -1827,7 +1827,7 @@ function buildCategoryFallbackHashtags(title = '', kategori = '') {
   return [...new Set(tags.filter(t => t.length > 2))].slice(0, 12);
 }
 
-async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, pieceCountHint = 0 }) {
+async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, pieceCountHint = 0, pieces = [] }) {
   const geminiKey = process.env.GEMINI_API_KEY || '';
   const inlineImagePart = await extractInlineImagePart(imageInput);
   let geminiError = '';
@@ -1840,6 +1840,7 @@ async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, 
         title,
         category: kategori,
         pieceCountHint,
+        pieces,
         apiKey: geminiKey
       });
       const details = (Array.isArray(plan.details) && plan.details.length >= 2)
@@ -1882,6 +1883,8 @@ async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, 
   const fbHashtags = buildCategoryFallbackHashtags(title, kategori);
   const fbPlan = buildGeometricFocalPlan({
     pieceCountHint,
+    pieces,
+    collectionTitle: title,
     promoText: fbPromo,
     details: fbDetails,
     hashtags: fbHashtags,
@@ -1913,13 +1916,15 @@ async function generateFeatures(req, res) {
   const title = String(body.title || '').trim();
   const kategori = String(body.kategori || '').trim();
   const pieceCountHint = Number(body.piece_count_hint || 0) || 0;
+  const pieces = Array.isArray(body.pieces) ? body.pieces : [];
   const imageInput = String(body.image_data || body.image_url || body.ana_resim || '').trim();
 
   const bundle = await analyzeMainImageAndGenerateBundle({
     imageInput,
     title,
     kategori,
-    pieceCountHint
+    pieceCountHint,
+    pieces
   });
   return res.status(200).json(bundle);
 }
@@ -2513,10 +2518,14 @@ async function handleB2CPublicCatalog(req, res) {
     if (!fp || typeof fp !== 'object') return null;
     const rawUnits = Array.isArray(fp.units) ? fp.units : [];
     const units = rawUnits
-      .filter(u => u && typeof u === 'object' && Number.isFinite(Number(u.x1)) && Number.isFinite(Number(u.x2)))
+      .filter(u => u && typeof u === 'object' && u.present_in_hero !== false && Number.isFinite(Number(u.x1)) && Number.isFinite(Number(u.x2)))
       .map((u, idx) => ({
         index: Number.isFinite(Number(u.index)) ? Number(u.index) : idx,
         label: stripPublicHashtags(u.label || `Modül ${idx + 1}`),
+        piece_index: (u.piece_index !== null && u.piece_index !== undefined && Number.isInteger(Number(u.piece_index))) ? Number(u.piece_index) : null,
+        piece_slug: u.piece_slug ? String(u.piece_slug).trim() : '',
+        piece_role: u.piece_role ? String(u.piece_role).trim() : '',
+        present_in_hero: true,
         x1: Number(u.x1),
         x2: Number(u.x2),
         y1: Number.isFinite(Number(u.y1)) ? Number(u.y1) : 0.15,
@@ -2530,6 +2539,7 @@ async function handleB2CPublicCatalog(req, res) {
     return {
       layoutType: fp.layoutType || (units.length > 1 ? 'multi' : 'single'),
       centerY: Number.isFinite(Number(fp.centerY)) ? Number(fp.centerY) : 0.5,
+      presentPieceSlugs: Array.isArray(fp.presentPieceSlugs) ? fp.presentPieceSlugs : [],
       units
     };
   };

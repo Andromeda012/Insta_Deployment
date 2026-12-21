@@ -22,6 +22,46 @@ const PAN_VW_NORM = 1194 / MASTER_W; // zFixed=1.01 viewport normalized width (~
 const PAN_HALF_W = PAN_VW_NORM / 2;
 const PAN_TRACK = 1 - PAN_VW_NORM;
 
+export const PIECE_ROLE_CANONICAL_LABELS = {
+  kucuk_kahve_kosesi: 'Küçük Boy Modül',
+  orta_kahve_kosesi: 'Orta Boy Modül',
+  buyuk_kahve_kosesi: 'Büyük Boy Modül',
+  '6_kapili_dolap': '6 Kapılı Dolap',
+  '5_kapili_dolap': '5 Kapılı Dolap',
+  '4_kapili_dolap': '4 Kapılı Dolap',
+  '3_kapili_dolap': '3 Kapılı Dolap',
+  moduler_dolap: 'Modüler Dolap',
+  yatak_basligi: 'Yatak Başlığı',
+  karyola: 'Karyola / Baza',
+  komodin: 'Komodin',
+  sifonyer: 'Şifonyer',
+  makyaj_masasi: 'Makyaj Masası',
+  tv_unitesi: 'TV Ünitesi',
+  portmanto: 'Portmanto',
+  parca: 'Koleksiyon Parçası'
+};
+
+export function resolveCanonicalPieceTitle(piece = {}, collectionTitle = '') {
+  const rawTitle = String(piece?.title || piece?.name || '').replace(/\s+/g, ' ').trim();
+  const colClean = String(collectionTitle || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const role = String(piece?.piece_role || piece?.role_in_collection || '').trim().toLowerCase();
+  const slug = String(piece?.slug || '').toLowerCase();
+
+  // Kullanıcı ürüne koleksiyon adından farklı, açık bir parça adı girdiyse (örn. "Orta Boy Modül", "Barcelona 6 Kapılı Gardırop") birebir koru
+  if (rawTitle && rawTitle.toLowerCase() !== colClean) {
+    return rawTitle.slice(0, 80);
+  }
+  if (PIECE_ROLE_CANONICAL_LABELS[role]) {
+    return PIECE_ROLE_CANONICAL_LABELS[role];
+  }
+  if (slug.includes('kucuk-kahve-kosesi')) return 'Küçük Boy Modül';
+  if (slug.includes('orta-kahve-kosesi')) return 'Orta Boy Modül';
+  if (slug.includes('buyuk-kahve-kosesi')) return 'Büyük Boy Modül';
+  const doorMatch = slug.match(/(\d+)-kapili-dolap/);
+  if (doorMatch) return `${doorMatch[1]} Kapılı Dolap Modülü`;
+  return rawTitle || PIECE_ROLE_CANONICAL_LABELS[role] || 'Koleksiyon Modülü';
+}
+
 function clamp(v, min, max) {
   const n = Number(v);
   if (!Number.isFinite(n)) return min;
@@ -41,6 +81,7 @@ function xToAx(centerXNorm) {
  */
 function normalizeRawUnit(raw, idx = 0) {
   if (!raw || typeof raw !== 'object') return null;
+  if (raw.present_in_hero === false) return null;
   let y1, x1, y2, x2;
   if (Array.isArray(raw.box_2d) && raw.box_2d.length === 4) {
     const nums = raw.box_2d.map(Number);
@@ -62,13 +103,17 @@ function normalizeRawUnit(raw, idx = 0) {
   const width = x2 - x1;
   const height = y2 - y1;
   // Çok ince yan dekorları veya küçük objeleri (sehpa, tabure, saksı, çerçeve) ele
-  if (width < 0.08 || height < 0.22) return null;
+  if (width < 0.06 || height < 0.16) return null;
   // Tamamen üst tavan veya alt zemin şeridi ise ele
-  if (y2 < 0.45 || y1 > 0.72) return null;
+  if (y2 < 0.42 || y1 > 0.78) return null;
+
+  const pIdxNum = raw.piece_index !== null && raw.piece_index !== undefined && raw.piece_index !== ''
+    ? Number(raw.piece_index)
+    : NaN;
 
   return {
     index: idx,
-    label: String(raw.label || `Ünite ${idx + 1}`).trim().slice(0, 60),
+    label: String(raw.label || `Modül ${idx + 1}`).trim().slice(0, 80),
     x1: round3(x1),
     y1: round3(y1),
     x2: round3(x2),
@@ -76,14 +121,18 @@ function normalizeRawUnit(raw, idx = 0) {
     cx: round3((x1 + x2) / 2),
     cy: round3((y1 + y2) / 2),
     width: round3(width),
-    height: round3(height)
+    height: round3(height),
+    piece_index: Number.isInteger(pIdxNum) && pIdxNum >= 0 ? pIdxNum : null,
+    piece_slug: raw.piece_slug ? String(raw.piece_slug).trim().slice(0, 180) : '',
+    piece_role: raw.piece_role ? String(raw.piece_role).trim().slice(0, 64) : '',
+    present_in_hero: true
   };
 }
 
 /**
  * Birbirine fiziksel olarak bitişik (arada açık duvar/kemer boşluğu olmayan) üniteleri
  * tek bir birleşik modül olarak birleştirir (örn. Palermo vitrinli tek bütün konsol).
- * Aralarında >= 1.4% net boşluk olan bağımsız üniteleri (örn. Bergamo, Marsilya) ayrı tutar.
+ * Aralarında >= 1.4% net boşluk olan veya farklı explicit parçalara bağlı üniteleri ayrı tutar.
  */
 function sanitizeAndMergeUnits(rawUnits = []) {
   const cleaned = [];
@@ -102,11 +151,14 @@ function sanitizeAndMergeUnits(rawUnits = []) {
       merged.push({ ...u });
       continue;
     }
+    const distinctBoundPieces =
+      (prev.piece_index !== null && u.piece_index !== null && prev.piece_index !== u.piece_index) ||
+      (prev.piece_slug && u.piece_slug && prev.piece_slug !== u.piece_slug);
     const horizGap = u.x1 - prev.x2;
     const vertOverlap = Math.min(prev.y2, u.y2) - Math.max(prev.y1, u.y1);
     const minH = Math.min(prev.height, u.height);
-    // Aynı dikey bantta ve yatay boşluk < %1.4 ise bitişik tek bütün mobilyadır
-    if (horizGap < 0.014 && vertOverlap > minH * 0.45) {
+    // Aynı dikey bantta, farklı explícit alt ürünlere atanmamış ve yatay boşluk < %1.4 ise bitişik bütün mobilyadır
+    if (!distinctBoundPieces && horizGap < 0.014 && vertOverlap > minH * 0.45) {
       const nx1 = Math.min(prev.x1, u.x1);
       const ny1 = Math.min(prev.y1, u.y1);
       const nx2 = Math.max(prev.x2, u.x2);
@@ -119,6 +171,10 @@ function sanitizeAndMergeUnits(rawUnits = []) {
       prev.cy = round3((ny1 + ny2) / 2);
       prev.width = round3(nx2 - nx1);
       prev.height = round3(ny2 - ny1);
+      if (prev.piece_index === null && u.piece_index !== null) prev.piece_index = u.piece_index;
+      if (!prev.piece_slug && u.piece_slug) prev.piece_slug = u.piece_slug;
+      if (!prev.piece_role && u.piece_role) prev.piece_role = u.piece_role;
+      if (/^mod[üu]l\s*\d+$/i.test(prev.label) && u.label) prev.label = u.label;
     } else {
       merged.push({ ...u });
     }
@@ -232,6 +288,8 @@ function sanitizePromoText(rawText) {
  */
 export function buildGeometricFocalPlan({
   units: rawUnits = [],
+  pieces = [],
+  collectionTitle = '',
   detailPoints: rawDetailPoints = [],
   promoText: rawPromoText = '',
   details: rawDetails = [],
@@ -242,25 +300,122 @@ export function buildGeometricFocalPlan({
   notes = '',
   pieceCountHint = 0
 } = {}) {
+  const normalizedPieces = Array.isArray(pieces)
+    ? pieces.map((p, idx) => ({
+        index: Number.isInteger(Number(p?.index)) ? Number(p.index) : idx,
+        slug: String(p?.slug || '').trim(),
+        piece_role: String(p?.piece_role || p?.role_in_collection || '').trim(),
+        title: resolveCanonicalPieceTitle(p, collectionTitle)
+      }))
+    : [];
+
   let units = sanitizeAndMergeUnits(rawUnits);
+
+  // Eğer tespit edilen üniteler varsa eşleşen Modül 7 alt ürünlerini bağla ve kesin resmi parça adıyla etiketle
+  if (units.length && normalizedPieces.length) {
+    const usedPieceIdx = new Set();
+    units = units.map(u => {
+      let matched = null;
+      if (u.piece_index !== null && normalizedPieces[u.piece_index]) {
+        matched = normalizedPieces[u.piece_index];
+      } else if (u.piece_slug) {
+        matched = normalizedPieces.find(pc => pc.slug && pc.slug === u.piece_slug) || null;
+      } else if (u.piece_role) {
+        matched = normalizedPieces.find(pc => pc.piece_role === u.piece_role && !usedPieceIdx.has(pc.index))
+          || normalizedPieces.find(pc => pc.piece_role === u.piece_role)
+          || null;
+      }
+      if (!matched) {
+        const lbl = String(u.label || '').toLowerCase();
+        matched = normalizedPieces.find(pc => {
+          if (usedPieceIdx.has(pc.index)) return false;
+          const tLow = pc.title.toLowerCase();
+          return lbl && tLow && (lbl.includes(tLow) || tLow.includes(lbl));
+        }) || null;
+      }
+      if (matched) {
+        usedPieceIdx.add(matched.index);
+        return {
+          ...u,
+          piece_index: matched.index,
+          piece_slug: matched.slug || u.piece_slug || '',
+          piece_role: matched.piece_role || u.piece_role || '',
+          label: matched.title,
+          present_in_hero: true
+        };
+      }
+      return {
+        ...u,
+        present_in_hero: true
+      };
+    });
+  }
 
   // Eğer hiç ünite tespit edilemediyse koleksiyon parça sayısına göre deterministik plan kur
   if (!units.length) {
     const hint = Number(pieceCountHint) || 0;
     if (hint === 1) {
       units = [
-        { index: 0, label: 'Ana Ünite', x1: 0.33, y1: 0.24, x2: 0.67, y2: 0.90, cx: 0.50, cy: 0.57, width: 0.34, height: 0.66 }
+        {
+          index: 0,
+          label: normalizedPieces[0]?.title || 'Ana Ünite',
+          piece_index: normalizedPieces[0] ? 0 : null,
+          piece_slug: normalizedPieces[0]?.slug || '',
+          piece_role: normalizedPieces[0]?.piece_role || '',
+          present_in_hero: true,
+          x1: 0.33, y1: 0.24, x2: 0.67, y2: 0.90, cx: 0.50, cy: 0.57, width: 0.34, height: 0.66
+        }
       ];
     } else if (hint === 2) {
       units = [
-        { index: 0, label: 'Sol Ünite', x1: 0.26, y1: 0.25, x2: 0.46, y2: 0.90, cx: 0.36, cy: 0.575, width: 0.20, height: 0.65 },
-        { index: 1, label: 'Sağ Ünite', x1: 0.54, y1: 0.25, x2: 0.80, y2: 0.90, cx: 0.67, cy: 0.575, width: 0.26, height: 0.65 }
+        {
+          index: 0,
+          label: normalizedPieces[0]?.title || 'Sol Ünite',
+          piece_index: normalizedPieces[0] ? 0 : null,
+          piece_slug: normalizedPieces[0]?.slug || '',
+          piece_role: normalizedPieces[0]?.piece_role || '',
+          present_in_hero: true,
+          x1: 0.26, y1: 0.25, x2: 0.46, y2: 0.90, cx: 0.36, cy: 0.575, width: 0.20, height: 0.65
+        },
+        {
+          index: 1,
+          label: normalizedPieces[1]?.title || 'Sağ Ünite',
+          piece_index: normalizedPieces[1] ? 1 : null,
+          piece_slug: normalizedPieces[1]?.slug || '',
+          piece_role: normalizedPieces[1]?.piece_role || '',
+          present_in_hero: true,
+          x1: 0.54, y1: 0.25, x2: 0.80, y2: 0.90, cx: 0.67, cy: 0.575, width: 0.26, height: 0.65
+        }
       ];
     } else {
       units = [
-        { index: 0, label: 'Sol Ünite', x1: 0.17, y1: 0.23, x2: 0.38, y2: 0.87, cx: 0.275, cy: 0.55, width: 0.21, height: 0.64 },
-        { index: 1, label: 'Orta Ünite', x1: 0.41, y1: 0.23, x2: 0.59, y2: 0.87, cx: 0.50, cy: 0.55, width: 0.18, height: 0.64 },
-        { index: 2, label: 'Sağ Ünite', x1: 0.62, y1: 0.23, x2: 0.94, y2: 0.87, cx: 0.78, cy: 0.55, width: 0.32, height: 0.64 }
+        {
+          index: 0,
+          label: normalizedPieces[0]?.title || 'Sol Ünite',
+          piece_index: normalizedPieces[0] ? 0 : null,
+          piece_slug: normalizedPieces[0]?.slug || '',
+          piece_role: normalizedPieces[0]?.piece_role || '',
+          present_in_hero: true,
+          x1: 0.17, y1: 0.23, x2: 0.38, y2: 0.87, cx: 0.275, cy: 0.55, width: 0.21, height: 0.64
+        },
+        {
+          index: 1,
+          label: normalizedPieces[1]?.title || 'Orta Ünite',
+          piece_index: normalizedPieces[1] ? 1 : null,
+          piece_slug: normalizedPieces[1]?.slug || '',
+          piece_role: normalizedPieces[1]?.piece_role || '',
+          present_in_hero: true,
+          x1: 0.41, y1: 0.23, x2: 0.59, y2: 0.87, cx: 0.50, cy: 0.55, width: 0.18, height: 0.64
+        },
+        {
+          index: 2,
+          label: normalizedPieces[2]?.title || 'Sağ Ünite',
+          piece_index: normalizedPieces[2] ? 2 : null,
+          piece_slug: normalizedPieces[2]?.slug || '',
+          piece_role: normalizedPieces[2]?.piece_role || '',
+          present_in_hero: true,
+          x1: 0.62, y1: 0.23, x2: 0.94, y2: 0.87, cx: 0.78, cy: 0.55, width: 0.32, height: 0.64
+        }
       ];
     }
   }
@@ -434,6 +589,12 @@ export function buildGeometricFocalPlan({
   const videoCallouts = sanitizeVideoCallouts(rawVideoCallouts);
   const hashtags = sanitizeHashtagsList(rawHashtags);
 
+  const presentPieceIndices = [...new Set(units.map(u => u.piece_index).filter(i => Number.isInteger(i) && i >= 0))];
+  const presentPieceSlugs = [...new Set(units.map(u => u.piece_slug).filter(Boolean))];
+  const missingPieceIndices = normalizedPieces
+    .filter(pc => !presentPieceIndices.includes(pc.index) && (!pc.slug || !presentPieceSlugs.includes(pc.slug)))
+    .map(pc => pc.index);
+
   return {
     version: AI_FOCAL_VERSION,
     source,
@@ -441,6 +602,9 @@ export function buildGeometricFocalPlan({
     layoutType,
     unitCount: units.length,
     units,
+    presentPieceIndices,
+    presentPieceSlugs,
+    missingPieceIndices,
     gapZones,
     focusedUnitIndex,
     focusedUnit,
@@ -522,6 +686,7 @@ export async function analyzeHeroWithGeminiVision({
   title = '',
   category = '',
   pieceCountHint = 0,
+  pieces = [],
   apiKey = process.env.GEMINI_API_KEY || '',
   model = process.env.GEMINI_VISION_MODEL || '',
   timeoutMs = 22000
@@ -530,14 +695,35 @@ export async function analyzeHeroWithGeminiVision({
   if (!key) throw new Error('GEMINI_API_KEY eksik.');
   if (!imageBase64) throw new Error('imageBase64 zorunludur.');
 
+  const piecesContextLines = Array.isArray(pieces) && pieces.length
+    ? pieces.map((p, idx) => {
+        const idxNum = Number.isInteger(Number(p?.index)) ? Number(p.index) : idx;
+        const cTitle = resolveCanonicalPieceTitle(p, title);
+        const roleTxt = PIECE_ROLE_CANONICAL_LABELS[p?.piece_role] || p?.piece_role_label || p?.piece_role || '';
+        return `  [${idxNum}] exact_name="${cTitle}" | role="${roleTxt}"${p?.dimensions ? ` | dims="${p.dimensions}"` : ''}`;
+      })
+    : [];
+
+  const piecesPromptBlock = piecesContextLines.length
+    ? [
+        'KNOWN SUB-PRODUCTS ENTERED BY THE USER FOR THIS COLLECTION:',
+        ...piecesContextLines,
+        '- CRITICAL SUB-PRODUCT PRESENCE RULE: NOT ALL sub-products listed above necessarily appear inside THIS main hero photo! For example, a bedroom photo may show ONLY the Wardrobe while the Nightstand/Komodin or Dresser/Şifonyer is NOT in the photo, OR a coffee bar photo may show only 1 or 2 of the modules.',
+        '- Detect ONLY the furniture units that are ACTUALLY, CLEARLY VISIBLE inside THIS photo. NEVER invent or hallucinate bounding boxes for sub-products that are NOT visible in this photo.',
+        '- STRICT NAMING FIDELITY RULE: When a visible furniture unit corresponds to one of the KNOWN SUB-PRODUCTS above, you MUST return "piece_index": <integer index> AND set "label" to that sub-product\'s EXACT "exact_name" verbatim (e.g. if it says "Orta Boy Modül", write "Orta Boy Modül"; NEVER rename it to something else or lowercase typos like "gardrop").',
+        '- If a visible unit does not match any listed sub-product, set "piece_index": null and give it a clean properly-capitalized Turkish furniture name.'
+      ]
+    : [];
+
   const prompt = [
     'You are an architectural interior-photography computer-vision & luxury furniture copy analyzer for a Turkish furniture brand.',
     `Collection title: "${title || 'Furniture Collection'}", category: "${category || 'Furniture'}".`,
     'Perform TWO jobs in ONE single JSON output based STRICTLY on what is visibly shown in THIS specific photo:',
     '',
     'JOB 1 — FURNITURE UNIT DETECTION & CAMERA ZOOM POINTS:',
-    '- Detect ONLY the main showcased furniture cabinet/wardrobe/coffee-bar/dresser/console UNITS that belong to the furniture collection.',
+    '- Detect ONLY the main showcased furniture cabinet/wardrobe/coffee-bar/dresser/console UNITS visibly present in this photo.',
     '- STRICT EXCLUSIONS: Do NOT include cafe tables, dining chairs, bar stools, armchairs, sofas, rugs, windows, plants, framed wall art, pendant lamps, or background stone archways.',
+    ...piecesPromptBlock,
     '- UNIT COUNTING RULE:',
     '  * Count as SEPARATE units ONLY when there is a visible open physical gap (empty wall, archway, doorway, or open floor space) separating freestanding modules (e.g., 3 freestanding cabinets = 3 units; 2 freestanding cabinets separated by an archway or wall = 2 units).',
     '  * If side vitrine towers and a central counter/cabinet are physically joined flush together with NO gap between them (one continuous connected furniture piece), return ONE single bounding box covering the whole connected unit (layout_type = "single").',
@@ -552,7 +738,7 @@ export async function analyzeHeroWithGeminiVision({
     '- "hashtags": Generate 8 to 11 relevant Turkish social media hashtags (starting with #, lowercase, no spaces) tailored specifically to THIS furniture design, style, color, and category (do not repeat brand names; brand tags are merged in code).',
     '',
     'Respond ONLY with strict JSON matching this exact schema:',
-    '{"layout_type":"single|double|triple|multi","units":[{"label":"short Turkish name","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"promo_text":"2 soulful evocative Turkish sentences","details":["• feature 1","• feature 2","• feature 3","• feature 4","• feature 5"],"video_callouts":[{"title":"UPPER TITLE","detail":"short detail"},{"title":"MIDDLE TITLE","detail":"short detail"},{"title":"LOWER TITLE","detail":"short detail"}],"hashtags":["#tag1","#tag2"],"notes":"1 short Turkish sentence"}'
+    '{"layout_type":"single|double|triple|multi","units":[{"piece_index":0,"label":"EXACT sub-product name","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"promo_text":"2 soulful evocative Turkish sentences","details":["• feature 1","• feature 2","• feature 3","• feature 4","• feature 5"],"video_callouts":[{"title":"UPPER TITLE","detail":"short detail"},{"title":"MIDDLE TITLE","detail":"short detail"},{"title":"LOWER TITLE","detail":"short detail"}],"hashtags":["#tag1","#tag2"],"notes":"1 short Turkish sentence"}'
   ].join('\n');
 
   const discovered = await discoverActiveGeminiFlashModels(key);
@@ -630,6 +816,8 @@ export async function analyzeHeroWithGeminiVision({
 
         return buildGeometricFocalPlan({
           units: Array.isArray(parsed.units) ? parsed.units : [],
+          pieces,
+          collectionTitle: title,
           detailPoints: Array.isArray(parsed.detail_points) ? parsed.detail_points : [],
           promoText: parsed.promo_text || '',
           details: Array.isArray(parsed.details) ? parsed.details : [],
@@ -672,6 +860,7 @@ export async function analyzeHeroViaVercelBridge({
   title = '',
   category = '',
   pieceCountHint = 0,
+  pieces = [],
   bridgeUrl = process.env.ERP_AI_FOCAL_BRIDGE_URL || 'https://erp.globalkapakmobilya.com/api/module2?action=ai-focal-plan',
   cronSecret = process.env.CRON_SECRET || process.env.RENDER_WORKER_KEY || '',
   timeoutMs = 45000
@@ -695,7 +884,8 @@ export async function analyzeHeroViaVercelBridge({
         mime_type: mimeType,
         title,
         category,
-        piece_count_hint: pieceCountHint
+        piece_count_hint: pieceCountHint,
+        pieces: Array.isArray(pieces) ? pieces : []
       }),
       signal: ctrl.signal
     });
@@ -712,6 +902,8 @@ export async function analyzeHeroViaVercelBridge({
 export default {
   AI_FOCAL_VERSION,
   AI_FOCAL_CACHE_KEY,
+  PIECE_ROLE_CANONICAL_LABELS,
+  resolveCanonicalPieceTitle,
   buildGeometricFocalPlan,
   analyzeHeroWithGeminiVision,
   analyzeHeroViaVercelBridge,

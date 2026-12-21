@@ -94,9 +94,9 @@ const PIECE_ROLE_LABELS = {
   yatak_basligi: 'Yatak Başlığı',
   komodin: 'Komodin',
   sifonyer: 'Şifonyer',
-  kucuk_kahve_kosesi: 'Küçük Kahve Köşesi',
-  orta_kahve_kosesi: 'Orta Kahve Köşesi',
-  buyuk_kahve_kosesi: 'Büyük Kahve Köşesi',
+  kucuk_kahve_kosesi: 'Küçük Boy Modül',
+  orta_kahve_kosesi: 'Orta Boy Modül',
+  buyuk_kahve_kosesi: 'Büyük Boy Modül',
   karyola: 'Karyola / Baza',
   moduler_dolap: 'Modüler Dolap',
   makyaj_masasi: 'Makyaj Masası',
@@ -1713,6 +1713,7 @@ export async function resolveCollectionHeroFocalPlan(entity, heroBuf = null, {
         title: entity?.title || '',
         category: entity?.category || '',
         pieceCountHint,
+        pieces: Array.isArray(entity?.pieces) ? entity.pieces : [],
         apiKey: geminiKey
       });
     } catch (err) {
@@ -1730,6 +1731,7 @@ export async function resolveCollectionHeroFocalPlan(entity, heroBuf = null, {
           title: entity?.title || '',
           category: entity?.category || '',
           pieceCountHint,
+          pieces: Array.isArray(entity?.pieces) ? entity.pieces : [],
           cronSecret: bridgeSecret
         });
       } catch (err) {
@@ -1741,6 +1743,8 @@ export async function resolveCollectionHeroFocalPlan(entity, heroBuf = null, {
   if (!plan) {
     plan = buildGeometricFocalPlan({
       pieceCountHint,
+      pieces: Array.isArray(entity?.pieces) ? entity.pieces : [],
+      collectionTitle: entity?.title || '',
       source: 'fallback_heuristic',
       notes: 'API anahtarı veya köprü erişilemedi; parça sayısına göre güvenli odak uygulandı.'
     });
@@ -2383,10 +2387,18 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
   const brandBarPng = path.join(dir, 'brand_bar.png');
   await sharp(Buffer.from(topBrandSvg)).png().toFile(brandBarPng);
 
-  // Gerçek alt ürünler varsa birebir onları kullan; yoksa AI Vision'ın tespit ettiği ünite sayısına göre oluştur
+  // Gerçek alt ürünler varsa birebir onları kullan; yalnızca ana görselde gerçekten yer alan ünitelere _cropUnit bağla
   const detectedUnits = Array.isArray(plan?.units) && plan.units.length ? plan.units : [];
   const pieces = (entity.pieces && entity.pieces.length)
-    ? entity.pieces.slice(0, 4)
+    ? entity.pieces.slice(0, 4).map(pc => {
+        const matchedUnit = detectedUnits.find(u =>
+          (u.piece_slug && pc.slug && u.piece_slug === pc.slug) ||
+          (u.piece_role && pc.role && u.piece_role === pc.role) ||
+          (u.label && pc.rawTitle && u.label.toLowerCase() === pc.rawTitle.toLowerCase()) ||
+          (u.label && pc.roleLabel && u.label.toLowerCase().includes(pc.roleLabel.toLowerCase()))
+        ) || null;
+        return matchedUnit ? { ...pc, _cropUnit: matchedUnit } : pc;
+      })
     : (detectedUnits.length === 1
         ? [{ title: entity.title, dimensions: entity.dimensions || 'Yükseklik: 200 cm | Genişlik: 160 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[0] }]
         : detectedUnits.length === 2
@@ -2395,9 +2407,9 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
               { title: `${entity.title} — ${detectedUnits[1].label || '2. Modül'}`, dimensions: 'Yükseklik: 200 cm | Genişlik: 140 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[1] }
             ]
           : [
-              { title: `${entity.title} — Küçük Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 80 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[0] || null },
-              { title: `${entity.title} — Orta Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 120 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[1] || null },
-              { title: `${entity.title} — Büyük Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 160 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[2] || null }
+              { title: `${entity.title} — Küçük Boy Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 80 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[0] || null },
+              { title: `${entity.title} — Orta Boy Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 120 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[1] || null },
+              { title: `${entity.title} — Büyük Boy Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 160 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[2] || null }
             ]);
 
   const scenes = [];

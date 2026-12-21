@@ -2039,6 +2039,7 @@ async function handleAiFocalPlan(req, res) {
   }
 
   const pieceCountHint = Number(body.piece_count_hint || 0) || 0;
+  const pieces = Array.isArray(body.pieces) ? body.pieces : [];
   try {
     const focalPlan = await analyzeHeroWithGeminiVision({
       imageBase64,
@@ -2046,12 +2047,15 @@ async function handleAiFocalPlan(req, res) {
       title: String(body.title || ''),
       category: String(body.category || ''),
       pieceCountHint,
+      pieces,
       apiKey: process.env.GEMINI_API_KEY || ''
     });
     return res.status(200).json({ ok: true, focal_plan: focalPlan });
   } catch (err) {
     const fallbackPlan = buildGeometricFocalPlan({
       pieceCountHint,
+      pieces,
+      collectionTitle: String(body.title || ''),
       source: 'fallback_heuristic',
       notes: `Gemini Vision geçici hatası: ${err.message}`
     });
