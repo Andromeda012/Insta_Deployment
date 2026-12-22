@@ -102,10 +102,10 @@ function normalizeRawUnit(raw, idx = 0) {
 
   const width = x2 - x1;
   const height = y2 - y1;
-  // Çok ince yan dekorları veya küçük objeleri (sehpa, tabure, saksı, çerçeve) ele
-  if (width < 0.06 || height < 0.16) return null;
-  // Tamamen üst tavan veya alt zemin şeridi ise ele
-  if (y2 < 0.42 || y1 > 0.78) return null;
+  // Çok ince yan dekorları veya mikro objeleri ele (duvar dolabı / alçak konsol / komodin korunsun)
+  if (width < 0.045 || height < 0.12) return null;
+  // Tamamen üst tavan şeridi veya alt zemin çizgisi ise ele
+  if (y2 < 0.30 || y1 > 0.85) return null;
 
   const pIdxNum = raw.piece_index !== null && raw.piece_index !== undefined && raw.piece_index !== ''
     ? Number(raw.piece_index)
@@ -125,7 +125,8 @@ function normalizeRawUnit(raw, idx = 0) {
     piece_index: Number.isInteger(pIdxNum) && pIdxNum >= 0 ? pIdxNum : null,
     piece_slug: raw.piece_slug ? String(raw.piece_slug).trim().slice(0, 180) : '',
     piece_role: raw.piece_role ? String(raw.piece_role).trim().slice(0, 64) : '',
-    present_in_hero: true
+    custom_label: Boolean(raw.custom_label),
+    present_in_hero: raw.present_in_hero !== false
   };
 }
 
@@ -311,27 +312,51 @@ export function buildGeometricFocalPlan({
 
   let units = sanitizeAndMergeUnits(rawUnits);
 
-  // Eğer tespit edilen üniteler varsa eşleşen Modül 7 alt ürünlerini bağla ve kesin resmi parça adıyla etiketle
+  // Eğer tespit edilen üniteler varsa eşleşen Modül 7 alt ürünlerini tekil olarak bağla ve kesin resmi parça adıyla etiketle
   if (units.length && normalizedPieces.length) {
     const usedPieceIdx = new Set();
+    const normStr = (s) => String(s || '')
+      .toLocaleLowerCase('tr-TR')
+      .replace(/ı/g, 'i').replace(/ğ/g, 'g').replace(/ü/g, 'u')
+      .replace(/ş/g, 's').replace(/ö/g, 'o').replace(/ç/g, 'c')
+      .replace(/[^a-z0-9\s]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const GENERIC_TOKENS = new Set(['modul', 'unite', 'parca', 'kapak', 'dolap', 'mobilya', 'koleksiyon', 'koleksiyonu', 'sol', 'sag', 'orta', 'ana']);
+
     units = units.map(u => {
       let matched = null;
-      if (u.piece_index !== null && normalizedPieces[u.piece_index]) {
+      if (u.piece_slug) {
+        const bySlug = normalizedPieces.find(pc => pc.slug && pc.slug === u.piece_slug && !usedPieceIdx.has(pc.index));
+        if (bySlug) matched = bySlug;
+      }
+      if (!matched && u.piece_index !== null && normalizedPieces[u.piece_index] && !usedPieceIdx.has(normalizedPieces[u.piece_index].index)) {
         matched = normalizedPieces[u.piece_index];
-      } else if (u.piece_slug) {
-        matched = normalizedPieces.find(pc => pc.slug && pc.slug === u.piece_slug) || null;
-      } else if (u.piece_role) {
-        matched = normalizedPieces.find(pc => pc.piece_role === u.piece_role && !usedPieceIdx.has(pc.index))
-          || normalizedPieces.find(pc => pc.piece_role === u.piece_role)
-          || null;
+      }
+      if (!matched && u.piece_role) {
+        matched = normalizedPieces.find(pc => pc.piece_role === u.piece_role && !usedPieceIdx.has(pc.index)) || null;
       }
       if (!matched) {
-        const lbl = String(u.label || '').toLowerCase();
-        matched = normalizedPieces.find(pc => {
-          if (usedPieceIdx.has(pc.index)) return false;
-          const tLow = pc.title.toLowerCase();
-          return lbl && tLow && (lbl.includes(tLow) || tLow.includes(lbl));
-        }) || null;
+        const lblN = normStr(u.label);
+        if (lblN) {
+          // Önce tam eşleşme, ardından anlamlı (jenerik olmayan) belirleyici kelime eşleşmesi
+          matched = normalizedPieces.find(pc => !usedPieceIdx.has(pc.index) && normStr(pc.title) === lblN) || null;
+          if (!matched) {
+            const lblTokens = lblN.split(' ').filter(t => t.length >= 3 && !GENERIC_TOKENS.has(t));
+            if (lblTokens.length) {
+              let bestScore = 0;
+              for (const pc of normalizedPieces) {
+                if (usedPieceIdx.has(pc.index)) continue;
+                const pcTokens = normStr(pc.title).split(' ').filter(t => t.length >= 3 && !GENERIC_TOKENS.has(t));
+                const overlap = lblTokens.filter(t => pcTokens.includes(t)).length;
+                if (overlap > bestScore) {
+                  bestScore = overlap;
+                  matched = pc;
+                }
+              }
+            }
+          }
+        }
       }
       if (matched) {
         usedPieceIdx.add(matched.index);
@@ -340,18 +365,19 @@ export function buildGeometricFocalPlan({
           piece_index: matched.index,
           piece_slug: matched.slug || u.piece_slug || '',
           piece_role: matched.piece_role || u.piece_role || '',
-          label: matched.title,
+          label: u.custom_label ? u.label : matched.title,
           present_in_hero: true
         };
       }
       return {
         ...u,
+        piece_index: null,
         present_in_hero: true
       };
     });
   }
 
-  // Eğer hiç ünite tespit edilemediyse koleksiyon parça sayısına göre deterministik plan kur
+  // Eğer hiç ünite tespit edilemediyse yalnızca kamera/video odaklı fallback üret (is_fallback: true -> web hotspot olarak sahte kutu basılmaz)
   if (!units.length) {
     const hint = Number(pieceCountHint) || 0;
     if (hint === 1) {
@@ -363,6 +389,7 @@ export function buildGeometricFocalPlan({
           piece_slug: normalizedPieces[0]?.slug || '',
           piece_role: normalizedPieces[0]?.piece_role || '',
           present_in_hero: true,
+          is_fallback: true,
           x1: 0.33, y1: 0.24, x2: 0.67, y2: 0.90, cx: 0.50, cy: 0.57, width: 0.34, height: 0.66
         }
       ];
@@ -375,6 +402,7 @@ export function buildGeometricFocalPlan({
           piece_slug: normalizedPieces[0]?.slug || '',
           piece_role: normalizedPieces[0]?.piece_role || '',
           present_in_hero: true,
+          is_fallback: true,
           x1: 0.26, y1: 0.25, x2: 0.46, y2: 0.90, cx: 0.36, cy: 0.575, width: 0.20, height: 0.65
         },
         {
@@ -384,6 +412,7 @@ export function buildGeometricFocalPlan({
           piece_slug: normalizedPieces[1]?.slug || '',
           piece_role: normalizedPieces[1]?.piece_role || '',
           present_in_hero: true,
+          is_fallback: true,
           x1: 0.54, y1: 0.25, x2: 0.80, y2: 0.90, cx: 0.67, cy: 0.575, width: 0.26, height: 0.65
         }
       ];
@@ -396,6 +425,7 @@ export function buildGeometricFocalPlan({
           piece_slug: normalizedPieces[0]?.slug || '',
           piece_role: normalizedPieces[0]?.piece_role || '',
           present_in_hero: true,
+          is_fallback: true,
           x1: 0.17, y1: 0.23, x2: 0.38, y2: 0.87, cx: 0.275, cy: 0.55, width: 0.21, height: 0.64
         },
         {
@@ -405,6 +435,7 @@ export function buildGeometricFocalPlan({
           piece_slug: normalizedPieces[1]?.slug || '',
           piece_role: normalizedPieces[1]?.piece_role || '',
           present_in_hero: true,
+          is_fallback: true,
           x1: 0.41, y1: 0.23, x2: 0.59, y2: 0.87, cx: 0.50, cy: 0.55, width: 0.18, height: 0.64
         },
         {
@@ -414,6 +445,7 @@ export function buildGeometricFocalPlan({
           piece_slug: normalizedPieces[2]?.slug || '',
           piece_role: normalizedPieces[2]?.piece_role || '',
           present_in_hero: true,
+          is_fallback: true,
           x1: 0.62, y1: 0.23, x2: 0.94, y2: 0.87, cx: 0.78, cy: 0.55, width: 0.32, height: 0.64
         }
       ];
@@ -655,16 +687,16 @@ export async function discoverActiveGeminiFlashModels(apiKey, timeoutMs = 8000) 
       )
       .map(m => String(m.name).replace(/^models\//, ''));
 
-    // Hızlı + kararlı vision flash modellerini öne al (gemini-flash-lite-latest canlı doğrulandı!)
+    // Yüksek 2D konumlandırma (box_2d) doğruluğu için tam Flash modellerini Lite modellerin önüne al
     const score = name => {
-      if (name === 'gemini-flash-lite-latest') return 1200;
-      if (name === 'gemini-2.5-flash-lite') return 1150;
-      if (name === 'gemini-3.5-flash-lite') return 1120;
-      if (name === 'gemini-flash-latest') return 1050;
+      if (name === 'gemini-2.5-flash') return 1400;
+      if (name === 'gemini-flash-latest') return 1320;
+      if (name === 'gemini-2.5-flash-lite') return 1180;
+      if (name === 'gemini-flash-lite-latest') return 1120;
       const verMatch = name.match(/gemini-(\d+(?:\.\d+)?)/i);
       const ver = verMatch ? parseFloat(verMatch[1]) * 100 : 0;
       const isPreview = /preview|exp/i.test(name) ? -60 : 40;
-      const isLite = /lite/i.test(name) ? 35 : 5;
+      const isLite = /lite/i.test(name) ? -25 : 40;
       return ver + isPreview + isLite;
     };
     const sorted = [...new Set(candidates)].sort((a, b) => score(b) - score(a));
@@ -744,11 +776,12 @@ export async function analyzeHeroWithGeminiVision({
   const discovered = await discoverActiveGeminiFlashModels(key);
   const candidateModels = [...new Set([
     ...(model ? [model] : []),
-    'gemini-flash-lite-latest',
-    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash',
+    'gemini-flash-latest',
     ...discovered,
-    'gemini-flash-latest'
-  ])].filter(m => m !== 'gemini-2.5-flash-lite' && m !== 'gemini-2.5-flash').slice(0, 5);
+    'gemini-2.5-flash-lite',
+    'gemini-flash-lite-latest'
+  ])].slice(0, 5);
 
   const attemptLogs = [];
   let lastErr = null;

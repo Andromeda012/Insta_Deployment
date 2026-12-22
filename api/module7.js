@@ -1322,15 +1322,17 @@ async function collections(req, res) {
   const prevVersion = Number(prevRec.version || 0);
 
   const fullColRecord = {
+    ...prevRec,
     id: savedCol?.id || (prevRec.id || slug),
     ...dbPayload,
-    code: body.code ? String(body.code).trim() : slug.toUpperCase(),
-    description: body.description ? String(body.description).trim() : (dbPayload.short_description || ''),
+    code: body.code ? String(body.code).trim() : (prevRec.code || slug.toUpperCase()),
+    description: body.description ? String(body.description).trim() : (dbPayload.short_description || prevRec.description || ''),
     city: body.city !== undefined ? String(body.city || '').trim() : (prevRec.city || ''),
     country: body.country !== undefined ? String(body.country || '').trim() : (prevRec.country || ''),
     coords: body.coords !== undefined ? String(body.coords || '').trim() : (prevRec.coords || ''),
     aurora: (body.aurora && typeof body.aurora === 'object') ? body.aurora : (prevRec.aurora || null),
     scene_config: (body.scene_config !== undefined) ? body.scene_config : (prevRec.scene_config || null),
+    ai_focal_plan: (body.ai_focal_plan !== undefined) ? body.ai_focal_plan : (prevRec.ai_focal_plan || null),
     ambient_image_url: body.ambient_image_url !== undefined ? String(body.ambient_image_url || '').trim() : (prevRec.ambient_image_url || ''),
     features: Array.isArray(body.features) ? body.features : (prevRec.features || []),
     materials: Array.isArray(body.materials) ? body.materials : (prevRec.materials || []),
@@ -1712,24 +1714,40 @@ async function extractInlineImagePart(imageInput) {
         }
       };
     }
-    const resolvedUrl = raw.startsWith('http://') || raw.startsWith('https://')
-      ? raw
-      : `https://globalmobilyaweb.vercel.app${raw.startsWith('/') ? '' : '/'}${raw}`;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8000);
-    const imgResp = await fetch(resolvedUrl, { signal: ctrl.signal });
-    clearTimeout(timer);
-    if (!imgResp.ok) return null;
-    const contentType = (imgResp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
-    const ab = await imgResp.arrayBuffer();
-    const base64Data = Buffer.from(ab).toString('base64');
-    if (!base64Data) return null;
-    return {
-      inline_data: {
-        mime_type: contentType.startsWith('image/') ? contentType : 'image/jpeg',
-        data: base64Data
-      }
-    };
+    const candidateUrls = [];
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      candidateUrls.push(raw);
+    } else if (raw.startsWith('/r2/')) {
+      const keyPath = raw.replace(/^\/r2\/+/, '');
+      const cdnBase = String(process.env.R2_PUBLIC_URL || 'https://cdn.globalkapakmobilya.com').replace(/\/+$/, '');
+      candidateUrls.push(`${cdnBase}/${keyPath}`);
+      candidateUrls.push(`https://erp.globalkapakmobilya.com${raw}`);
+    } else {
+      const cleanRel = raw.startsWith('/') ? raw : `/${raw}`;
+      candidateUrls.push(`https://globalkapakmobilya.com${cleanRel}`);
+      candidateUrls.push(`https://erp.globalkapakmobilya.com${cleanRel}`);
+    }
+
+    for (const resolvedUrl of candidateUrls) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 9000);
+        const imgResp = await fetch(resolvedUrl, { signal: ctrl.signal });
+        clearTimeout(timer);
+        if (!imgResp.ok) continue;
+        const contentType = (imgResp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+        const ab = await imgResp.arrayBuffer();
+        const base64Data = Buffer.from(ab).toString('base64');
+        if (!base64Data) continue;
+        return {
+          inline_data: {
+            mime_type: contentType.startsWith('image/') ? contentType : 'image/jpeg',
+            data: base64Data
+          }
+        };
+      } catch (_) {}
+    }
+    return null;
   } catch (_) {
     return null;
   }
@@ -2516,15 +2534,26 @@ async function handleB2CPublicCatalog(req, res) {
 
   const sanitizeFocalPlanForPublic = (fp) => {
     if (!fp || typeof fp !== 'object') return null;
+    const isVerified = Boolean(fp.manual_verified);
+    // Tahmini fallback (Bergamo varsayılanı) kutularını gerçek ürün hotspot'u gibi web sitesine gönderme
+    if (fp.source === 'fallback_heuristic' && !isVerified) return null;
     const rawUnits = Array.isArray(fp.units) ? fp.units : [];
     const units = rawUnits
-      .filter(u => u && typeof u === 'object' && u.present_in_hero !== false && Number.isFinite(Number(u.x1)) && Number.isFinite(Number(u.x2)))
+      .filter(u =>
+        u &&
+        typeof u === 'object' &&
+        u.present_in_hero !== false &&
+        (!u.is_fallback || isVerified) &&
+        Number.isFinite(Number(u.x1)) &&
+        Number.isFinite(Number(u.x2))
+      )
       .map((u, idx) => ({
         index: Number.isFinite(Number(u.index)) ? Number(u.index) : idx,
         label: stripPublicHashtags(u.label || `Modül ${idx + 1}`),
         piece_index: (u.piece_index !== null && u.piece_index !== undefined && Number.isInteger(Number(u.piece_index))) ? Number(u.piece_index) : null,
         piece_slug: u.piece_slug ? String(u.piece_slug).trim() : '',
         piece_role: u.piece_role ? String(u.piece_role).trim() : '',
+        custom_label: Boolean(u.custom_label),
         present_in_hero: true,
         x1: Number(u.x1),
         x2: Number(u.x2),
@@ -2539,6 +2568,8 @@ async function handleB2CPublicCatalog(req, res) {
     return {
       layoutType: fp.layoutType || (units.length > 1 ? 'multi' : 'single'),
       centerY: Number.isFinite(Number(fp.centerY)) ? Number(fp.centerY) : 0.5,
+      manual_verified: isVerified,
+      source: String(fp.source || ''),
       presentPieceSlugs: Array.isArray(fp.presentPieceSlugs) ? fp.presentPieceSlugs : [],
       units
     };
@@ -2667,8 +2698,10 @@ async function handleB2CPublicCatalog(req, res) {
         meta.description,
         p.kisa_aciklama
       ], p.title || p.baslik || p.slug);
+      // Web vitrininde fiyat etiketi gösterilmez (Modül 7 DB fiyatı sosyal medya için korunur)
+      const { price: _p1, fiyat: _p2, base_price: _p3, sale_price: _p4, quoted_price: _p5, ...safeProd } = p;
       return {
-        ...p,
+        ...safeProd,
         id: p.slug,
         title: p.title || p.baslik || p.slug,
         kisa_aciklama: indDesc,
@@ -2685,17 +2718,20 @@ async function handleB2CPublicCatalog(req, res) {
       };
     });
 
-  // Membran Kapak Modelleri (2D / 3D + FSD Hazırlıklı)
+  // Membran Kapak Modelleri (2D / 3D + FSD Hazırlıklı — web'de fiyat bilgisi sıyrılır)
   const publicDoors = (extStore.door_models || [])
     .filter(d => d && d.is_visible !== false && matchesSite(d.target_site, 'kapak_web'))
-    .map(d => ({
-      ...d,
-      id: d.slug,
-      image_2d_url: normalizePublicR2Url(d.image_2d_url || ''),
-      cad_section_url: d.cad_section_url ? normalizePublicR2Url(d.cad_section_url) : '',
-      model_3d_url: d.model_3d_url ? normalizePublicR2Url(d.model_3d_url) : '',
-      model_usdz_url: d.model_usdz_url ? normalizePublicR2Url(d.model_usdz_url) : ''
-    }))
+    .map(d => {
+      const { base_m2_price: _dp1, price: _dp2, fiyat: _dp3, ...safeDoor } = d;
+      return {
+        ...safeDoor,
+        id: d.slug,
+        image_2d_url: normalizePublicR2Url(d.image_2d_url || ''),
+        cad_section_url: d.cad_section_url ? normalizePublicR2Url(d.cad_section_url) : '',
+        model_3d_url: d.model_3d_url ? normalizePublicR2Url(d.model_3d_url) : '',
+        model_usdz_url: d.model_usdz_url ? normalizePublicR2Url(d.model_usdz_url) : ''
+      };
+    })
     .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
 
   const publicFoils = (extStore.foil_swatches || []).length ? extStore.foil_swatches : DEFAULT_FOIL_SWATCHES;

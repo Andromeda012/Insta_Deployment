@@ -1306,12 +1306,14 @@
 
     let _mapperSelectedUnitIdx = 0;
     let _mapperDrawPieceIdx = null;
+    let _mapperRedrawUnitIdx = null;
     let _mapperDragStart = null;
 
     function recomputeFocalPlanMetrics(plan) {
       if (!plan || typeof plan !== 'object') return plan;
       const colTitle = (document.getElementById('prod_title')?.value || '').trim();
       const rawUnits = Array.isArray(plan.units) ? plan.units : [];
+      const usedPieceIdx = new Set();
       const units = rawUnits
         .filter(u => u && Number.isFinite(Number(u.x1)) && Number.isFinite(Number(u.x2)))
         .map(u => {
@@ -1322,13 +1324,21 @@
           const pIdx = (u.piece_index !== null && u.piece_index !== undefined && Number.isInteger(Number(u.piece_index)))
             ? Number(u.piece_index)
             : null;
-          const matchedPr = (pIdx !== null && pieceRowsState[pIdx])
-            ? pieceRowsState[pIdx]
-            : (u.piece_slug ? pieceRowsState.find(pr => pr.slug && pr.slug === u.piece_slug) : null);
+          // Önce kalıcı slug ile, yoksa index ile eşle; aynı alt ürüne çift kutu bağlanmasını engelle
+          let matchedPr = null;
+          if (u.piece_slug) {
+            const bySlug = pieceRowsState.find((pr, idx) => pr.slug && pr.slug === u.piece_slug && !usedPieceIdx.has(idx));
+            if (bySlug) matchedPr = bySlug;
+          }
+          if (!matchedPr && pIdx !== null && pieceRowsState[pIdx] && !usedPieceIdx.has(pIdx)) {
+            matchedPr = pieceRowsState[pIdx];
+          }
           const resolvedIdx = matchedPr ? pieceRowsState.indexOf(matchedPr) : null;
-          const canonicalLbl = matchedPr
-            ? getCanonicalPieceDisplayTitle(matchedPr, colTitle)
-            : String(u.label || 'Modül').trim();
+          if (resolvedIdx !== null) usedPieceIdx.add(resolvedIdx);
+          const hasCustomLabel = Boolean(u.custom_label && String(u.label || '').trim());
+          const canonicalLbl = hasCustomLabel
+            ? String(u.label).trim()
+            : (matchedPr ? getCanonicalPieceDisplayTitle(matchedPr, colTitle) : String(u.label || 'Modül').trim());
           return {
             ...u,
             x1: Number(x1.toFixed(3)),
@@ -1342,6 +1352,7 @@
             piece_index: resolvedIdx,
             piece_slug: matchedPr?.slug || u.piece_slug || '',
             piece_role: matchedPr?.piece_role || u.piece_role || '',
+            custom_label: hasCustomLabel,
             label: canonicalLbl,
             present_in_hero: true
           };
@@ -1397,18 +1408,21 @@
         .map((pr, idx) => ({ pr, idx, title: getCanonicalPieceDisplayTitle(pr, colTitle) }))
         .filter(x => !mappedSet.has(x.idx));
 
+      const isVerified = Boolean(currentAiFocalPlan.manual_verified);
+      const isDrawingMode = _mapperDrawPieceIdx !== null || _mapperRedrawUnitIdx !== null;
       card.style.display = 'block';
       card.innerHTML = `
         <div class="hero-mapper-head">
-          <span>📍 <strong>Ana Görsel Konum &amp; Alt Ürün Eşlemesi</strong> (${units.length} konum işaretli • ${missingPieces.length ? `${missingPieces.length} alt ürün bu görselde yok` : 'Tüm alt ürünler eşli'})</span>
-          <div style="display:flex; gap:6px; align-items:center;">
-            ${_mapperDrawPieceIdx !== null
-              ? `<span style="color:#34d399; font-weight:700;">✏️ Görsel üzerinde dikdörtgen sürükleyin...</span>
+          <span>📍 <strong>Ana Görsel Konum &amp; Alt Ürün Eşlemesi</strong> (${units.length} konum işaretli • ${missingPieces.length ? `${missingPieces.length} alt ürün bu görselde yok` : 'Tüm alt ürünler eşli'} • ${isVerified ? '<span style="color:#34d399;">🔒 Kilitli/Doğrulandı</span>' : '<span style="color:#fde68a;">✨ AI Önerisi</span>'})</span>
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+            ${isDrawingMode
+              ? `<span style="color:#34d399; font-weight:700;">✏️ ${_mapperRedrawUnitIdx !== null ? `#${_mapperRedrawUnitIdx + 1} kutusunu` : 'Yeni kutuyu'} görsel üzerinde sürükleyin...</span>
                  <button type="button" class="btn btn-outline" style="padding:2px 8px; font-size:10px;" onclick="cancelMapperDraw()">İptal</button>`
-              : `<button type="button" class="btn btn-outline" style="padding:3px 9px; font-size:10.5px;" onclick="startMapperDrawForPiece(-1)">➕ Kutu Çiz</button>`}
+              : `<button type="button" class="btn btn-outline" style="padding:3px 9px; font-size:10.5px;" onclick="startMapperDrawForPiece(-1)">➕ Kutu Çiz</button>
+                 <button type="button" class="btn btn-outline" style="padding:3px 9px; font-size:10.5px; ${isVerified ? 'border-color:#34d399;color:#34d399;' : ''}" onclick="toggleMapperVerified()">${isVerified ? '🔓 Kilidi Aç' : '🔒 Konumları Onayla & Kilitle'}</button>`}
           </div>
         </div>
-        <div class="hero-mapper-canvas${_mapperDrawPieceIdx !== null ? ' is-drawing' : ''}" id="heroMapperCanvas"
+        <div class="hero-mapper-canvas${isDrawingMode ? ' is-drawing' : ''}" id="heroMapperCanvas"
           onmousedown="handleMapperMouseDown(event)" onmousemove="handleMapperMouseMove(event)" onmouseup="handleMapperMouseUp(event)">
           <img src="${escapeHtml(heroUrl)}" alt="Ana Görsel Konum Haritası">
           ${units.map((u, idx) => `
@@ -1423,7 +1437,7 @@
         ${units.length ? `
           <div class="hero-mapper-rows">
             ${units.map((u, idx) => `
-              <div class="hero-mapper-row">
+              <div class="hero-mapper-row" style="grid-template-columns: 28px minmax(140px,1.2fr) minmax(120px,1fr) auto auto;">
                 <strong style="color:#d4af37; text-align:center;">#${idx + 1}</strong>
                 <select class="form-control" style="padding:4px 7px; font-size:11px;" onchange="bindMapperUnitToPiece(${idx}, this.value)">
                   <option value="" ${u.piece_index === null ? 'selected' : ''}>— Görselde Serbest Modül (Alt ürüne bağlı değil) —</option>
@@ -1434,6 +1448,7 @@
                 </select>
                 <input type="text" class="form-control" style="padding:4px 7px; font-size:11px;" value="${escapeHtml(u.label)}"
                   placeholder="Görünen ad" onchange="renameMapperUnit(${idx}, this.value)">
+                <button type="button" class="btn btn-outline" style="padding:3px 7px; font-size:10.5px;" onclick="startMapperRedrawUnit(${idx})" title="Bu kutunun konumunu yeniden çiz">🎯 Yeniden Çiz</button>
                 <button type="button" class="btn btn-danger" style="padding:3px 7px; font-size:10.5px;" onclick="removeMapperUnit(${idx})" title="Bu konumu kaldır">Sil</button>
               </div>
             `).join('')}
@@ -1470,47 +1485,86 @@
         const pIdx = Number(pieceIdxStr);
         const pr = pieceRowsState[pIdx];
         if (pr) {
+          // Aynı alt ürüne önceden bağlı başka kutu varsa onun bağını çöz
+          currentAiFocalPlan.units.forEach((other, oIdx) => {
+            if (oIdx !== unitIdx && other.piece_index === pIdx) {
+              other.piece_index = null;
+              other.piece_slug = '';
+            }
+          });
           const colTitle = (document.getElementById('prod_title')?.value || '').trim();
           u.piece_index = pIdx;
           u.piece_slug = pr.slug || '';
           u.piece_role = pr.piece_role || '';
+          u.custom_label = false;
           u.label = getCanonicalPieceDisplayTitle(pr, colTitle);
         }
       }
+      u.is_fallback = false;
+      currentAiFocalPlan.manual_verified = true;
+      currentAiFocalPlan.source = 'manual_verified';
       renderFocalPlanSummary(currentAiFocalPlan);
     }
 
     function renameMapperUnit(unitIdx, newLabel) {
       if (!currentAiFocalPlan || !currentAiFocalPlan.units?.[unitIdx]) return;
       const cleaned = String(newLabel || '').trim();
-      if (cleaned) currentAiFocalPlan.units[unitIdx].label = cleaned;
+      if (cleaned) {
+        currentAiFocalPlan.units[unitIdx].label = cleaned;
+        currentAiFocalPlan.units[unitIdx].custom_label = true;
+        currentAiFocalPlan.manual_verified = true;
+        currentAiFocalPlan.source = 'manual_verified';
+      }
       renderFocalPlanSummary(currentAiFocalPlan);
     }
 
     function removeMapperUnit(unitIdx) {
       if (!currentAiFocalPlan || !Array.isArray(currentAiFocalPlan.units)) return;
       currentAiFocalPlan.units.splice(unitIdx, 1);
+      currentAiFocalPlan.manual_verified = true;
+      currentAiFocalPlan.source = 'manual_verified';
       if (_mapperSelectedUnitIdx >= currentAiFocalPlan.units.length) _mapperSelectedUnitIdx = 0;
       renderFocalPlanSummary(currentAiFocalPlan);
     }
 
+    function toggleMapperVerified() {
+      if (!currentAiFocalPlan) return;
+      const next = !Boolean(currentAiFocalPlan.manual_verified);
+      currentAiFocalPlan.manual_verified = next;
+      if (next) {
+        currentAiFocalPlan.source = 'manual_verified';
+        (currentAiFocalPlan.units || []).forEach(u => { u.is_fallback = false; });
+      }
+      renderFocalPlanSummary(currentAiFocalPlan);
+    }
+
+    function startMapperRedrawUnit(unitIdx) {
+      syncPieceRowsFromDOM();
+      _mapperDrawPieceIdx = null;
+      _mapperRedrawUnitIdx = unitIdx;
+      _mapperSelectedUnitIdx = unitIdx;
+      renderHeroHotspotMapper();
+    }
+
     function startMapperDrawForPiece(pieceIdx) {
       syncPieceRowsFromDOM();
+      _mapperRedrawUnitIdx = null;
       _mapperDrawPieceIdx = pieceIdx;
       if (!currentAiFocalPlan) {
-        currentAiFocalPlan = { version: 'ai_focal_v2', source: 'manual_mapper', layoutType: 'single', units: [] };
+        currentAiFocalPlan = { version: 'ai_focal_v2', source: 'manual_verified', manual_verified: true, layoutType: 'single', units: [] };
       }
       renderHeroHotspotMapper();
     }
 
     function cancelMapperDraw() {
       _mapperDrawPieceIdx = null;
+      _mapperRedrawUnitIdx = null;
       _mapperDragStart = null;
       renderHeroHotspotMapper();
     }
 
     function handleMapperMouseDown(ev) {
-      if (_mapperDrawPieceIdx === null) return;
+      if (_mapperDrawPieceIdx === null && _mapperRedrawUnitIdx === null) return;
       const canvas = document.getElementById('heroMapperCanvas');
       if (!canvas) return;
       const r = canvas.getBoundingClientRect();
@@ -1522,7 +1576,7 @@
     }
 
     function handleMapperMouseMove(ev) {
-      if (!_mapperDragStart || _mapperDrawPieceIdx === null) return;
+      if (!_mapperDragStart || (_mapperDrawPieceIdx === null && _mapperRedrawUnitIdx === null)) return;
       const canvas = document.getElementById('heroMapperCanvas');
       const ghost = document.getElementById('heroMapperDrawGhost');
       if (!canvas || !ghost) return;
@@ -1541,7 +1595,7 @@
     }
 
     function handleMapperMouseUp(ev) {
-      if (!_mapperDragStart || _mapperDrawPieceIdx === null) return;
+      if (!_mapperDragStart || (_mapperDrawPieceIdx === null && _mapperRedrawUnitIdx === null)) return;
       const canvas = document.getElementById('heroMapperCanvas');
       if (!canvas) return;
       const r = canvas.getBoundingClientRect();
@@ -1552,30 +1606,45 @@
       const y1 = Math.min(_mapperDragStart.y, curY);
       const y2 = Math.max(_mapperDragStart.y, curY);
       const targetPieceIdx = _mapperDrawPieceIdx;
+      const redrawIdx = _mapperRedrawUnitIdx;
       _mapperDragStart = null;
       _mapperDrawPieceIdx = null;
+      _mapperRedrawUnitIdx = null;
 
-      if ((x2 - x1) < 0.04 || (y2 - y1) < 0.08) {
+      if ((x2 - x1) < 0.04 || (y2 - y1) < 0.06) {
         renderHeroHotspotMapper();
         return;
       }
       if (!currentAiFocalPlan) {
-        currentAiFocalPlan = { version: 'ai_focal_v2', source: 'manual_mapper', units: [] };
+        currentAiFocalPlan = { version: 'ai_focal_v2', source: 'manual_verified', manual_verified: true, units: [] };
       }
       if (!Array.isArray(currentAiFocalPlan.units)) currentAiFocalPlan.units = [];
-      const colTitle = (document.getElementById('prod_title')?.value || '').trim();
-      const pr = targetPieceIdx >= 0 ? pieceRowsState[targetPieceIdx] : null;
-      currentAiFocalPlan.units.push({
-        label: pr ? getCanonicalPieceDisplayTitle(pr, colTitle) : `Modül ${currentAiFocalPlan.units.length + 1}`,
-        x1: Number(x1.toFixed(3)),
-        y1: Number(y1.toFixed(3)),
-        x2: Number(x2.toFixed(3)),
-        y2: Number(y2.toFixed(3)),
-        piece_index: pr ? targetPieceIdx : null,
-        piece_slug: pr?.slug || '',
-        piece_role: pr?.piece_role || '',
-        present_in_hero: true
-      });
+
+      if (redrawIdx !== null && currentAiFocalPlan.units[redrawIdx]) {
+        const u = currentAiFocalPlan.units[redrawIdx];
+        u.x1 = Number(x1.toFixed(3));
+        u.y1 = Number(y1.toFixed(3));
+        u.x2 = Number(x2.toFixed(3));
+        u.y2 = Number(y2.toFixed(3));
+        u.is_fallback = false;
+      } else {
+        const colTitle = (document.getElementById('prod_title')?.value || '').trim();
+        const pr = targetPieceIdx >= 0 ? pieceRowsState[targetPieceIdx] : null;
+        currentAiFocalPlan.units.push({
+          label: pr ? getCanonicalPieceDisplayTitle(pr, colTitle) : `Modül ${currentAiFocalPlan.units.length + 1}`,
+          x1: Number(x1.toFixed(3)),
+          y1: Number(y1.toFixed(3)),
+          x2: Number(x2.toFixed(3)),
+          y2: Number(y2.toFixed(3)),
+          piece_index: pr ? targetPieceIdx : null,
+          piece_slug: pr?.slug || '',
+          piece_role: pr?.piece_role || '',
+          present_in_hero: true,
+          is_fallback: false
+        });
+      }
+      currentAiFocalPlan.manual_verified = true;
+      currentAiFocalPlan.source = 'manual_verified';
       renderFocalPlanSummary(currentAiFocalPlan);
     }
 
@@ -1664,7 +1733,10 @@
 
     async function createVisionThumbnailDataUrl(srcRefOrUrl, maxDim = 960) {
       if (!srcRefOrUrl) return '';
-      if (srcRefOrUrl.startsWith('http://') || srcRefOrUrl.startsWith('https://') || srcRefOrUrl.startsWith('/r2/')) {
+      if (srcRefOrUrl.startsWith('/r2/')) {
+        return `https://cdn.globalkapakmobilya.com/${srcRefOrUrl.replace(/^\/r2\/+/, '')}`;
+      }
+      if (srcRefOrUrl.startsWith('http://') || srcRefOrUrl.startsWith('https://')) {
         return srcRefOrUrl;
       }
       const entry = srcRefOrUrl.startsWith('local://') ? _localAssets.get(srcRefOrUrl) : null;
@@ -1722,22 +1794,37 @@
         syncPieceRowsFromDOM();
         const visionImage = await createVisionThumbnailDataUrl(rawImg, 960);
 
+        // Boş varsayılan yer tutucu satırları (henüz ad/fotoğraf girilmemiş) sahte alt ürün gibi Gemini'ye gönderme
+        const validPiecePayload = currentEntityCreationType === 'collection'
+          ? pieceRowsState
+              .map((pr, idx) => ({ pr, idx }))
+              .filter(({ pr }) => Boolean(
+                String(pr.title || '').trim() ||
+                String(pr.slug || '').trim() ||
+                String(pr.ana_resim || '').trim() ||
+                (Array.isArray(pr.gallery_images) && pr.gallery_images.length > 0)
+              ))
+              .map(({ pr, idx }) => ({
+                index: idx,
+                slug: pr.slug || '',
+                piece_role: pr.piece_role || '',
+                piece_role_label: PIECE_ROLE_LABELS[pr.piece_role] || pr.piece_role || '',
+                title: getCanonicalPieceDisplayTitle(pr, title),
+                dimensions: pr.dimensions || ''
+              }))
+          : [];
+
+        const prevVerifiedPlan = (currentAiFocalPlan && currentAiFocalPlan.manual_verified)
+          ? JSON.parse(JSON.stringify(currentAiFocalPlan))
+          : null;
+
         const res = await module7Api('/api/module7?action=generate-features', {
           method: 'POST',
           body: JSON.stringify({
             title,
             kategori,
-            piece_count_hint: currentEntityCreationType === 'collection' ? pieceRowsState.length : 1,
-            pieces: currentEntityCreationType === 'collection'
-              ? pieceRowsState.map((pr, idx) => ({
-                  index: idx,
-                  slug: pr.slug || '',
-                  piece_role: pr.piece_role || '',
-                  piece_role_label: PIECE_ROLE_LABELS[pr.piece_role] || pr.piece_role || '',
-                  title: getCanonicalPieceDisplayTitle(pr, title),
-                  dimensions: pr.dimensions || ''
-                }))
-              : [],
+            piece_count_hint: currentEntityCreationType === 'collection' ? validPiecePayload.length : 1,
+            pieces: validPiecePayload,
             image_data: visionImage.startsWith('data:image') ? visionImage : undefined,
             image_url: !visionImage.startsWith('data:image') ? visionImage : undefined
           })
@@ -1757,7 +1844,20 @@
         if (hashEl && Array.isArray(res.hashtags) && res.hashtags.length) {
           hashEl.value = res.hashtags.join(' ');
         }
-        if (res.focal_plan) {
+        if (prevVerifiedPlan) {
+          // Manuel kilitli konumları koru; yalnızca yeni üretilen metin/callout alanlarını birleştir
+          const mergedPlan = {
+            ...res.focal_plan,
+            ...prevVerifiedPlan,
+            units: prevVerifiedPlan.units,
+            manual_verified: true,
+            source: 'manual_verified',
+            promoText: res.promo_text || prevVerifiedPlan.promoText,
+            details: detailsList.length ? detailsList : prevVerifiedPlan.details,
+            hashtags: Array.isArray(res.hashtags) && res.hashtags.length ? res.hashtags : prevVerifiedPlan.hashtags
+          };
+          renderFocalPlanSummary(mergedPlan);
+        } else if (res.focal_plan) {
           renderFocalPlanSummary(res.focal_plan);
         }
 
@@ -3681,7 +3781,6 @@
           : (Array.isArray(item.ai_focal_plan?.hashtags) ? item.ai_focal_plan.hashtags : []);
         document.getElementById('prod_social_hashtags').value = rawTags.join(' ');
       }
-      renderFocalPlanSummary(item.ai_focal_plan || null);
 
       const badge = document.getElementById('aiFeaturesStatusBadge');
       if (badge) {
@@ -3743,6 +3842,9 @@
         if (pieceRowsState.length === 0) initDefaultCollectionPieceRows();
         else renderCollectionPieceRows();
       }
+
+      // KRİTİK: Ana görsel ve alt ürünler yüklendikten SONRA hotspot planını yükle (aksi halde varsayılan satırlar kayıtlı eşleşmeyi bozar!)
+      renderFocalPlanSummary(item.ai_focal_plan ? JSON.parse(JSON.stringify(item.ai_focal_plan)) : null);
 
       document.getElementById('formModeTitle').textContent = `✏️ Düzenle: ${item.title}`;
       document.getElementById('btnSaveProduct').textContent = '💾 Değişiklikleri Güncelle';
