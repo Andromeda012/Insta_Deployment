@@ -1715,11 +1715,15 @@ async function extractInlineImagePart(imageInput) {
       };
     }
     const candidateUrls = [];
+    const cdnBase = String(process.env.R2_PUBLIC_URL || 'https://cdn.globalkapakmobilya.com').replace(/\/+$/, '');
     if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      const r2ProxyMatch = raw.match(/^https?:\/\/[^/]+\/r2\/(.+)$/i);
+      if (r2ProxyMatch) {
+        candidateUrls.push(`${cdnBase}/${r2ProxyMatch[1].replace(/^\/+/, '')}`);
+      }
       candidateUrls.push(raw);
     } else if (raw.startsWith('/r2/')) {
       const keyPath = raw.replace(/^\/r2\/+/, '');
-      const cdnBase = String(process.env.R2_PUBLIC_URL || 'https://cdn.globalkapakmobilya.com').replace(/\/+$/, '');
       candidateUrls.push(`${cdnBase}/${keyPath}`);
       candidateUrls.push(`https://erp.globalkapakmobilya.com${raw}`);
     } else {
@@ -2054,12 +2058,13 @@ async function reanalyzeCollectionFocal(req, res) {
     pieces: piecesPayload
   });
 
-  if (bundle.fallback || !bundle.focal_plan) {
+  const realUnits = (bundle.focal_plan?.units || []).filter(u => u && u.is_fallback !== true);
+  if (bundle.fallback || !bundle.focal_plan || !realUnits.length) {
     return res.status(200).json({
       ok: false,
       slug,
       name: colName,
-      error: bundle.warning || 'Gemini görsel eşleştirme başarısız oldu (eski veri korundu).'
+      error: bundle.warning || 'Gemini görsel eşleştirme gerçek ünite döndüremedi (eski veri korundu; Gemini API kota/billing kontrol edin).'
     });
   }
 

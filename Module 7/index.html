@@ -1605,6 +1605,7 @@
 
       for (let i = 0; i < cols.length; i++) {
         if (_batchHotspotAbort) break;
+        if (i > 0) await new Promise(r => setTimeout(r, 3200));
         const c = cols[i];
         const colLabel = c.title || c.name || c.slug;
         if (statusEl) statusEl.textContent = `⏳ (${i + 1}/${cols.length}) ${colLabel} — alt ürün fotoğraflarıyla görsel eşleştirme yapılıyor...`;
