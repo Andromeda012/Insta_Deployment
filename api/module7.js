@@ -2667,7 +2667,7 @@ async function handleB2CPublicCatalog(req, res) {
   const isFresh = String(req.query?.fresh || '') === '1';
   res.setHeader(
     'Cache-Control',
-    isFresh ? 'no-store, max-age=0' : 'public, max-age=30, s-maxage=120, stale-while-revalidate=600'
+    isFresh ? 'no-store, max-age=0' : 'public, max-age=0, s-maxage=5, must-revalidate'
   );
 
   const [prodsRes, extStore, studioRows, threeDRows, cmsRows] = await Promise.all([
