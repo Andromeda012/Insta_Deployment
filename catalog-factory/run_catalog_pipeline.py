@@ -99,7 +99,7 @@ def run_blender_stage(
     out_dir: Path,
     samples: int,
     max_px: int = 2400,
-    lens_mm: float = 80.0,
+    lens_mm: float = 135.0,
     only_doors_rgba: bool = False,
     skip_kitchen_maps: bool = False,
 ) -> None:
@@ -222,7 +222,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--comfy-url", default=None, help="ComfyUI API adresi (varsayılan http://127.0.0.1:8188)")
     parser.add_argument("--samples", type=int, default=None, help="Blender Cycles sample (önizleme: 128, final: 512)")
     parser.add_argument("--max-px", type=int, default=STUDIO_RENDER_SETTINGS.get("piece_max_px", 2400), help="Parça render uzun kenar piksel boyutu")
-    parser.add_argument("--lens-mm", type=float, default=STUDIO_RENDER_SETTINGS.get("camera_lens_mm", 80.0), help="Telefoto kamera odak uzaklığı (mm)")
+    parser.add_argument("--lens-mm", type=float, default=STUDIO_RENDER_SETTINGS.get("camera_lens_mm", 135.0), help="Telefoto kamera odak uzaklığı (mm)")
     parser.add_argument("--force", action="store_true", help="Mevcut çıktıları silmeden baştan üret")
     parser.add_argument("--skip-ai", action="store_true", help="AI sahne üretimini atla (yalnızca Blender + PDF)")
     parser.add_argument("--skip-comfy", action="store_true", help="Geriye dönük: AI sahne üretimini atla")
@@ -252,7 +252,6 @@ def main() -> int:
     from scripts.comfy_generate import (
         ComfyUnavailableError,
         apply_page1_3d_studio_shadows,
-        equalize_blender_pieces_flat_field,
         run_comfy_page1_studio_relight,
         run_comfy_print_upscale,
     )
@@ -268,6 +267,9 @@ def main() -> int:
         and not bool(args.skip_comfy_enhance)
         and not skip_ai
     )
+    page1_comfy_relight = bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_page1_relight", False)) and comfy_enhance_enabled
+    page1_comfy_upscale = bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_page1_upscale", False)) and comfy_enhance_enabled
+    print_target_px = int(COMFY_PRINT_ENHANCE_CONFIG.get("print_target_px", 2600))
     comfy_url = str(args.comfy_url or COMFY_PRINT_ENHANCE_CONFIG.get("server_url") or "http://127.0.0.1:8188")
     effective_samples = int(args.samples) if args.samples is not None else int(
         STUDIO_RENDER_SETTINGS["preview_samples"] if skip_ai else STUDIO_RENDER_SETTINGS["samples"]
@@ -371,7 +373,6 @@ def main() -> int:
                     only_doors_rgba=only_doors_rgba,
                     skip_kitchen_maps=skip_kitchen_maps,
                 )
-                equalize_blender_pieces_flat_field(series_out)
                 if needs_kitchen and not skip_kitchen_maps:
                     build_kitchen_precomposite(meta, series_out)
             else:
@@ -379,21 +380,39 @@ def main() -> int:
                     build_kitchen_precomposite(meta, series_out)
                 print("[Atlandı] Blender parça render'ları zaten mevcut.")
 
-        # 1.5 Katman 1 — Parça Bazlı ComfyUI GPU Eşit Stüdyo Işığı + Cam İçi Gölge + 3 Katmanlı 3B Sayfa Gölgesi
-        if not args.only_pdf and not skip_ai and comfy_enhance_enabled:
+        # 1.5 Sayfa 1 Stüdyo Kompozisyonu — Saf Blender Cycles (~315 DPI) + Deterministik 3B Sayfa & Nazik Cam İçi Gölge
+        # (ComfyUI Sayfa 1 ışıklandırması varsayılan olarak kapalıdır; tüm parçalar Blender'dan %100 özdeş çıkar)
+        if not args.only_pdf:
             if args.force or not page1_lit_png.exists():
-                print("\n[Katman 1 — ComfyUI GPU] Her kapak parçası ayrı ayrı eşit stüdyo ışığına alınıp 3B sayfa & cam içi gölge uygulanıyor...")
-                try:
-                    run_comfy_page1_studio_relight(series_json, series_out, server_url=comfy_url)
-                except (ComfyUnavailableError, Exception) as cexc:
-                    print(f"[UYARI-COMFY] Parça bazlı ComfyUI ışıklandırma atlandı, yumuşak Blender + 3B sayfa gölgesi uygulanıyor: {cexc}")
+                if page1_comfy_relight:
+                    print("\n[Katman 1 — Opsiyonel ComfyUI] Parça bazlı ComfyUI ışıklandırma ve 3B gölge uygulanıyor...")
                     try:
-                        raw_m, raw_a = render_page1_textless_for_comfy(series_json, series_out, prefer_lit_pieces=False)
+                        run_comfy_page1_studio_relight(series_json, series_out, server_url=comfy_url)
+                    except (ComfyUnavailableError, Exception) as cexc:
+                        print(f"[UYARI-COMFY] Parça bazlı ComfyUI atlandı, saf Blender + 3B gölge uygulanıyor: {cexc}")
+                        raw_m, raw_a = render_page1_textless_for_comfy(
+                            series_json,
+                            series_out,
+                            prefer_lit_pieces=False,
+                            target_px=print_target_px,
+                        )
                         apply_page1_3d_studio_shadows(raw_m, raw_a, page1_lit_png)
+                else:
+                    print(f"\n[Sayfa 1 — Saf Blender Cycles + 315 DPI 3B Gölge] ComfyUI olmadan doğrudan {print_target_px}px baskı katmanı hazırlanıyor...")
+                    try:
+                        raw_m, raw_a = render_page1_textless_for_comfy(
+                            series_json,
+                            series_out,
+                            prefer_lit_pieces=False,
+                            target_px=print_target_px,
+                        )
+                        apply_page1_3d_studio_shadows(raw_m, raw_a, page1_lit_png)
+                        if not page1_comfy_upscale:
+                            page1_print_png.unlink(missing_ok=True)
                     except Exception as s_exc:
-                        print(f"[UYARI-COMFY] 3B gölge katmanı atlandı: {s_exc}")
+                        print(f"[UYARI] Sayfa 1 3B gölge katmanı atlandı: {s_exc}")
             else:
-                print(f"[Atlandı] Stüdyo ışıklı Sayfa 1 zaten mevcut: {page1_lit_png.name}")
+                print(f"[Atlandı] Saf Blender 3B gölgeli Sayfa 1 zaten mevcut: {page1_lit_png.name}")
 
         # 2. Sayfa 2 Mutfak Sahnesi (Varsayılan: Antigravity CLI ile Sayfa 1'den sıfırdan mutfak üretimi)
         if kitchen_png.exists() and is_white_studio_backdrop_image(kitchen_png):
@@ -442,32 +461,33 @@ def main() -> int:
             else:
                 print(f"[Atlandı] {ai_engine.upper()} mutfak sahnesi zaten mevcut.")
 
-        # 2.5 Katman 2 — ComfyUI GPU Baskı Netliği Yükseltme (Yazısız Sayfa 1 + Yazısız Sayfa 2)
+        # 2.5 Katman 2 — Baskı Netliği Yükseltme (Sayfa 1 doğrudan saf Blender 315 DPI; ComfyUI yalnız Sayfa 2 mekan görseli için opsiyonel)
         if not args.only_pdf and not skip_ai and comfy_enhance_enabled:
-            print("\n[Katman 2 — ComfyUI GPU] Yazısız sayfalar baskı netliğine yükseltiliyor...")
-            p1_alpha = series_out / "page1_models_alpha.png"
-            p1_src = page1_lit_png if page1_lit_png.exists() else (series_out / "page1_models_only.png")
-            if not p1_src.exists() or not p1_alpha.exists():
-                try:
-                    raw_m, raw_a = render_page1_textless_for_comfy(series_json, series_out)
-                    if not p1_src.exists():
-                        p1_src = raw_m
-                    p1_alpha = raw_a
-                except Exception as r_exc:
-                    print(f"[UYARI-COMFY] Sayfa 1 yazısız tuval hazırlanamadı: {r_exc}")
+            if page1_comfy_upscale:
+                print("\n[Katman 2 — Opsiyonel ComfyUI] Sayfa 1 baskı netliğine yükseltiliyor...")
+                p1_alpha = series_out / "page1_models_alpha.png"
+                p1_src = page1_lit_png if page1_lit_png.exists() else (series_out / "page1_models_only.png")
+                if not p1_src.exists() or not p1_alpha.exists():
+                    try:
+                        raw_m, raw_a = render_page1_textless_for_comfy(series_json, series_out, target_px=print_target_px)
+                        if not p1_src.exists():
+                            p1_src = raw_m
+                        p1_alpha = raw_a
+                    except Exception as r_exc:
+                        print(f"[UYARI-COMFY] Sayfa 1 yazısız tuval hazırlanamadı: {r_exc}")
 
-            if p1_src.exists() and (args.force or not page1_print_png.exists()):
-                try:
-                    run_comfy_print_upscale(
-                        p1_src,
-                        page1_print_png,
-                        is_studio_white_page=True,
-                        alpha_mask_path=p1_alpha if p1_alpha.exists() else None,
-                        meta=meta,
-                        server_url=comfy_url,
-                    )
-                except (ComfyUnavailableError, Exception) as uexc1:
-                    print(f"[UYARI-COMFY] Katman 2 (Sayfa 1 Baskı Yükseltme) atlandı: {uexc1}")
+                if p1_src.exists() and (args.force or not page1_print_png.exists()):
+                    try:
+                        run_comfy_print_upscale(
+                            p1_src,
+                            page1_print_png,
+                            is_studio_white_page=True,
+                            alpha_mask_path=p1_alpha if p1_alpha.exists() else None,
+                            meta=meta,
+                            server_url=comfy_url,
+                        )
+                    except (ComfyUnavailableError, Exception) as uexc1:
+                        print(f"[UYARI-COMFY] Katman 2 (Sayfa 1 Baskı Yükseltme) atlandı: {uexc1}")
 
             hood_path = Path(meta["hood_image_path"]) if meta.get("hood_image_path") else None
             p2_src = None
@@ -479,6 +499,7 @@ def main() -> int:
                 p2_src = precomp_png
 
             if p2_src and p2_src.exists() and (args.force or not kitchen_print_png.exists()):
+                print("\n[Katman 2 — ComfyUI GPU] Sayfa 2 mekan görseli 315 DPI baskı netliğine yükseltiliyor...")
                 try:
                     run_comfy_print_upscale(
                         p2_src,
@@ -491,13 +512,13 @@ def main() -> int:
                 except (ComfyUnavailableError, Exception) as uexc2:
                     print(f"[UYARI-COMFY] Katman 2 (Sayfa 2/Mutfak Baskı Yükseltme) atlandı: {uexc2}")
 
-        # 3. Playwright HTML-to-PDF Kare Dizgi (210×210 mm, baskı görselleri üstüne vektör yazı bindirme)
+        # 3. Playwright HTML-to-PDF Kare Dizgi (210×210 mm, 315 DPI saf Blender görseli üstüne vektör yazı bindirme)
         pdf_path = series_out / f"{meta['series_slug']}.pdf"
         if args.force or not pdf_path.exists() or args.only_pdf:
             pdf_path = build_series_catalog_pdf(
                 series_json,
                 series_out,
-                use_baked_enhance=not bool(skip_ai),
+                use_baked_enhance=True,
             )
         else:
             print(f"[Atlandı] Seri PDF'i zaten mevcut: {pdf_path.name}")

@@ -1424,7 +1424,7 @@
 
         <div id="cfNonRoomHint" style="display:none;background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:12px;font-size:12px;color:#cbd5e1;line-height:1.5;">
           <strong style="color:var(--gold);display:block;margin-bottom:4px;" id="cfNonRoomHintTitle">📐 Tek Sayfa Kare PDF Modu</strong>
-          <span id="cfNonRoomHintBody">Bu şablon Antigravity mekan görseli olmadan çalışır; parçalar Blender 3B + ComfyUI stüdyo ışığıyla doğrudan tek kare PDF sayfasına yerleştirilir.</span>
+          <span id="cfNonRoomHintBody">Bu şablon Antigravity mekan görseli olmadan çalışır; parçalar saf Blender 3B Soft Touch stüdyo ışığıyla doğrudan 315 DPI tek kare PDF sayfasına yerleştirilir.</span>
         </div>
 
         <!-- ÜRETİM KONTROLLERİ -->
@@ -5194,7 +5194,7 @@ function updateCatalogTemplateActionState() {
       if (nonRoomBody) nonRoomBody.textContent = `Şu anda ${cfVariations.length} varyasyon var. 4+ varyasyon eklendiğinde 2. sayfada ${isBedroom ? 'Yatak Odası' : 'Mutfak'} sunum görseli otomatik açılır.`;
     } else if (t === 'A3') {
       if (nonRoomTitle) nonRoomTitle.textContent = '📐 Şablon A3 • Örnek Mekan Görselsiz Tek Sayfa';
-      if (nonRoomBody) nonRoomBody.textContent = 'Yalnızca 1. sayfa kapak varyasyonları Blender 3B + ComfyUI stüdyo ışığıyla yüksek kaliteli kare PDF olarak üretilir (Antigravity kullanmaz).';
+      if (nonRoomBody) nonRoomBody.textContent = 'Yalnızca 1. sayfa kapak varyasyonları saf Blender 3B Soft Touch ışığı ve 315 DPI baskı kalitesiyle kare PDF olarak üretilir (ComfyUI / Antigravity kullanmaz).';
     } else if (t === 'C2') {
       if (nonRoomTitle) nonRoomTitle.textContent = `📐 Şablon C2 • ${cfVariations.length}'li Sade Davlumbaz Sayfası (300×700 mm)`;
       if (nonRoomBody) nonRoomBody.textContent = 'Her davlumbaz modeline ayrı kod ve renk verin; örnek mutfak olmadan sade beyaz kare sayfada düzenli sıralanır.';
@@ -5212,7 +5212,7 @@ function updateCatalogTemplateActionState() {
       if (nonRoomBody) nonRoomBody.textContent = 'Camlı kapaklar boşluklu ve iç derinlik gölgeli olarak her birinin kendi kodu & rengiyle kare PDF olarak basılır.';
     } else {
       if (nonRoomTitle) nonRoomTitle.textContent = `📐 Şablon ${t} • Tek Sayfa Kare PDF`;
-      if (nonRoomBody) nonRoomBody.textContent = 'Eklediğiniz tüm parçalar Blender 3B + ComfyUI stüdyo ışığıyla üretilip tek kare sayfaya yerleştirilir (Antigravity kotası harcamaz).';
+      if (nonRoomBody) nonRoomBody.textContent = 'Eklediğiniz tüm parçalar saf Blender 3B Soft Touch stüdyo ışığıyla üretilip 315 DPI tek kare sayfaya yerleştirilir (ComfyUI / Antigravity kotası harcamaz).';
     }
   }
 
@@ -5670,7 +5670,7 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
       ? 'Mevcut renderlardan kare PDF yenileniyor (~2 sn)...\n'
       : (previewOnly
         ? `Şablon ${form.templateType} 1. sayfa 3B önizleme & kare PDF başlatılıyor...\n`
-        : `Şablon ${form.templateType} yüksek kalite üretim (Blender 3B + ComfyUI GPU + Kare PDF) başlatılıyor...\n`);
+        : `Şablon ${form.templateType} yüksek kalite üretim (Saf Blender 3B Soft Touch + 315 DPI Kare PDF) başlatılıyor...\n`);
   }
 
   try {

@@ -1073,7 +1073,7 @@ def _composite_single_piece_relight(
 def _detect_enclosed_glass_holes(alpha_img: Image.Image) -> np.ndarray:
     """Kapak alfa silüeti içindeki kapalı cam pencere boşluklarını (1/4/6/8 cam) dış beyaz fondan otomatik ayırır."""
     w, h = alpha_img.size
-    work_long = 480
+    work_long = 720
     if w >= h:
         ww = work_long
         wh = max(64, int(round(work_long * (h / max(1, w)))))
@@ -1149,77 +1149,72 @@ def apply_page1_3d_studio_shadows(
     px_unit = max(1.0, w / 1000.0)
     hole_mask = _detect_enclosed_glass_holes(alpha_img)
     outer_mask = 1.0 - hole_mask
-    shadow_tone = np.array([[[24.0, 28.0, 35.0]]], dtype=np.float32)
+    # Saf nötr stüdyo gölge tonu (maviye kaçmayan temiz kağıt gölgesi)
+    shadow_tone = np.array([[[28.0, 30.0, 34.0]]], dtype=np.float32)
 
     # 1. Dış Sayfa (#FFFFFF) — 3 Katmanlı Fiziksel 3B Stüdyo Gölgesi
-    ao_edge = (np.asarray(alpha_img.filter(ImageFilter.GaussianBlur(radius=2.2 * px_unit)), dtype=np.float32) / 255.0) * 0.055
+    ao_edge = (np.asarray(alpha_img.filter(ImageFilter.GaussianBlur(radius=2.0 * px_unit)), dtype=np.float32) / 255.0) * 0.045
     t1_contact = (
         np.asarray(
-            ImageChops.offset(alpha_img, int(round(2.2 * px_unit)), int(round(3.2 * px_unit))).filter(
-                ImageFilter.GaussianBlur(radius=2.5 * px_unit)
+            ImageChops.offset(alpha_img, int(round(2.0 * px_unit)), int(round(2.8 * px_unit))).filter(
+                ImageFilter.GaussianBlur(radius=2.4 * px_unit)
             ),
             dtype=np.float32,
         )
         / 255.0
-    ) * 0.25
+    ) * 0.22
     t2_mid = (
         np.asarray(
-            ImageChops.offset(alpha_img, int(round(8.0 * px_unit)), int(round(11.0 * px_unit))).filter(
-                ImageFilter.GaussianBlur(radius=9.5 * px_unit)
+            ImageChops.offset(alpha_img, int(round(7.5 * px_unit)), int(round(10.0 * px_unit))).filter(
+                ImageFilter.GaussianBlur(radius=9.0 * px_unit)
             ),
             dtype=np.float32,
         )
         / 255.0
-    ) * 0.165
+    ) * 0.145
     t3_penumbra = (
         np.asarray(
-            ImageChops.offset(alpha_img, int(round(15.0 * px_unit)), int(round(20.0 * px_unit))).filter(
-                ImageFilter.GaussianBlur(radius=22.0 * px_unit)
+            ImageChops.offset(alpha_img, int(round(14.0 * px_unit)), int(round(18.5 * px_unit))).filter(
+                ImageFilter.GaussianBlur(radius=20.0 * px_unit)
             ),
             dtype=np.float32,
         )
         / 255.0
-    ) * 0.088
+    ) * 0.075
 
     outer_sh = np.clip(
         1.0 - (1.0 - ao_edge) * (1.0 - t1_contact) * (1.0 - t2_mid) * (1.0 - t3_penumbra),
         0.0,
-        0.36,
+        0.32,
     )[..., None]
     outer_sh = np.where(outer_sh < 0.004, 0.0, outer_sh)
     outer_bg = 255.0 * (1.0 - outer_sh) + shadow_tone * outer_sh
 
-    # 2. Camlı Kapak Boşluk İçi — 18mm Kasa Derinlik Gölgesi + Çok Hafif Nötr Mimari Cam Yansıması
+    # 2. Camlı Kapak Boşluk İçi — Saf Beyaz Kağıt Zemin + Yalnızca Çok Hafif Nötr 18mm İç Çerçeve Düşme Gölgesi
+    # (Yapay mavi cam tonu ve diyagonal parlama şeridi kaldırıldı)
     if np.any(hole_mask > 0.01):
         in_tight = (
             np.asarray(
-                ImageChops.offset(alpha_img, int(round(3.0 * px_unit)), int(round(4.0 * px_unit))).filter(
-                    ImageFilter.GaussianBlur(radius=3.0 * px_unit)
+                ImageChops.offset(alpha_img, int(round(2.0 * px_unit)), int(round(2.8 * px_unit))).filter(
+                    ImageFilter.GaussianBlur(radius=2.4 * px_unit)
                 ),
                 dtype=np.float32,
             )
             / 255.0
-        ) * 0.24
+        ) * 0.15
         in_depth = (
             np.asarray(
-                ImageChops.offset(alpha_img, int(round(8.5 * px_unit)), int(round(11.5 * px_unit))).filter(
-                    ImageFilter.GaussianBlur(radius=9.5 * px_unit)
+                ImageChops.offset(alpha_img, int(round(6.0 * px_unit)), int(round(8.2 * px_unit))).filter(
+                    ImageFilter.GaussianBlur(radius=7.5 * px_unit)
                 ),
                 dtype=np.float32,
             )
             / 255.0
-        ) * 0.13
-        in_ao = (np.asarray(alpha_img.filter(ImageFilter.GaussianBlur(radius=5.0 * px_unit)), dtype=np.float32) / 255.0) * 0.065
-        hole_sh = np.clip(1.0 - (1.0 - in_tight) * (1.0 - in_depth) * (1.0 - in_ao), 0.0, 0.34)[..., None]
-
-        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-        diag = (xx / max(1.0, float(w)) + yy / max(1.0, float(h))) * 0.5
-        sheen = np.exp(-((diag - 0.38) ** 2) / 0.025) * 4.5
-        glass_base = np.empty((h, w, 3), dtype=np.float32)
-        glass_base[..., 0] = np.clip(246.0 + sheen, 0.0, 255.0)
-        glass_base[..., 1] = np.clip(248.5 + sheen, 0.0, 255.0)
-        glass_base[..., 2] = np.clip(250.5 + sheen, 0.0, 255.0)
-        hole_bg = glass_base * (1.0 - hole_sh) + shadow_tone * hole_sh
+        ) * 0.08
+        in_ao = (np.asarray(alpha_img.filter(ImageFilter.GaussianBlur(radius=3.8 * px_unit)), dtype=np.float32) / 255.0) * 0.035
+        hole_sh = np.clip(1.0 - (1.0 - in_tight) * (1.0 - in_depth) * (1.0 - in_ao), 0.0, 0.21)[..., None]
+        hole_sh = np.where(hole_sh < 0.004, 0.0, hole_sh)
+        hole_bg = 255.0 * (1.0 - hole_sh) + shadow_tone * hole_sh
         bg_final = outer_bg * outer_mask + hole_bg * hole_mask
     else:
         bg_final = outer_bg

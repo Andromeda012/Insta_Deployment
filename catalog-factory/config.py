@@ -235,7 +235,7 @@ STUDIO_RENDER_SETTINGS = {
     "piece_max_px": int(os.environ.get("BLENDER_PIECE_MAX_PX", "2400")),
     "samples": int(os.environ.get("BLENDER_STUDIO_SAMPLES", "512")),
     "preview_samples": int(os.environ.get("BLENDER_PREVIEW_SAMPLES", "128")),
-    "camera_lens_mm": float(os.environ.get("BLENDER_CAMERA_LENS_MM", "80.0")),
+    "camera_lens_mm": float(os.environ.get("BLENDER_CAMERA_LENS_MM", "135.0")),
     "engine": os.environ.get("BLENDER_ENGINE", "CYCLES"),
 }
 
@@ -338,6 +338,9 @@ COMFY_CONFIG = {
 
 COMFY_PRINT_ENHANCE_CONFIG = {
     "enable": os.environ.get("CATALOG_COMFY_ENHANCE", "1").strip() != "0",
+    # Sayfa 1 %100 saf Blender Cycles + deterministik 3B gölge ve 315 DPI dizgi ile üretilir (ComfyUI kapalı)
+    "enable_page1_relight": os.environ.get("CATALOG_COMFY_PAGE1_RELIGHT", "0").strip() == "1",
+    "enable_page1_upscale": os.environ.get("CATALOG_COMFY_PAGE1_UPSCALE", "0").strip() == "1",
     "server_url": os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/"),
     "relight_denoise": float(os.environ.get("COMFY_RELIGHT_DENOISE", "0.22")),
     "relight_steps": int(os.environ.get("COMFY_RELIGHT_STEPS", "14")),

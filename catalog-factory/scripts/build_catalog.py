@@ -2227,8 +2227,9 @@ def render_page1_textless_for_comfy(
     series_json_path: Path,
     out_dir: Path,
     prefer_lit_pieces: bool = False,
+    target_px: int | None = None,
 ) -> tuple[Path, Path]:
-    """ComfyUI stüdyo ışık/gölge katmanı için 1. Sayfanın yazısız salt-model beyaz fon ve şeffaf alfa silüetini üretir."""
+    """Sayfa 1'in yazısız salt-model beyaz fon ve şeffaf alfa silüetini doğrudan baskı çözünürlüğünde (~315 DPI / 2600px) üretir."""
     meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
     meta = enrich_items_with_slot_proportions(meta, out_dir=out_dir)
     try:
@@ -2247,6 +2248,9 @@ def render_page1_textless_for_comfy(
     alpha_png = out_dir / "page1_models_alpha.png"
     html_path.write_text(html_str, encoding="utf-8")
     px_sz = int(CATALOG_PAGE_MM["px_at_96dpi"])
+    eff_target_px = int(target_px or COMFY_PRINT_ENHANCE_CONFIG.get("print_target_px", 2600))
+    # 210mm @ 96dpi = 793.7008px -> ~3.2758x ile doğrudan ~2600x2600px (314.5 DPI) saf piksel çıktı
+    dsf = round(max(3.0, min(4.2, float(eff_target_px) / 793.7008)), 4)
 
     with sync_playwright() as p:
         try:
@@ -2254,7 +2258,7 @@ def render_page1_textless_for_comfy(
         except Exception:
             browser = p.chromium.launch(channel="msedge", headless=True)
         try:
-            page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=3)
+            page = browser.new_page(viewport={"width": px_sz, "height": px_sz}, device_scale_factor=dsf)
             page.goto(html_path.resolve().as_uri(), wait_until="load")
             page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
             page.locator("#page-left").screenshot(path=str(models_png))
@@ -2266,7 +2270,7 @@ def render_page1_textless_for_comfy(
         finally:
             browser.close()
 
-    print(f"[CatalogPDF] Yazısız 1. Sayfa model katmanı hazır: {models_png.name}, {alpha_png.name}")
+    print(f"[CatalogPDF] Yazısız 1. Sayfa 315 DPI model katmanı hazır ({dsf:.2f}x): {models_png.name}, {alpha_png.name}")
     return models_png, alpha_png
 
 
