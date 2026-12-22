@@ -2972,6 +2972,12 @@ async function handleB2CPublicCatalog(req, res) {
     + independentProducts.filter(p => p.model_3d_url && !model3dBySlug.has(p.slug)).length;
 
   const turnstileSiteKey = String(cmsMap.genel?.guvenlik?.turnstile_site_key || process.env.TURNSTILE_SITE_KEY || '').trim();
+  const marketingCfg = {
+    ga_measurement_id: String(cmsMap.genel?.pazarlama?.ga_measurement_id || process.env.GA_MEASUREMENT_ID || '').trim(),
+    meta_pixel_id: String(cmsMap.genel?.pazarlama?.meta_pixel_id || process.env.META_PIXEL_ID || '').trim(),
+    pinterest_tag_id: String(cmsMap.genel?.pazarlama?.pinterest_tag_id || process.env.PINTEREST_TAG_ID || '').trim(),
+    pinterest_domain_verify: String(cmsMap.genel?.pazarlama?.pinterest_domain_verify || process.env.PINTEREST_DOMAIN_VERIFY || '').trim()
+  };
 
   return res.status(200).json({
     ok: true,
@@ -2988,6 +2994,7 @@ async function handleB2CPublicCatalog(req, res) {
       turnstile_enabled: Boolean(turnstileSiteKey),
       turnstile_site_key: turnstileSiteKey
     },
+    marketing: marketingCfg,
     cms: cmsMap,
     collections: sortedCollections,
     products: independentProducts,

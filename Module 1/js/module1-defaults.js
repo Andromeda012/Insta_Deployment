@@ -409,6 +409,12 @@
     guvenlik: {
       turnstile_site_key: ''
     },
+    pazarlama: {
+      ga_measurement_id: '',
+      meta_pixel_id: '',
+      pinterest_tag_id: '',
+      pinterest_domain_verify: ''
+    },
     nav_cta: { yazi: 'Teklif Al', link: '/koleksiyon.html' },
     topbar: { metin: '✦ Kahve Köşesi & Dolap Koleksiyonları | 🛠️ Ölçüye Özel Atölye Üretimi | 🚛 Türkiye Geneli Güvenli Sevkiyat', aktif: true },
     footer: {

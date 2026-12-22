@@ -1416,6 +1416,18 @@
             Bu anahtar web sitesindeki tüm teklif ve iletişim formlarında doğrulama kutusunu otomatik aktif eder. Gizli <code>TURNSTILE_SECRET_KEY</code> değeri güvenlik gereği yalnızca Vercel Environment Variables bölümüne eklenmelidir.
           </div>
         </div>
+        <div class="m1-subcard" style="margin-top:10px;">
+          <strong style="color:var(--gold);display:block;margin-bottom:6px;font-size:13.5px;">📣 SEO, Reklam Pikselleri &amp; Pinterest Doğrulama (Çerez Onayına Bağlı)</strong>
+          <div class="form-grid" style="margin-bottom:6px;">
+            <div class="form-group"><label>Google Analytics / Ads (G- / AW- ID)</label><input type="text" class="form-control" id="ge_ga_id" value="${esc(g.pazarlama?.ga_measurement_id || '')}" placeholder="Örn. G-XXXXXXXXXX"></div>
+            <div class="form-group"><label>Meta (Instagram / Facebook) Pixel ID</label><input type="text" class="form-control" id="ge_meta_pixel_id" value="${esc(g.pazarlama?.meta_pixel_id || '')}" placeholder="Örn. 123456789012345"></div>
+            <div class="form-group"><label>Pinterest Tag ID</label><input type="text" class="form-control" id="ge_pinterest_tag_id" value="${esc(g.pazarlama?.pinterest_tag_id || '')}" placeholder="Örn. 2612345678901"></div>
+            <div class="form-group"><label>Pinterest Domain Doğrulama Kodu (p:domain_verify)</label><input type="text" class="form-control" id="ge_pinterest_verify" value="${esc(g.pazarlama?.pinterest_domain_verify || '')}" placeholder="Pinterest Business HTML Meta content değeri"></div>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);line-height:1.5;">
+            Buraya girilen takip kodları ziyaretçi web sitesindeki <strong>KVKK Çerez Onayı</strong> kutusunda izin verdiğinde otomatik çalıştırılır.
+          </div>
+        </div>
 
         <hr class="m1-sep">
         <div class="admin-card-title" style="font-size:15px;margin-bottom:12px;">3. Hızlı İletişim Kartları, Atölye Bilgi Kartı & Çalışma Saatleri</div>
@@ -2197,6 +2209,13 @@
       g.guvenlik = {
         ...(g.guvenlik || {}),
         turnstile_site_key: document.getElementById('ge_turnstile_site_key')?.value?.trim() || '',
+      };
+      g.pazarlama = {
+        ...(g.pazarlama || {}),
+        ga_measurement_id: document.getElementById('ge_ga_id')?.value?.trim() || '',
+        meta_pixel_id: document.getElementById('ge_meta_pixel_id')?.value?.trim() || '',
+        pinterest_tag_id: document.getElementById('ge_pinterest_tag_id')?.value?.trim() || '',
+        pinterest_domain_verify: document.getElementById('ge_pinterest_verify')?.value?.trim() || '',
       };
 
       il.tiles = {
