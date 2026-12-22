@@ -453,6 +453,7 @@ export async function claimCustomerAccount({ clerkUserId, phone, email, fullName
             normPhone,
             cleanEmail,
             cleanName,
+            cleanRef,
         });
     }
 
@@ -461,7 +462,18 @@ export async function claimCustomerAccount({ clerkUserId, phone, email, fullName
     }
 
     let existing = Array.isArray(byClerkRes.data) && byClerkRes.data[0] ? byClerkRes.data[0] : null;
-    const byPhone = Array.isArray(byPhoneRes.data) && byPhoneRes.data[0] ? byPhoneRes.data[0] : null;
+    let byPhone = Array.isArray(byPhoneRes.data) && byPhoneRes.data[0] ? byPhoneRes.data[0] : null;
+    if (!byPhone && normPhone) {
+        const last10 = normPhone.replace(/\D/g, '').slice(-10);
+        if (last10.length === 10) {
+            const altPhoneRes = await supabaseRest(
+                `/rest/v1/customers?phone=ilike.*${encodeURIComponent(last10)}&select=*&order=created_at.asc&limit=1`
+            );
+            if (altPhoneRes.ok && Array.isArray(altPhoneRes.data) && altPhoneRes.data[0]) {
+                byPhone = altPhoneRes.data[0];
+            }
+        }
+    }
     const emailRows = Array.isArray(byEmailRes.data) ? byEmailRes.data : [];
     const byEmail = emailRows.find((c) => !c.clerk_user_id) || emailRows[0] || null;
 
@@ -604,14 +616,25 @@ export async function claimCustomerAccount({ clerkUserId, phone, email, fullName
     };
 }
 
-async function claimCustomerAccountFallback({ clerkUserId, normPhone, cleanEmail, cleanName }) {
+async function claimCustomerAccountFallback({ clerkUserId, normPhone, cleanEmail, cleanName, cleanRef }) {
     const store = await readFallbackStore();
     const nowIso = new Date().toISOString();
 
     let existing = store.customers.find((c) => c.clerk_user_id === clerkUserId) || null;
-    const byPhone = normPhone ? store.customers.find((c) => c.phone === normPhone) || null : null;
+    const last10 = normPhone ? normPhone.replace(/\D/g, '').slice(-10) : '';
+    const byPhone = normPhone
+        ? (
+            store.customers.find((c) => c.phone === normPhone) ||
+            (last10.length === 10 ? store.customers.find((c) => String(c.phone || '').replace(/\D/g, '').endsWith(last10)) : null) ||
+            null
+          )
+        : null;
+    const refLead = cleanRef
+        ? store.leads.find((l) => String(l.reference_code || '').toUpperCase() === cleanRef)
+        : null;
+    const byRef = refLead ? (store.customers.find((c) => c.id === refLead.customer_id) || null) : null;
     const byEmail =
-        !byPhone && cleanEmail
+        !byPhone && !byRef && cleanEmail
             ? store.customers.find(
                   (c) => String(c.email || '').toLowerCase() === cleanEmail && !c.clerk_user_id
               ) ||
@@ -623,15 +646,17 @@ async function claimCustomerAccountFallback({ clerkUserId, normPhone, cleanEmail
     let target = existing;
 
     if (existing) {
-        if (byPhone && byPhone.id !== existing.id && !byPhone.clerk_user_id) {
+        const orphanCandidate = byPhone || byRef;
+        if (orphanCandidate && orphanCandidate.id !== existing.id && !orphanCandidate.clerk_user_id) {
             store.leads.forEach((l) => {
-                if (l.customer_id === byPhone.id) l.customer_id = existing.id;
+                if (l.customer_id === orphanCandidate.id) l.customer_id = existing.id;
             });
-            store.customers = store.customers.filter((c) => c.id !== byPhone.id);
+            store.customers = store.customers.filter((c) => c.id !== orphanCandidate.id);
             claimedNow = true;
         }
         if (cleanName && !existing.full_name) existing.full_name = cleanName;
         if (cleanEmail && !existing.email) existing.email = cleanEmail;
+        if (normPhone && (!existing.phone || String(existing.phone).startsWith('clerk:'))) existing.phone = normPhone;
         existing.updated_at = nowIso;
     } else if (byPhone && !byPhone.clerk_user_id) {
         byPhone.clerk_user_id = clerkUserId;
@@ -639,6 +664,13 @@ async function claimCustomerAccountFallback({ clerkUserId, normPhone, cleanEmail
         if (cleanName && !byPhone.full_name) byPhone.full_name = cleanName;
         byPhone.updated_at = nowIso;
         target = byPhone;
+        claimedNow = true;
+    } else if (byRef && !byRef.clerk_user_id) {
+        byRef.clerk_user_id = clerkUserId;
+        if (cleanEmail && !byRef.email) byRef.email = cleanEmail;
+        if (cleanName && !byRef.full_name) byRef.full_name = cleanName;
+        byRef.updated_at = nowIso;
+        target = byRef;
         claimedNow = true;
     } else if (byEmail && !byEmail.clerk_user_id) {
         byEmail.clerk_user_id = clerkUserId;
