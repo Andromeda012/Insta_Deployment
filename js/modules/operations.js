@@ -40,8 +40,8 @@ export function renderOperationsModule() {
                     </div>
                     <div class="card metric-card" style="background:#111B2E; border:1px solid rgba(168,85,247,0.28); border-radius:14px; padding:18px 20px;">
                         <div style="font-size:11px; font-weight:800; color:#94A3B8; text-transform:uppercase; margin-bottom:6px;">Clerk Yetkili Personel</div>
-                        <div style="font-size:26px; font-weight:900; color:#C084FC;">${clerk?.memberCount ?? 0} <span style="font-size:13px; color:#E9D5FF;">Üye</span></div>
-                        <div style="font-size:12px; color:#CBD5E1; margin-top:4px;">5 Departman RBAC • Svix Webhook Aktif</div>
+                        <div style="font-size:26px; font-weight:900; color:#C084FC;">${clerk?.memberCount ?? 0} <span style="font-size:13px; color:#E9D5FF;">/ ${clerk?.maxAllowedMemberships ?? 20} Koltuk</span></div>
+                        <div style="font-size:12px; color:#CBD5E1; margin-top:4px;">Clerk Native RBAC + Metadata • Svix Webhook Aktif</div>
                     </div>
                     <div class="card metric-card" style="background:#111B2E; border:1px solid rgba(250,204,21,0.28); border-radius:14px; padding:18px 20px;">
                         <div style="font-size:11px; font-weight:800; color:#94A3B8; text-transform:uppercase; margin-bottom:6px;">Sentry 24s Açık Hata</div>
@@ -60,7 +60,7 @@ export function renderOperationsModule() {
                         </div>
                         <div style="font-size:12px;color:#cbd5e1;line-height:1.55;">
                             <div>Kurum: <strong>${clerk?.orgName || 'Global Kapak Mobilya'}</strong></div>
-                            <div>Org Üyeleri: <strong>${clerk?.memberCount ?? 0}</strong> • Roller: admin, factory, sales, social_media, viewer</div>
+                            <div>Org Koltukları: <strong>${clerk?.memberCount ?? 0} / ${clerk?.maxAllowedMemberships ?? 20} Üye</strong> • Bekleyen Davet: <strong>${clerk?.pendingInvitationsCount ?? 0}</strong></div>
                             <div>Senkron: <code>/api/webhooks/clerk</code> (Svix HMAC)</div>
                         </div>
                     </div>
@@ -183,7 +183,7 @@ export function renderOperationsModule() {
             category: 'KİMLİK DOĞRULAMA & YETKİLENDİRME',
             status: '🟢 Canlı & Aktif',
             statusColor: '#34D399',
-            desc: 'Tek canlı Production uygulaması ile hem ERP (erp.globalkapakmobilya.com) hem Vitrin (beta.globalkapakmobilya.com) oturumlarını yönetir. ERP erişimi Global Kapak Mobilya organizasyon üyeliği (orgId) ve 5 departmanlı publicMetadata.department (admin, factory, sales, social_media, viewer) ile korunur.',
+            desc: 'Tek canlı Production uygulaması ile hem ERP (erp.globalkapakmobilya.com) hem Vitrin (beta.globalkapakmobilya.com) oturumlarını yönetir. ERP erişimi Global Kapak Mobilya organizasyonu (20 koltuk kapasitesi), Clerk Native Rolleri (org:admin, org:factory, org:sales, org:social_media, org:viewer) ve eşlenik publicMetadata.department katmanı ile korunur.',
             endpoint: 'clerk.globalkapakmobilya.com • /api/webhooks/clerk (Svix)',
             protocol: '@clerk/clerk-js@6 + @clerk/ui@1 • JWT RS256 / JWKS',
             replaced: 'Eski Supabase Auth tamamen devre dışı bırakıldı'

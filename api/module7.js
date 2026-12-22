@@ -21,6 +21,7 @@ import {
 } from './_lib/crm.js';
 import { createR2PresignedUrl, extractR2KeyFromUrl, getR2PublicUrl, uploadBufferToR2 } from './_lib/r2-storage.js';
 import { fetchInfraHealthSnapshot, fetchPostHogAnalyticsSummary } from './_lib/observability.js';
+import { handleClerkOrgAdmin } from './_lib/clerk-admin.js';
 import { analyzeHeroWithGeminiVision, buildGeometricFocalPlan } from '../Sunucu/publisher/lib/ai-focal-planner.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
@@ -3012,6 +3013,7 @@ export default async function handler(req, res) {
     const action = actionOf(req);
     if (action === 'clerk-webhook') return await handleClerkWebhookRequest(req, res);
     if (action === 'clerk-session') return await handleClerkSession(req, res);
+    if (action === 'clerk-org') return await handleClerkOrgAdmin(req, res);
     if (action === 'b2c-lazy-quote') return await handleB2CLazyQuote(req, res);
     if (action === 'b2c-claim-leads') return await handleB2CClaimLeads(req, res);
     if (action === 'b2c-my-leads') return await handleB2CMyLeads(req, res);

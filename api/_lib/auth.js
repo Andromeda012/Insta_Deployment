@@ -24,7 +24,7 @@ const CLERK_WEBHOOK_SECRET = (
   ''
 ).trim();
 
-const GLOBAL_KAPAK_ORG_ID = (
+export const GLOBAL_KAPAK_ORG_ID = (
   process.env.CLERK_ORG_ID ||
   'org_3MQEn3zykDenqO7WuKDpWfKDInY'
 ).trim();
@@ -101,7 +101,15 @@ export function normalizeDepartment(rawDept, orgRole = '') {
   const d = String(rawDept || '').toLowerCase().trim();
   const r = String(orgRole || '').toLowerCase().trim();
 
-  if (r === 'org:admin' || r === 'admin' || d === 'admin') return 'admin';
+  // 1. Öncelik: Gerçek Clerk Organizasyon Rolleri (org:factory, org:sales vb.)
+  if (r === 'org:admin' || r === 'admin') return 'admin';
+  if (r === 'org:factory' || r === 'org:mrp_manager' || r === 'org:production' || r === 'org:production_manager') return 'factory';
+  if (r === 'org:sales' || r === 'org:crm_sales' || r === 'org:crm') return 'sales';
+  if (r === 'org:social_media' || r === 'org:social_operator' || r === 'org:social' || r === 'org:content_manager') return 'social_media';
+  if (r === 'org:viewer' || r === 'org:read_only' || r === 'org:readonly') return 'viewer';
+
+  // 2. Fallback: Geriye dönük uyumluluk için metadata.department alanı (ör. orgRole === 'org:member' iken)
+  if (d === 'admin') return 'admin';
   if (d === 'factory' || d === 'mrp_manager' || d === 'mrp' || d === 'production' || d === 'production_manager') return 'factory';
   if (d === 'sales' || d === 'crm_sales' || d === 'crm') return 'sales';
   if (d === 'social_media' || d === 'social_operator' || d === 'social' || d === 'content_manager') return 'social_media';
@@ -113,6 +121,11 @@ export function normalizeDepartment(rawDept, orgRole = '') {
 let cachedJwks = null;
 let cachedJwksAt = 0;
 const userProfileCache = new Map();
+
+export function invalidateClerkUserCache(clerkUserId) {
+  if (clerkUserId) userProfileCache.delete(String(clerkUserId));
+  else userProfileCache.clear();
+}
 
 async function getClerkJwks() {
   if (cachedJwks && (Date.now() - cachedJwksAt) < 10 * 60 * 1000) {
@@ -226,6 +239,8 @@ export async function fetchClerkUserAndOrgFromApi(clerkUserId) {
     fullName,
     avatarUrl: userObj.image_url || '',
     publicMetadata: userObj.public_metadata || {},
+    orgMembershipMetadata: targetMem?.public_metadata || {},
+    orgPermissions: Array.isArray(targetMem?.permissions) ? targetMem.permissions : [],
     orgId: targetMem?.organization?.id || '',
     orgName: targetMem?.organization?.name || '',
     orgSlug: targetMem?.organization?.slug || '',
@@ -267,7 +282,10 @@ export async function resolveClerkAuthContext(req) {
 
   const orgId = apiProfile?.orgId || claimOrgId || '';
   const orgRole = apiProfile?.orgRole || claimOrgRole || '';
-  const rawDepartment = apiProfile?.publicMetadata?.department || claimDept || '';
+  const orgPermissions = Array.isArray(apiProfile?.orgPermissions)
+    ? apiProfile.orgPermissions
+    : (Array.isArray(claims.org_permissions) ? claims.org_permissions : (Array.isArray(claims.o?.per) ? claims.o.per : []));
+  const rawDepartment = apiProfile?.orgMembershipMetadata?.department || apiProfile?.publicMetadata?.department || claimDept || '';
   const department = normalizeDepartment(rawDepartment, orgRole);
   const isOrganizationMember = Boolean(orgId && (!GLOBAL_KAPAK_ORG_ID || orgId === GLOBAL_KAPAK_ORG_ID));
 
@@ -302,6 +320,7 @@ export async function resolveClerkAuthContext(req) {
     orgId,
     orgName: apiProfile?.orgName || 'Global Kapak Mobilya',
     orgRole,
+    orgPermissions,
     isOrganizationMember,
     department: effectiveDept || (isStaffMember ? 'viewer' : 'b2c_customer'),
     departmentLabel: isStaffMember ? deptConfig.label : 'B2C Müşteri',
@@ -635,6 +654,10 @@ export async function handleClerkWebhookRequest(req, res) {
     const fullProfile = await fetchClerkUserAndOrgFromApi(clerkUserId);
 
     if (fullProfile?.isOrganizationMember || pubMeta.department || pubMeta.role === 'admin' || pubMeta.role === 'staff') {
+      const resolvedDept = normalizeDepartment(
+        pubMeta.department || fullProfile?.orgMembershipMetadata?.department || (pubMeta.role === 'admin' ? 'admin' : ''),
+        fullProfile?.orgRole
+      ) || 'viewer';
       const syncedErp = await syncErpUserToSupabase({
         clerk_user_id: clerkUserId,
         email: primaryEmail,
@@ -643,9 +666,10 @@ export async function handleClerkWebhookRequest(req, res) {
         avatar_url: data.image_url || '',
         org_id: fullProfile?.orgId || GLOBAL_KAPAK_ORG_ID,
         org_slug: fullProfile?.orgSlug || 'global-kapak-mobilya',
-        org_role: fullProfile?.orgRole || 'org:member',
-        department: pubMeta.department || (pubMeta.role === 'admin' ? 'admin' : 'viewer'),
-        public_metadata: pubMeta
+        org_role: fullProfile?.orgRole || (resolvedDept === 'admin' ? 'org:admin' : 'org:member'),
+        department: resolvedDept,
+        public_metadata: { ...pubMeta, department: resolvedDept },
+        is_active: true
       });
       return res.status(200).json({ ok: true, event: eventType, target: 'erp_users', user: syncedErp });
     } else {
@@ -683,7 +707,10 @@ export async function handleClerkWebhookRequest(req, res) {
     const orgRole = data.role || 'org:member';
 
     const fullProfile = await fetchClerkUserAndOrgFromApi(clerkUserId);
-    const dept = fullProfile?.publicMetadata?.department || (orgRole === 'org:admin' ? 'admin' : 'viewer');
+    const dept = normalizeDepartment(
+      data.public_metadata?.department || fullProfile?.orgMembershipMetadata?.department || fullProfile?.publicMetadata?.department,
+      orgRole
+    ) || 'viewer';
 
     const syncedErp = await syncErpUserToSupabase({
       clerk_user_id: clerkUserId,
@@ -695,10 +722,28 @@ export async function handleClerkWebhookRequest(req, res) {
       org_slug: orgSlug,
       org_role: orgRole,
       department: dept,
-      public_metadata: fullProfile?.publicMetadata || { department: dept }
+      public_metadata: { ...(fullProfile?.publicMetadata || {}), department: dept },
+      is_active: true
     });
 
     return res.status(200).json({ ok: true, event: eventType, target: 'erp_users', user: syncedErp });
+  }
+
+  if (eventType === 'organizationMembership.deleted') {
+    const clerkUserId = data.public_user_data?.user_id || data.user_id;
+    if (clerkUserId) {
+      invalidateClerkUserCache(clerkUserId);
+      await syncErpUserToSupabase({
+        clerk_user_id: clerkUserId,
+        username: data.public_user_data?.identifier || '',
+        org_id: data.organization?.id || GLOBAL_KAPAK_ORG_ID,
+        org_slug: data.organization?.slug || 'global-kapak-mobilya',
+        org_role: 'removed',
+        department: 'viewer',
+        is_active: false
+      }).catch(() => {});
+    }
+    return res.status(200).json({ ok: true, event: eventType, target: 'erp_users', deactivated: Boolean(clerkUserId) });
   }
 
   return res.status(200).json({ ok: true, event: eventType, ignored: true });

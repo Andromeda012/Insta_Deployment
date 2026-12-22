@@ -7,6 +7,7 @@
     { "source": "/r2/:key*", "destination": "/api/module8?action=r2-media&key=:key*" },
     { "source": "/api/webhooks/clerk", "destination": "/api/module7?action=clerk-webhook" },
     { "source": "/api/clerk-session", "destination": "/api/module7?action=clerk-session" },
+    { "source": "/api/clerk-org", "destination": "/api/module7?action=clerk-org" },
     { "source": "/api/b2c-lazy-quote", "destination": "/api/module7?action=b2c-lazy-quote" },
     { "source": "/api/b2c-claim-leads", "destination": "/api/module7?action=b2c-claim-leads" },
     { "source": "/api/b2c-my-leads", "destination": "/api/module7?action=b2c-my-leads" },

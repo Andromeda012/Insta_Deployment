@@ -67,10 +67,15 @@ let fetchInterceptorInstalled = false;
 export function normalizeDepartment(rawDept, orgRole = '') {
   const d = String(rawDept || '').toLowerCase().trim();
   const r = String(orgRole || '').toLowerCase().trim();
-  if (r === 'org:admin' || r === 'admin' || d === 'admin') return 'admin';
-  if (d === 'factory' || d === 'mrp_manager' || d === 'mrp' || d === 'production') return 'factory';
+  if (r === 'org:admin' || r === 'admin') return 'admin';
+  if (r === 'org:factory' || r === 'org:mrp_manager' || r === 'org:production') return 'factory';
+  if (r === 'org:sales' || r === 'org:crm_sales' || r === 'org:crm') return 'sales';
+  if (r === 'org:social_media' || r === 'org:social_operator' || r === 'org:social') return 'social_media';
+  if (r === 'org:viewer' || r === 'org:read_only' || r === 'org:readonly') return 'viewer';
+  if (d === 'admin') return 'admin';
+  if (d === 'factory' || d === 'mrp_manager' || d === 'mrp' || d === 'production' || d === 'production_manager') return 'factory';
   if (d === 'sales' || d === 'crm_sales' || d === 'crm') return 'sales';
-  if (d === 'social_media' || d === 'social_operator' || d === 'social') return 'social_media';
+  if (d === 'social_media' || d === 'social_operator' || d === 'social' || d === 'content_manager') return 'social_media';
   if (d === 'viewer' || d === 'read_only' || d === 'readonly') return 'viewer';
   return '';
 }
@@ -407,13 +412,15 @@ export async function initializeCentralAuth() {
         return false;
       }
 
-      // KURAL 2: publicMetadata.department bazlı departman ve yetki profili oluştur
+      // KURAL 2: Clerk Native Org Role (org:admin, org:factory vb.) + publicMetadata.department uyumu
       const rawDept = serverUser?.department
+        || orgMem?.publicMetadata?.department
         || clerk.user.publicMetadata?.department
         || clerk.session?.publicUserData?.publicMetadata?.department
         || '';
       const department = normalizeDepartment(rawDept, resolvedOrgRole) || 'viewer';
       const deptCfg = getDepartmentConfig(department);
+      const effectiveBadge = (resolvedOrgRole && resolvedOrgRole !== 'org:member') ? resolvedOrgRole : deptCfg.badge;
 
       const primaryEmail = serverUser?.email
         || clerk.user.primaryEmailAddress?.emailAddress
@@ -431,10 +438,11 @@ export async function initializeCentralAuth() {
         fullName: displayName,
         orgId: resolvedOrgId,
         orgRole: resolvedOrgRole || 'org:member',
+        orgPermissions: Array.isArray(serverUser?.orgPermissions) ? serverUser.orgPermissions : (orgMem?.permissions || []),
         isOrganizationMember: true,
         department,
         departmentLabel: deptCfg.label,
-        departmentBadge: deptCfg.badge,
+        departmentBadge: effectiveBadge,
         canWrite: deptCfg.canWrite,
         allowedRoutes: deptCfg.allowedRoutes,
         defaultRoute: deptCfg.defaultRoute,

@@ -419,7 +419,16 @@ export async function fetchInfraHealthSnapshot() {
         const members = Array.isArray(memData?.data) ? memData.data : [];
         const deptDist = { admin: 0, factory: 0, sales: 0, social_media: 0, viewer: 0 };
         for (const m of members) {
-          const d = String(m?.public_user_data?.public_metadata?.department || m?.public_metadata?.department || (m?.role === 'org:admin' ? 'admin' : 'viewer')).toLowerCase();
+          const r = String(m?.role || '').toLowerCase().trim();
+          const md = String(m?.public_user_data?.public_metadata?.department || m?.public_metadata?.department || '').toLowerCase().trim();
+          const d = (
+            r === 'org:admin' ? 'admin'
+              : r === 'org:factory' ? 'factory'
+              : r === 'org:sales' ? 'sales'
+              : r === 'org:social_media' ? 'social_media'
+              : r === 'org:viewer' ? 'viewer'
+              : (md || 'viewer')
+          );
           if (deptDist[d] !== undefined) deptDist[d]++;
         }
         return {
@@ -428,7 +437,9 @@ export async function fetchInfraHealthSnapshot() {
           latencyMs: Date.now() - t,
           orgId: clerkOrgId,
           orgName: orgData?.name || 'Global Kapak Mobilya',
-          memberCount: members.length,
+          memberCount: Number(orgData?.members_count ?? members.length),
+          maxAllowedMemberships: Number(orgData?.max_allowed_memberships ?? 20),
+          pendingInvitationsCount: Number(orgData?.pending_invitations_count ?? 0),
           departments: deptDist,
           webhookEndpoint: '/api/webhooks/clerk',
           domains: ['erp.globalkapakmobilya.com', 'beta.globalkapakmobilya.com', 'kapak.globalkapakmobilya.com']
