@@ -126,16 +126,20 @@ function normalizeRawUnit(raw, idx = 0) {
     piece_slug: raw.piece_slug ? String(raw.piece_slug).trim().slice(0, 180) : '',
     piece_role: raw.piece_role ? String(raw.piece_role).trim().slice(0, 64) : '',
     custom_label: Boolean(raw.custom_label),
+    match_confidence: ['high', 'medium', 'low'].includes(String(raw.match_confidence || '').toLowerCase())
+      ? String(raw.match_confidence).toLowerCase()
+      : '',
+    match_reason: raw.match_reason ? String(raw.match_reason).trim().slice(0, 160) : '',
     present_in_hero: raw.present_in_hero !== false
   };
 }
 
 /**
- * Birbirine fiziksel olarak bitişik (arada açık duvar/kemer boşluğu olmayan) üniteleri
- * tek bir birleşik modül olarak birleştirir (örn. Palermo vitrinli tek bütün konsol).
- * Aralarında >= 1.4% net boşluk olan veya farklı explicit parçalara bağlı üniteleri ayrı tutar.
+ * Yalnızca gerçekten üst üste binen mükerrer kutuları (IoU > 0.55 veya >%72 iç içe geçme)
+ * eler; yan yana duran (aralarında ince dikiş/gölge olan iki aynı veya farklı) mobilyaları
+ * ASLA tek dev kutu haline getirmez!
  */
-function sanitizeAndMergeUnits(rawUnits = []) {
+function sanitizeAndMergeUnits(rawUnits = [], { allowGapMerge = false } = {}) {
   const cleaned = [];
   for (let i = 0; i < rawUnits.length; i++) {
     const u = normalizeRawUnit(rawUnits[i], i);
@@ -152,14 +156,27 @@ function sanitizeAndMergeUnits(rawUnits = []) {
       merged.push({ ...u });
       continue;
     }
+
+    const interX = Math.max(0, Math.min(prev.x2, u.x2) - Math.max(prev.x1, u.x1));
+    const interY = Math.max(0, Math.min(prev.y2, u.y2) - Math.max(prev.y1, u.y1));
+    const interArea = interX * interY;
+    const areaA = Math.max(0.0001, prev.width * prev.height);
+    const areaB = Math.max(0.0001, u.width * u.height);
+    const unionArea = Math.max(0.0001, areaA + areaB - interArea);
+    const iou = interArea / unionArea;
+    const containRatio = interArea / Math.min(areaA, areaB);
+
     const distinctBoundPieces =
       (prev.piece_index !== null && u.piece_index !== null && prev.piece_index !== u.piece_index) ||
       (prev.piece_slug && u.piece_slug && prev.piece_slug !== u.piece_slug);
+
+    const isTrueDuplicateOverlap = !distinctBoundPieces && (iou > 0.55 || containRatio > 0.72);
     const horizGap = u.x1 - prev.x2;
     const vertOverlap = Math.min(prev.y2, u.y2) - Math.max(prev.y1, u.y1);
     const minH = Math.min(prev.height, u.height);
-    // Aynı dikey bantta, farklı explícit alt ürünlere atanmamış ve yatay boşluk < %1.4 ise bitişik bütün mobilyadır
-    if (!distinctBoundPieces && horizGap < 0.014 && vertOverlap > minH * 0.45) {
+    const shouldLegacyGapMerge = allowGapMerge && !distinctBoundPieces && horizGap < 0.014 && vertOverlap > minH * 0.45;
+
+    if (isTrueDuplicateOverlap || shouldLegacyGapMerge) {
       const nx1 = Math.min(prev.x1, u.x1);
       const ny1 = Math.min(prev.y1, u.y1);
       const nx2 = Math.max(prev.x2, u.x2);
@@ -175,6 +192,7 @@ function sanitizeAndMergeUnits(rawUnits = []) {
       if (prev.piece_index === null && u.piece_index !== null) prev.piece_index = u.piece_index;
       if (!prev.piece_slug && u.piece_slug) prev.piece_slug = u.piece_slug;
       if (!prev.piece_role && u.piece_role) prev.piece_role = u.piece_role;
+      if (!prev.match_reason && u.match_reason) prev.match_reason = u.match_reason;
       if (/^mod[üu]l\s*\d+$/i.test(prev.label) && u.label) prev.label = u.label;
     } else {
       merged.push({ ...u });
@@ -299,7 +317,8 @@ export function buildGeometricFocalPlan({
   source = 'fallback_heuristic',
   model = null,
   notes = '',
-  pieceCountHint = 0
+  pieceCountHint = 0,
+  focalUnitIndexHint = null
 } = {}) {
   const normalizedPieces = Array.isArray(pieces)
     ? pieces.map((p, idx) => ({
@@ -310,10 +329,13 @@ export function buildGeometricFocalPlan({
       }))
     : [];
 
-  let units = sanitizeAndMergeUnits(rawUnits);
+  const isVisionSource = String(source || '').startsWith('gemini_vision') || source === 'manual_verified';
+  let units = sanitizeAndMergeUnits(rawUnits, { allowGapMerge: !isVisionSource });
 
-  // Eğer tespit edilen üniteler varsa eşleşen Modül 7 alt ürünlerini tekil olarak bağla ve kesin resmi parça adıyla etiketle
+  // Tespit edilen üniteleri Modül 7 alt ürünlerine bağla:
+  // Gemini açıkça piece_index döndüyse (aynı üründen sahnede 2 adet yan yana olsa bile) görsel eşleştirmeyi birebir koru!
   if (units.length && normalizedPieces.length) {
+    const pieceByIndex = new Map(normalizedPieces.map(pc => [pc.index, pc]));
     const usedPieceIdx = new Set();
     const normStr = (s) => String(s || '')
       .toLocaleLowerCase('tr-TR')
@@ -327,11 +349,10 @@ export function buildGeometricFocalPlan({
     units = units.map(u => {
       let matched = null;
       if (u.piece_slug) {
-        const bySlug = normalizedPieces.find(pc => pc.slug && pc.slug === u.piece_slug && !usedPieceIdx.has(pc.index));
-        if (bySlug) matched = bySlug;
+        matched = normalizedPieces.find(pc => pc.slug && pc.slug === u.piece_slug) || null;
       }
-      if (!matched && u.piece_index !== null && normalizedPieces[u.piece_index] && !usedPieceIdx.has(normalizedPieces[u.piece_index].index)) {
-        matched = normalizedPieces[u.piece_index];
+      if (!matched && u.piece_index !== null && pieceByIndex.has(u.piece_index)) {
+        matched = pieceByIndex.get(u.piece_index);
       }
       if (!matched && u.piece_role) {
         matched = normalizedPieces.find(pc => pc.piece_role === u.piece_role && !usedPieceIdx.has(pc.index)) || null;
@@ -339,7 +360,6 @@ export function buildGeometricFocalPlan({
       if (!matched) {
         const lblN = normStr(u.label);
         if (lblN) {
-          // Önce tam eşleşme, ardından anlamlı (jenerik olmayan) belirleyici kelime eşleşmesi
           matched = normalizedPieces.find(pc => !usedPieceIdx.has(pc.index) && normStr(pc.title) === lblN) || null;
           if (!matched) {
             const lblTokens = lblN.split(' ').filter(t => t.length >= 3 && !GENERIC_TOKENS.has(t));
@@ -485,6 +505,17 @@ export function buildGeometricFocalPlan({
     layoutType = 'multi';
     focusedUnitIndex = Math.floor((units.length - 1) / 2);
     focusRule = 'multi_nearest_center_unit';
+  }
+
+  if (
+    focalUnitIndexHint !== null &&
+    focalUnitIndexHint !== undefined &&
+    Number.isInteger(Number(focalUnitIndexHint)) &&
+    Number(focalUnitIndexHint) >= 0 &&
+    Number(focalUnitIndexHint) < units.length
+  ) {
+    focusedUnitIndex = Number(focalUnitIndexHint);
+    focusRule = 'vision_or_manual_selected_unit';
   }
 
   const focusedUnit = units[focusedUnitIndex];
@@ -711,6 +742,9 @@ export async function discoverActiveGeminiFlashModels(apiKey, timeoutMs = 8000) 
 
 /**
  * Gemini Vision API ile koleksiyon fotoğrafındaki ana mobilya ünitelerini ve odak noktasını tespit eder.
+ * Çoklu Görsel Eşleştirme (Multi-Image Visual Matching): Alt ürünlerin kendi stüdyo fotoğrafları da
+ * (piece.inline_data) verilmişse Gemini ana görseli tek tek referans ürün fotoğraflarıyla görsel olarak
+ * karşılaştırarak birebir doğru alt ürünü eşleştirir (uydurma isim veya iki ayrı ürünü birleştirme olmaz).
  */
 export async function analyzeHeroWithGeminiVision({
   imageBase64,
@@ -721,46 +755,58 @@ export async function analyzeHeroWithGeminiVision({
   pieces = [],
   apiKey = process.env.GEMINI_API_KEY || '',
   model = process.env.GEMINI_VISION_MODEL || '',
-  timeoutMs = 22000
+  timeoutMs = 38000
 } = {}) {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('GEMINI_API_KEY eksik.');
   if (!imageBase64) throw new Error('imageBase64 zorunludur.');
 
-  const piecesContextLines = Array.isArray(pieces) && pieces.length
+  const piecesWithMeta = Array.isArray(pieces)
     ? pieces.map((p, idx) => {
         const idxNum = Number.isInteger(Number(p?.index)) ? Number(p.index) : idx;
         const cTitle = resolveCanonicalPieceTitle(p, title);
         const roleTxt = PIECE_ROLE_CANONICAL_LABELS[p?.piece_role] || p?.piece_role_label || p?.piece_role || '';
-        return `  [${idxNum}] exact_name="${cTitle}" | role="${roleTxt}"${p?.dimensions ? ` | dims="${p.dimensions}"` : ''}`;
+        const hasRefImg = Boolean(p?.inline_data?.data);
+        return { raw: p, idxNum, cTitle, roleTxt, hasRefImg };
       })
     : [];
+
+  const refImageCount = piecesWithMeta.filter(x => x.hasRefImg).length;
+  const piecesContextLines = piecesWithMeta.map(({ raw, idxNum, cTitle, roleTxt, hasRefImg }) =>
+    `  [${idxNum}] exact_name="${cTitle}" | role="${roleTxt}"${raw?.dimensions ? ` | dims="${raw.dimensions}"` : ''}${hasRefImg ? ' | HAS_REFERENCE_PHOTO=YES' : ' | HAS_REFERENCE_PHOTO=NO'}`
+  );
 
   const piecesPromptBlock = piecesContextLines.length
     ? [
         'KNOWN SUB-PRODUCTS ENTERED BY THE USER FOR THIS COLLECTION:',
         ...piecesContextLines,
-        '- CRITICAL SUB-PRODUCT PRESENCE RULE: NOT ALL sub-products listed above necessarily appear inside THIS main hero photo! For example, a bedroom photo may show ONLY the Wardrobe while the Nightstand/Komodin or Dresser/Şifonyer is NOT in the photo, OR a coffee bar photo may show only 1 or 2 of the modules.',
-        '- Detect ONLY the furniture units that are ACTUALLY, CLEARLY VISIBLE inside THIS photo. NEVER invent or hallucinate bounding boxes for sub-products that are NOT visible in this photo.',
-        '- STRICT NAMING FIDELITY RULE: When a visible furniture unit corresponds to one of the KNOWN SUB-PRODUCTS above, you MUST return "piece_index": <integer index> AND set "label" to that sub-product\'s EXACT "exact_name" verbatim (e.g. if it says "Orta Boy Modül", write "Orta Boy Modül"; NEVER rename it to something else or lowercase typos like "gardrop").',
-        '- If a visible unit does not match any listed sub-product, set "piece_index": null and give it a clean properly-capitalized Turkish furniture name.'
+        ...(refImageCount > 0 ? [
+          `- MULTI-IMAGE VISUAL MATCHING MODE (${refImageCount} reference sub-product photos attached above):`,
+          '  * Compare EACH furniture cabinet/unit visible in the FIRST image (HERO SCENE PHOTO) visually against EVERY attached REFERENCE SUB-PRODUCT photo [idx] by checking: door count (3/4/5/6 doors), arch/groove molding, glass vitrine panes, color tone, width-to-height proportion, countertop layout, and handle style.',
+          '  * SINGLE-MODULE HERO RULE: If the HERO SCENE PHOTO displays ONLY ONE furniture unit (e.g. only the Large/Büyük Boy module), identify which EXACT Reference Sub-Product photo it visually matches and return ONLY that single `piece_index` and its EXACT `exact_name`! NEVER invent generic composite names like "Kahve Köşesi Büfe Dolap Kombinasyonu" when it visually matches a reference sub-product.',
+          '  * TWIN / IDENTICAL SIDE-BY-SIDE RULE: If the HERO SCENE PHOTO shows TWO separate freestanding units side-by-side (even if they are the EXACT same model or placed very close with a vertical seam/shadow between their outer frames), return TWO SEPARATE bounding boxes — NEVER merge two distinct cabinets into one wide bounding box! Compare width & door count against the reference photos to be 100% certain whether it is 1 wide unit or 2 separate units. If both visibly match the same Reference Sub-Product [k], assign `"piece_index": k` to BOTH boxes!'
+        ] : [
+          '- TWIN / SIDE-BY-SIDE RULE: If two freestanding units sit side-by-side with a visible vertical seam or gap between their outer frames, return TWO SEPARATE bounding boxes — NEVER merge two distinct cabinets into one box.'
+        ]),
+        '- CRITICAL SUB-PRODUCT PRESENCE RULE: NOT ALL sub-products listed above necessarily appear inside THIS main hero photo! Detect ONLY the furniture units that are ACTUALLY, CLEARLY VISIBLE inside the HERO SCENE PHOTO. NEVER invent or hallucinate bounding boxes for sub-products that are NOT in the hero photo.',
+        '- STRICT NAMING FIDELITY RULE: When a visible unit matches sub-product [idx], you MUST return `"piece_index": idx` AND set `"label"` to its EXACT `"exact_name"` verbatim. Also include `"match_confidence": "high"|"medium"|"low"` and `"match_reason"` (1 short Turkish phrase explaining the visual evidence, e.g. "4 kapak ve geniş kemerli vitrin Referans [1] ile birebir eşleşti").',
+        '- If a visible furniture unit does not match any listed sub-product (e.g. decorative bed/karyola not in the list), set `"piece_index": null` and give it a clean properly-capitalized Turkish furniture name.'
       ]
     : [];
 
   const prompt = [
     'You are an architectural interior-photography computer-vision & luxury furniture copy analyzer for a Turkish furniture brand.',
     `Collection title: "${title || 'Furniture Collection'}", category: "${category || 'Furniture'}".`,
-    'Perform TWO jobs in ONE single JSON output based STRICTLY on what is visibly shown in THIS specific photo:',
+    'ALL bounding boxes (`box_2d`) and `detail_points` MUST refer STRICTLY to IMAGE 0 (the FIRST photo labeled "HERO SCENE PHOTO"). Reference sub-product photos are ONLY for visual identification!',
+    'Perform TWO jobs in ONE single JSON output based STRICTLY on what is visibly shown in the HERO SCENE PHOTO:',
     '',
-    'JOB 1 — FURNITURE UNIT DETECTION & CAMERA ZOOM POINTS:',
-    '- Detect ONLY the main showcased furniture cabinet/wardrobe/coffee-bar/dresser/console UNITS visibly present in this photo.',
+    'JOB 1 — FURNITURE UNIT DETECTION, VISUAL SUB-PRODUCT MATCHING & REELS CAMERA ZOOM TARGET:',
+    '- Detect ONLY the main showcased furniture cabinet/wardrobe/coffee-bar/dresser/console UNITS visibly present in the HERO SCENE PHOTO.',
     '- STRICT EXCLUSIONS: Do NOT include cafe tables, dining chairs, bar stools, armchairs, sofas, rugs, windows, plants, framed wall art, pendant lamps, or background stone archways.',
     ...piecesPromptBlock,
-    '- UNIT COUNTING RULE:',
-    '  * Count as SEPARATE units ONLY when there is a visible open physical gap (empty wall, archway, doorway, or open floor space) separating freestanding modules (e.g., 3 freestanding cabinets = 3 units; 2 freestanding cabinets separated by an archway or wall = 2 units).',
-    '  * If side vitrine towers and a central counter/cabinet are physically joined flush together with NO gap between them (one continuous connected furniture piece), return ONE single bounding box covering the whole connected unit (layout_type = "single").',
-    '- COORDINATE FORMAT: Integer coordinates 0..1000 as [ymin, xmin, ymax, xmax] (0=top/left, 1000=bottom/right). Sort units strictly LEFT to RIGHT by xmin.',
-    '- Identify 3 visual zoom/detail points [y, x] (0..1000) strictly INSIDE the TARGET unit (2 units -> LEFT unit index 0; 3 units -> CENTER unit index 1; 1 unit -> single unit index 0): (1) upper detail, (2) middle detail, (3) lower detail.',
+    '- COORDINATE FORMAT: Integer coordinates 0..1000 as [ymin, xmin, ymax, xmax] (0=top/left, 1000=bottom/right) strictly on the HERO SCENE PHOTO. Sort units strictly LEFT to RIGHT by xmin.',
+    '- REELS FOCUS TARGET (`focal_unit_index`): Pick the 0-based index in `units` representing the single strongest hero furniture unit for a vertical 9:16 Social Media Reels zoom (for 3 units -> center index 1; for 2 units -> left index 0; for 1 unit -> index 0).',
+    '- Identify 3 visual zoom/detail points [y, x] (0..1000) strictly INSIDE that `focal_unit_index` unit on the HERO SCENE PHOTO: (1) upper detail, (2) middle detail, (3) lower detail.',
     '',
     'JOB 2 — SOULFUL PROMO INTRO, VISUAL FEATURE BULLETS, CALLOUT LABELS & HASHTAGS (TURKISH):',
     '- "promo_text": Write a warm, evocative, lifestyle-focused Turkish introduction (STRICTLY 2 flowing sentences, ~150-290 characters total, NO emojis, NO hashtags, NO dry technical specification listing). Capture the SOUL, emotion, and living atmosphere rather than listing shelves/hinges/measurements. Match the poetic rhythm and warmth of this reference example (adapting naturally to THIS specific collection category & photo — NEVER copy "kahve/Bergamo" unless the product is actually that coffee corner): "Yaşam alanınızda kahve keyfinin en asil halini deneyimlemeye hazır mısınız? Modern çizgileri sıcak aydınlatma detaylarıyla harmanlayan Bergamo Kahve Köşesi Koleksiyonu, titiz işçiliğiyle evinizin en sevilen köşesi olmaya aday." Sentence 1 = inviting lifestyle feeling/question suited to the category; Sentence 2 = blending the visual aura of THIS photo with the exact collection/product title and fine craftsmanship.',
@@ -770,8 +816,26 @@ export async function analyzeHeroWithGeminiVision({
     '- "hashtags": Generate 8 to 11 relevant Turkish social media hashtags (starting with #, lowercase, no spaces) tailored specifically to THIS furniture design, style, color, and category (do not repeat brand names; brand tags are merged in code).',
     '',
     'Respond ONLY with strict JSON matching this exact schema:',
-    '{"layout_type":"single|double|triple|multi","units":[{"piece_index":0,"label":"EXACT sub-product name","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"promo_text":"2 soulful evocative Turkish sentences","details":["• feature 1","• feature 2","• feature 3","• feature 4","• feature 5"],"video_callouts":[{"title":"UPPER TITLE","detail":"short detail"},{"title":"MIDDLE TITLE","detail":"short detail"},{"title":"LOWER TITLE","detail":"short detail"}],"hashtags":["#tag1","#tag2"],"notes":"1 short Turkish sentence"}'
+    '{"layout_type":"single|double|triple|multi","focal_unit_index":0,"units":[{"piece_index":0,"label":"EXACT sub-product name","match_confidence":"high","match_reason":"short Turkish visual proof","box_2d":[ymin,xmin,ymax,xmax]}],"detail_points":[[y1,x1],[y2,x2],[y3,x3]],"promo_text":"2 soulful evocative Turkish sentences","details":["• feature 1","• feature 2","• feature 3","• feature 4","• feature 5"],"video_callouts":[{"title":"UPPER TITLE","detail":"short detail"},{"title":"MIDDLE TITLE","detail":"short detail"},{"title":"LOWER TITLE","detail":"short detail"}],"hashtags":["#tag1","#tag2"],"notes":"1 short Turkish sentence"}'
   ].join('\n');
+
+  const requestParts = [
+    { text: '=== IMAGE 0: HERO SCENE PHOTO (TARGET IMAGE FOR ALL box_2d & detail_points) ===' },
+    { inline_data: { mime_type: mimeType, data: imageBase64 } }
+  ];
+  for (const item of piecesWithMeta) {
+    if (!item.hasRefImg) continue;
+    requestParts.push({
+      text: `=== REFERENCE SUB-PRODUCT [${item.idxNum}] === exact_name="${item.cTitle}" | role="${item.roleTxt}"${item.raw?.dimensions ? ` | dims="${item.raw.dimensions}"` : ''}`
+    });
+    requestParts.push({
+      inline_data: {
+        mime_type: item.raw.inline_data.mime_type || 'image/jpeg',
+        data: item.raw.inline_data.data
+      }
+    });
+  }
+  requestParts.push({ text: prompt });
 
   const discovered = await discoverActiveGeminiFlashModels(key);
   const candidateModels = [...new Set([
@@ -798,8 +862,8 @@ export async function analyzeHeroWithGeminiVision({
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
         const generationConfig = {
-          temperature: 0.25,
-          maxOutputTokens: 3000,
+          temperature: 0.2,
+          maxOutputTokens: 3200,
           responseMimeType: 'application/json'
         };
 
@@ -810,12 +874,7 @@ export async function analyzeHeroWithGeminiVision({
             'x-goog-api-key': key
           },
           body: JSON.stringify({
-            contents: [{
-              parts: [
-                { inline_data: { mime_type: mimeType, data: imageBase64 } },
-                { text: prompt }
-              ]
-            }],
+            contents: [{ parts: requestParts }],
             generationConfig
           }),
           signal: ctrl.signal
@@ -856,10 +915,11 @@ export async function analyzeHeroWithGeminiVision({
           details: Array.isArray(parsed.details) ? parsed.details : [],
           videoCallouts: Array.isArray(parsed.video_callouts) ? parsed.video_callouts : [],
           hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags : [],
-          source: 'gemini_vision',
+          source: refImageCount > 0 ? 'gemini_vision_multiref' : 'gemini_vision',
           model: activeModel,
           notes: parsed.notes || '',
-          pieceCountHint
+          pieceCountHint,
+          focalUnitIndexHint: parsed.focal_unit_index
         });
       } catch (err) {
         const msg = `${activeModel} err (${Date.now() - tStart}ms): ${err.message}`;

@@ -428,11 +428,40 @@
       </div>
     </div>
     <div style="display:flex; gap:10px; flex-wrap:wrap;">
+      <button class="btn btn-outline" id="btnBatchHotspotScan" style="border-color:rgba(56,189,248,0.45); color:#bae6fd;" onclick="openBatchHotspotModal()" title="Tüm koleksiyonların ana görsellerini alt ürün fotoğraflarıyla karşılaştırarak hotspot ve Reels odak haritasını yenile">🎯 Hotspotları Toplu Eşleştir</button>
       <button class="btn btn-primary" onclick="openFoilModal()">🎨 Folyo Kartelası</button>
       <button class="btn btn-gold" onclick="resetFormForNew()">✨ Yeni Kayıt</button>
       <button class="btn btn-outline" onclick="loadCatalogFromSupabase()">🔄 Yenile</button>
     </div>
   </header>
+
+  <!-- TOPLU GÖRSEL HOTSPOT EŞLEŞTİRME MODALI -->
+  <div id="batchHotspotModal" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(4,9,18,0.82); backdrop-filter:blur(8px); align-items:center; justify-content:center; padding:20px;">
+    <div style="width:min(680px, 100%); max-height:86vh; display:flex; flex-direction:column; background:#0d1526; border:1px solid rgba(56,189,248,0.38); border-radius:16px; padding:20px; color:#e2e8f0; box-shadow:0 24px 64px rgba(0,0,0,0.65);">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;">
+        <h3 style="margin:0; font-size:15.5px; color:#bae6fd;">🎯 Çoklu Görsel Eşleştirme — Koleksiyon Hotspot &amp; Reels Odak Taraması</h3>
+        <button type="button" class="btn btn-outline" style="padding:3px 9px; font-size:11px;" onclick="closeBatchHotspotModal()">✕ Kapat</button>
+      </div>
+      <p style="font-size:12px; color:#94a3b8; line-height:1.5; margin:0 0 12px;">
+        Her koleksiyonun <strong>ana tanıtım fotoğrafını</strong>, o koleksiyona eklediğiniz <strong>alt ürünlerin kendi fotoğraflarıyla</strong> birlikte Gemini 2.5 Flash'a gönderir. Böylece hangi modülün ana görselde yer aldığı görsel olarak birebir eşleşir; mevcut onaylı tanıtım yazılarınız ve hashtagleriniz bozulmaz.
+      </p>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+        <label style="display:inline-flex; align-items:center; gap:7px; font-size:11.5px; color:#cbd5e1; cursor:pointer;">
+          <input type="checkbox" id="batchHotspotForceChk" style="accent-color:#38bdf8;">
+          Manuel kilitlenmiş koleksiyonları da yeniden tara
+        </label>
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="btnStartBatchHotspot" class="btn btn-gold" style="padding:6px 14px; font-size:12px;" onclick="runBatchHotspotScan()">▶ Taramayı Başlat</button>
+          <button type="button" id="btnStopBatchHotspot" class="btn btn-danger" style="padding:6px 12px; font-size:12px; display:none;" onclick="_batchHotspotAbort=true">⏹ Durdur</button>
+        </div>
+      </div>
+      <div style="background:#090e1a; border:1px solid rgba(148,163,184,0.2); border-radius:8px; height:9px; overflow:hidden; margin-bottom:8px;">
+        <div id="batchHotspotProgressFill" style="height:100%; width:0%; background:linear-gradient(90deg,#38bdf8,#d4af37); transition:width 0.25s ease;"></div>
+      </div>
+      <div id="batchHotspotStatusLine" style="font-size:11.5px; color:#fde68a; margin-bottom:8px;">Hazır. Başlatmak için yukarıdaki butona tıklayın.</div>
+      <div id="batchHotspotLogList" style="flex:1; overflow-y:auto; max-height:360px; background:#090e1a; border:1px solid rgba(148,163,184,0.16); border-radius:10px; padding:10px; font-size:11.5px; display:flex; flex-direction:column; gap:6px;"></div>
+    </div>
+  </div>
 
   <main class="main-grid">
 
@@ -1313,7 +1342,6 @@
       if (!plan || typeof plan !== 'object') return plan;
       const colTitle = (document.getElementById('prod_title')?.value || '').trim();
       const rawUnits = Array.isArray(plan.units) ? plan.units : [];
-      const usedPieceIdx = new Set();
       const units = rawUnits
         .filter(u => u && Number.isFinite(Number(u.x1)) && Number.isFinite(Number(u.x2)))
         .map(u => {
@@ -1324,17 +1352,15 @@
           const pIdx = (u.piece_index !== null && u.piece_index !== undefined && Number.isInteger(Number(u.piece_index)))
             ? Number(u.piece_index)
             : null;
-          // Önce kalıcı slug ile, yoksa index ile eşle; aynı alt ürüne çift kutu bağlanmasını engelle
+          // Önce kalıcı slug ile, yoksa index ile eşle (aynı üründen sahnede 2 adet yan yana varsa her ikisi de bağlanabilir)
           let matchedPr = null;
           if (u.piece_slug) {
-            const bySlug = pieceRowsState.find((pr, idx) => pr.slug && pr.slug === u.piece_slug && !usedPieceIdx.has(idx));
-            if (bySlug) matchedPr = bySlug;
+            matchedPr = pieceRowsState.find((pr) => pr.slug && pr.slug === u.piece_slug) || null;
           }
-          if (!matchedPr && pIdx !== null && pieceRowsState[pIdx] && !usedPieceIdx.has(pIdx)) {
+          if (!matchedPr && pIdx !== null && pieceRowsState[pIdx]) {
             matchedPr = pieceRowsState[pIdx];
           }
           const resolvedIdx = matchedPr ? pieceRowsState.indexOf(matchedPr) : null;
-          if (resolvedIdx !== null) usedPieceIdx.add(resolvedIdx);
           const hasCustomLabel = Boolean(u.custom_label && String(u.label || '').trim());
           const canonicalLbl = hasCustomLabel
             ? String(u.label).trim()
@@ -1363,7 +1389,12 @@
       plan.units = units;
       plan.unitCount = units.length;
       if (units.length > 0) {
-        const focusedIdx = units.length === 3 ? 1 : (units.length > 3 ? Math.floor((units.length - 1) / 2) : 0);
+        const hasManualFocus = Number.isInteger(Number(plan.manual_focus_index))
+          && Number(plan.manual_focus_index) >= 0
+          && Number(plan.manual_focus_index) < units.length;
+        const focusedIdx = hasManualFocus
+          ? Number(plan.manual_focus_index)
+          : (units.length === 3 ? 1 : (units.length > 3 ? Math.floor((units.length - 1) / 2) : 0));
         const focused = units[focusedIdx];
         plan.layoutType = units.length === 1 ? 'single' : (units.length === 2 ? 'double' : (units.length === 3 ? 'triple' : 'multi'));
         plan.focusedUnitIndex = focusedIdx;
@@ -1425,33 +1456,43 @@
         <div class="hero-mapper-canvas${isDrawingMode ? ' is-drawing' : ''}" id="heroMapperCanvas"
           onmousedown="handleMapperMouseDown(event)" onmousemove="handleMapperMouseMove(event)" onmouseup="handleMapperMouseUp(event)">
           <img src="${escapeHtml(heroUrl)}" alt="Ana Görsel Konum Haritası">
-          ${units.map((u, idx) => `
+          ${units.map((u, idx) => {
+            const isReelsFocus = Number(currentAiFocalPlan.focusedUnitIndex ?? 0) === idx;
+            return `
             <div class="hero-mapper-box${_mapperSelectedUnitIdx === idx ? ' is-selected' : ''}"
-              style="left:${(u.x1 * 100).toFixed(2)}%; top:${(u.y1 * 100).toFixed(2)}%; width:${((u.x2 - u.x1) * 100).toFixed(2)}%; height:${((u.y2 - u.y1) * 100).toFixed(2)}%;"
+              style="left:${(u.x1 * 100).toFixed(2)}%; top:${(u.y1 * 100).toFixed(2)}%; width:${((u.x2 - u.x1) * 100).toFixed(2)}%; height:${((u.y2 - u.y1) * 100).toFixed(2)}%; ${isReelsFocus ? 'box-shadow:0 0 0 2px rgba(56,189,248,0.85) inset;' : ''}"
               onclick="event.stopPropagation(); selectMapperUnit(${idx})">
-              <span class="hero-mapper-tag">${idx + 1}. ${escapeHtml(u.label)}</span>
+              <span class="hero-mapper-tag">${idx + 1}. ${escapeHtml(u.label)}${isReelsFocus ? ' · 🎥 Reels Odak' : ''}</span>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
           <div id="heroMapperDrawGhost" class="hero-mapper-draw-ghost" style="display:none;"></div>
         </div>
         ${units.length ? `
           <div class="hero-mapper-rows">
-            ${units.map((u, idx) => `
-              <div class="hero-mapper-row" style="grid-template-columns: 28px minmax(140px,1.2fr) minmax(120px,1fr) auto auto;">
+            ${units.map((u, idx) => {
+              const isReelsFocus = Number(currentAiFocalPlan.focusedUnitIndex ?? 0) === idx;
+              return `
+              <div class="hero-mapper-row" style="grid-template-columns: 28px minmax(140px,1.2fr) minmax(120px,1fr) auto auto auto;">
                 <strong style="color:#d4af37; text-align:center;">#${idx + 1}</strong>
-                <select class="form-control" style="padding:4px 7px; font-size:11px;" onchange="bindMapperUnitToPiece(${idx}, this.value)">
-                  <option value="" ${u.piece_index === null ? 'selected' : ''}>— Görselde Serbest Modül (Alt ürüne bağlı değil) —</option>
-                  ${pieceRowsState.map((pr, pIdx) => {
-                    const pTitle = getCanonicalPieceDisplayTitle(pr, colTitle);
-                    return `<option value="${pIdx}" ${u.piece_index === pIdx ? 'selected' : ''}>#${pIdx + 1}: ${escapeHtml(pTitle)}</option>`;
-                  }).join('')}
-                </select>
+                <div style="display:flex; flex-direction:column; gap:3px; min-width:0;">
+                  <select class="form-control" style="padding:4px 7px; font-size:11px;" onchange="bindMapperUnitToPiece(${idx}, this.value)">
+                    <option value="" ${u.piece_index === null ? 'selected' : ''}>— Görselde Serbest Modül (Alt ürüne bağlı değil) —</option>
+                    ${pieceRowsState.map((pr, pIdx) => {
+                      const pTitle = getCanonicalPieceDisplayTitle(pr, colTitle);
+                      return `<option value="${pIdx}" ${u.piece_index === pIdx ? 'selected' : ''}>#${pIdx + 1}: ${escapeHtml(pTitle)}</option>`;
+                    }).join('')}
+                  </select>
+                  ${u.match_reason ? `<span style="font-size:10px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(u.match_reason)}">🔍 ${escapeHtml(u.match_reason)}</span>` : ''}
+                </div>
                 <input type="text" class="form-control" style="padding:4px 7px; font-size:11px;" value="${escapeHtml(u.label)}"
                   placeholder="Görünen ad" onchange="renameMapperUnit(${idx}, this.value)">
+                <button type="button" class="btn btn-outline" style="padding:3px 7px; font-size:10.5px; ${isReelsFocus ? 'border-color:#38bdf8;color:#38bdf8;background:rgba(56,189,248,0.14);' : ''}" onclick="setMapperReelsFocus(${idx})" title="Sosyal Medya Reels videosunda kameranın zoom yapacağı ana odak ünitesi">${isReelsFocus ? '🎥 Odak ✓' : '🎥 Odak Yap'}</button>
                 <button type="button" class="btn btn-outline" style="padding:3px 7px; font-size:10.5px;" onclick="startMapperRedrawUnit(${idx})" title="Bu kutunun konumunu yeniden çiz">🎯 Yeniden Çiz</button>
                 <button type="button" class="btn btn-danger" style="padding:3px 7px; font-size:10.5px;" onclick="removeMapperUnit(${idx})" title="Bu konumu kaldır">Sil</button>
               </div>
-            `).join('')}
+            `;
+            }).join('')}
           </div>
         ` : `<div style="font-size:11px; color:#fde68a; margin-top:8px;">⚠️ Şu anda ana görsel üzerinde hiçbir konum işaretli değil.</div>`}
         ${missingPieces.length ? `
@@ -1485,13 +1526,6 @@
         const pIdx = Number(pieceIdxStr);
         const pr = pieceRowsState[pIdx];
         if (pr) {
-          // Aynı alt ürüne önceden bağlı başka kutu varsa onun bağını çöz
-          currentAiFocalPlan.units.forEach((other, oIdx) => {
-            if (oIdx !== unitIdx && other.piece_index === pIdx) {
-              other.piece_index = null;
-              other.piece_slug = '';
-            }
-          });
           const colTitle = (document.getElementById('prod_title')?.value || '').trim();
           u.piece_index = pIdx;
           u.piece_slug = pr.slug || '';
@@ -1525,6 +1559,89 @@
       currentAiFocalPlan.source = 'manual_verified';
       if (_mapperSelectedUnitIdx >= currentAiFocalPlan.units.length) _mapperSelectedUnitIdx = 0;
       renderFocalPlanSummary(currentAiFocalPlan);
+    }
+
+    function setMapperReelsFocus(unitIdx) {
+      if (!currentAiFocalPlan || !currentAiFocalPlan.units?.[unitIdx]) return;
+      currentAiFocalPlan.manual_focus_index = unitIdx;
+      currentAiFocalPlan.focusedUnitIndex = unitIdx;
+      currentAiFocalPlan.manual_verified = true;
+      currentAiFocalPlan.source = 'manual_verified';
+      renderFocalPlanSummary(currentAiFocalPlan);
+    }
+
+    let _batchHotspotAbort = false;
+    function openBatchHotspotModal() {
+      const m = document.getElementById('batchHotspotModal');
+      if (m) m.style.display = 'flex';
+    }
+    function closeBatchHotspotModal() {
+      _batchHotspotAbort = true;
+      const m = document.getElementById('batchHotspotModal');
+      if (m) m.style.display = 'none';
+    }
+    async function runBatchHotspotScan() {
+      const cols = Array.isArray(cachedCollections) ? cachedCollections.filter(c => c && c.slug) : [];
+      const logBox = document.getElementById('batchHotspotLogList');
+      const statusEl = document.getElementById('batchHotspotStatusLine');
+      const barEl = document.getElementById('batchHotspotProgressFill');
+      const startBtn = document.getElementById('btnStartBatchHotspot');
+      const stopBtn = document.getElementById('btnStopBatchHotspot');
+      const force = Boolean(document.getElementById('batchHotspotForceChk')?.checked);
+
+      if (!cols.length) {
+        if (statusEl) statusEl.textContent = '⚠️ Taranacak koleksiyon bulunamadı. Önce kataloğu yenileyin.';
+        return;
+      }
+
+      _batchHotspotAbort = false;
+      if (logBox) logBox.innerHTML = '';
+      if (startBtn) startBtn.style.display = 'none';
+      if (stopBtn) stopBtn.style.display = 'inline-flex';
+
+      let okCount = 0;
+      let skipCount = 0;
+      let errCount = 0;
+
+      for (let i = 0; i < cols.length; i++) {
+        if (_batchHotspotAbort) break;
+        const c = cols[i];
+        const colLabel = c.title || c.name || c.slug;
+        if (statusEl) statusEl.textContent = `⏳ (${i + 1}/${cols.length}) ${colLabel} — alt ürün fotoğraflarıyla görsel eşleştirme yapılıyor...`;
+        if (barEl) barEl.style.width = `${Math.round((i / cols.length) * 100)}%`;
+
+        try {
+          const r = await module7Api('/api/module7?action=reanalyze-collection-focal', {
+            method: 'POST',
+            body: JSON.stringify({ slug: c.slug, force })
+          });
+          if (r.skipped) {
+            skipCount++;
+            logBox?.insertAdjacentHTML('beforeend', `<div style="color:#94a3b8;">🔒 <strong>${escapeHtml(colLabel)}</strong> — ${escapeHtml(r.reason || 'Atlandı')}</div>`);
+          } else if (r.ok) {
+            okCount++;
+            const matchSummary = (r.matched_labels || []).map(m => `${m.label}${m.piece_slug ? ' ✓' : ' (serbest)'}`).join(' • ') || 'Ünite bulunamadı';
+            logBox?.insertAdjacentHTML('beforeend', `<div style="color:#6ee7b7;">✅ <strong>${escapeHtml(colLabel)}</strong> (${r.ref_images_used || 0} ref foto · ${escapeHtml(r.model || 'Gemini')}): ${escapeHtml(matchSummary)}</div>`);
+          } else {
+            errCount++;
+            logBox?.insertAdjacentHTML('beforeend', `<div style="color:#fca5a5;">⚠️ <strong>${escapeHtml(colLabel)}</strong> — ${escapeHtml(r.error || 'Hata')}</div>`);
+          }
+        } catch (err) {
+          errCount++;
+          logBox?.insertAdjacentHTML('beforeend', `<div style="color:#fca5a5;">❌ <strong>${escapeHtml(colLabel)}</strong> — ${escapeHtml(err.message)}</div>`);
+        }
+        if (logBox) logBox.scrollTop = logBox.scrollHeight;
+      }
+
+      if (barEl) barEl.style.width = '100%';
+      if (statusEl) {
+        statusEl.textContent = _batchHotspotAbort
+          ? `⏹ Durduruldu · ${okCount} güncellendi, ${skipCount} atlandı, ${errCount} hata.`
+          : `✅ Tamamlandı! ${okCount} koleksiyon görsel olarak eşleştirildi, ${skipCount} kilitli atlandı, ${errCount} hata.`;
+      }
+      if (startBtn) startBtn.style.display = 'inline-flex';
+      if (stopBtn) stopBtn.style.display = 'none';
+      try { await loadCatalogFromSupabase(); } catch (_) {}
     }
 
     function toggleMapperVerified() {
@@ -1795,7 +1912,8 @@
         const visionImage = await createVisionThumbnailDataUrl(rawImg, 960);
 
         // Boş varsayılan yer tutucu satırları (henüz ad/fotoğraf girilmemiş) sahte alt ürün gibi Gemini'ye gönderme
-        const validPiecePayload = currentEntityCreationType === 'collection'
+        // Her alt ürünün kendi fotoğrafını da gönder (Multi-Image Visual Matching için!)
+        const rawValidPieces = currentEntityCreationType === 'collection'
           ? pieceRowsState
               .map((pr, idx) => ({ pr, idx }))
               .filter(({ pr }) => Boolean(
@@ -1804,15 +1922,27 @@
                 String(pr.ana_resim || '').trim() ||
                 (Array.isArray(pr.gallery_images) && pr.gallery_images.length > 0)
               ))
-              .map(({ pr, idx }) => ({
-                index: idx,
-                slug: pr.slug || '',
-                piece_role: pr.piece_role || '',
-                piece_role_label: PIECE_ROLE_LABELS[pr.piece_role] || pr.piece_role || '',
-                title: getCanonicalPieceDisplayTitle(pr, title),
-                dimensions: pr.dimensions || ''
-              }))
           : [];
+
+        const validPiecePayload = await Promise.all(
+          rawValidPieces.map(async ({ pr, idx }) => {
+            const rawPieceImg = String(pr.ana_resim || (Array.isArray(pr.gallery_images) ? pr.gallery_images[0] : '') || '').trim();
+            let pieceRefImg = '';
+            if (rawPieceImg && rawValidPieces.length <= 12) {
+              pieceRefImg = await createVisionThumbnailDataUrl(rawPieceImg, 512).catch(() => rawPieceImg);
+            }
+            return {
+              index: idx,
+              slug: pr.slug || '',
+              piece_role: pr.piece_role || '',
+              piece_role_label: PIECE_ROLE_LABELS[pr.piece_role] || pr.piece_role || '',
+              title: getCanonicalPieceDisplayTitle(pr, title),
+              dimensions: pr.dimensions || '',
+              image_data: pieceRefImg.startsWith('data:image') ? pieceRefImg : undefined,
+              image_url: (pieceRefImg && !pieceRefImg.startsWith('data:image')) ? pieceRefImg : (rawPieceImg && !rawPieceImg.startsWith('data:image') && !rawPieceImg.startsWith('local://') ? rawPieceImg : undefined)
+            };
+          })
+        );
 
         const prevVerifiedPlan = (currentAiFocalPlan && currentAiFocalPlan.manual_verified)
           ? JSON.parse(JSON.stringify(currentAiFocalPlan))

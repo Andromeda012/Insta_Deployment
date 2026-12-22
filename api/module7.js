@@ -1845,9 +1845,50 @@ function buildCategoryFallbackHashtags(title = '', kategori = '') {
   return [...new Set(tags.filter(t => t.length > 2))].slice(0, 12);
 }
 
+async function attachPieceReferenceImages(pieces = [], maxRefs = 10) {
+  if (!Array.isArray(pieces) || !pieces.length) return [];
+  // 10'dan fazla alt ürün varsa önce farklı rollere öncelik ver, sonra kalanları ekle
+  const prioritized = [];
+  const seenRole = new Set();
+  const deferred = [];
+  for (let i = 0; i < pieces.length; i++) {
+    const p = pieces[i];
+    const roleKey = String(p?.piece_role || p?.role_in_collection || '').toLowerCase();
+    if (roleKey && !seenRole.has(roleKey)) {
+      seenRole.add(roleKey);
+      prioritized.push(i);
+    } else {
+      deferred.push(i);
+    }
+  }
+  const fetchIndices = [...prioritized, ...deferred].slice(0, maxRefs);
+  const fetchSet = new Set(fetchIndices);
+
+  const enriched = await Promise.all(
+    pieces.map(async (p, idx) => {
+      if (!p || typeof p !== 'object') return p;
+      if (p.inline_data?.data) return p;
+      if (!fetchSet.has(idx)) return p;
+      const src = String(p.image_data || p.image_url || p.ana_resim || '').trim();
+      if (!src) return p;
+      const part = await extractInlineImagePart(src).catch(() => null);
+      // Çok büyük raw görselleri (base64 > ~2.6MB) atlayarak Gemini istek limitini koru
+      if (part?.inline_data?.data && part.inline_data.data.length <= 2_600_000) {
+        return { ...p, inline_data: part.inline_data };
+      }
+      return p;
+    })
+  );
+  return enriched;
+}
+
 async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, pieceCountHint = 0, pieces = [] }) {
   const geminiKey = process.env.GEMINI_API_KEY || '';
-  const inlineImagePart = await extractInlineImagePart(imageInput);
+  const [inlineImagePart, piecesWithRefs] = await Promise.all([
+    extractInlineImagePart(imageInput),
+    attachPieceReferenceImages(pieces, 10)
+  ]);
+  const refImagesUsed = piecesWithRefs.filter(p => Boolean(p?.inline_data?.data)).length;
   let geminiError = '';
 
   if (geminiKey && inlineImagePart?.inline_data?.data) {
@@ -1858,7 +1899,7 @@ async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, 
         title,
         category: kategori,
         pieceCountHint,
-        pieces,
+        pieces: piecesWithRefs,
         apiKey: geminiKey
       });
       const details = (Array.isArray(plan.details) && plan.details.length >= 2)
@@ -1876,6 +1917,7 @@ async function analyzeMainImageAndGenerateBundle({ imageInput, title, kategori, 
         ok: true,
         source: plan.source || 'gemini_vision',
         model: plan.model || null,
+        ref_images_used: refImagesUsed,
         fallback: false,
         promo_text: promoText,
         details,
@@ -1945,6 +1987,121 @@ async function generateFeatures(req, res) {
     pieces
   });
   return res.status(200).json(bundle);
+}
+
+/**
+ * Kayıtlı bir koleksiyonun ana görselini tüm alt ürün referans fotoğraflarıyla birlikte
+ * Gemini Multi-Image Vision ile yeniden analiz eder ve ai_focal_plan'ı günceller.
+ * Mevcut onaylı tanıtım metni, özellikler ve hashtagleri bozmaz.
+ */
+async function reanalyzeCollectionFocal(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
+  await authenticateRoles(req, ['admin', 'product_manager', 'content_manager']);
+  const body = req.body || {};
+  const slug = String(body.slug || '').trim();
+  const force = Boolean(body.force);
+  if (!validSlug(slug)) return res.status(400).json({ ok: false, error: 'Geçerli bir koleksiyon slug değeri gerekli.' });
+
+  const extStore = await readExtendedCatalogStore({ strict: true });
+  const colIdx = (extStore.collections || []).findIndex(c => c.slug === slug);
+  if (colIdx < 0) return res.status(404).json({ ok: false, error: 'Koleksiyon bulunamadı: ' + slug });
+
+  const col = extStore.collections[colIdx];
+  const colName = String(col.title || col.name || slug).trim();
+  if (col.ai_focal_plan?.manual_verified && !force) {
+    return res.status(200).json({
+      ok: true,
+      skipped: true,
+      slug,
+      name: colName,
+      reason: 'Manuel kilitli (atlandı)'
+    });
+  }
+
+  const colLinks = (extStore.collection_products || [])
+    .filter(cp => cp && (cp.collection_id === col.id || cp.collection_id === slug || String(cp.product_slug || '').startsWith(slug + '-')))
+    .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+
+  const prodRows = await supabase(
+    `/rest/v1/products?select=slug,title,body,ana_resim,galeri,kategori&or=(slug.eq.${encodeURIComponent(slug)},slug.like.${encodeURIComponent(slug)}-%25)`,
+    SERVICE_KEY
+  ).catch(() => []);
+  const prodBySlug = new Map((Array.isArray(prodRows) ? prodRows : []).map(r => [r.slug, r]));
+  const rootProd = prodBySlug.get(slug) || null;
+  const heroInput = String(col.hero_image || col.hero_image_url || rootProd?.ana_resim || '').trim();
+  if (!heroInput) {
+    return res.status(400).json({ ok: false, error: 'Koleksiyonun ana tanıtım görseli eksik: ' + colName });
+  }
+
+  const piecesPayload = colLinks.map((cp, idx) => {
+    const pr = prodBySlug.get(cp.product_slug) || {};
+    const meta = extStore.product_meta?.[cp.product_slug] || {};
+    return {
+      index: idx,
+      slug: cp.product_slug,
+      piece_role: cp.role_in_collection || meta.piece_role || '',
+      title: pr.title || meta.title || cp.product_slug,
+      dimensions: (pr.body && pr.body !== '1' && pr.body.length <= 42) ? pr.body : (meta.dimensions || ''),
+      image_url: pr.ana_resim || meta.ana_resim || ''
+    };
+  });
+
+  const bundle = await analyzeMainImageAndGenerateBundle({
+    imageInput: heroInput,
+    title: colName,
+    kategori: col.category || rootProd?.kategori || 'Kahve Köşesi Koleksiyonları',
+    pieceCountHint: piecesPayload.length,
+    pieces: piecesPayload
+  });
+
+  if (bundle.fallback || !bundle.focal_plan) {
+    return res.status(200).json({
+      ok: false,
+      slug,
+      name: colName,
+      error: bundle.warning || 'Gemini görsel eşleştirme başarısız oldu (eski veri korundu).'
+    });
+  }
+
+  const prevPlan = (col.ai_focal_plan && typeof col.ai_focal_plan === 'object') ? col.ai_focal_plan : {};
+  const mergedPlan = {
+    ...bundle.focal_plan,
+    promoText: prevPlan.promoText || bundle.focal_plan.promoText || '',
+    details: (Array.isArray(prevPlan.details) && prevPlan.details.length) ? prevPlan.details : (bundle.focal_plan.details || []),
+    hashtags: (Array.isArray(prevPlan.hashtags) && prevPlan.hashtags.length) ? prevPlan.hashtags : (bundle.focal_plan.hashtags || []),
+    manual_verified: false,
+    reanalyzed_at: new Date().toISOString()
+  };
+
+  extStore.collections[colIdx] = {
+    ...col,
+    ai_focal_plan: mergedPlan,
+    updated_at: new Date().toISOString()
+  };
+  if (extStore.product_meta?.[slug]) {
+    extStore.product_meta[slug] = {
+      ...extStore.product_meta[slug],
+      ai_focal_plan: mergedPlan
+    };
+  }
+  await writeExtendedCatalogStore(extStore);
+
+  return res.status(200).json({
+    ok: true,
+    skipped: false,
+    slug,
+    name: colName,
+    model: bundle.model || null,
+    ref_images_used: bundle.ref_images_used || 0,
+    units_count: (mergedPlan.units || []).length,
+    matched_labels: (mergedPlan.units || []).map(u => ({
+      label: u.label,
+      piece_slug: u.piece_slug || '',
+      confidence: u.match_confidence || '',
+      reason: u.match_reason || ''
+    })),
+    focal_plan: mergedPlan
+  });
 }
 
 // ── 10. CLERK SESSION DOĞRULAMA, B2C LAZY REGISTRATION & CRM MÜŞTERİLER ──────
@@ -2793,6 +2950,7 @@ export default async function handler(req, res) {
     if (action === 'quote' || action === 'quotes') return await quotes(req, res);
     if (action === 'showroom') return await showroom(req, res);
     if (action === 'generate-features') return await generateFeatures(req, res);
+    if (action === 'reanalyze-collection-focal') return await reanalyzeCollectionFocal(req, res);
     return res.status(400).json({ ok: false, error: 'Bilinmeyen Modül 7 işlemi: ' + action });
   } catch (err) {
     return apiError(res, err, 'Module 7');
