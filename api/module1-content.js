@@ -9,7 +9,7 @@ import {
 const SUPABASE_URL = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://vrfujrpsjzqjthaqdalx.supabase.co').replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZyZnVqcnBzanpxanRoYXFkYWx4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwOTcxMzQsImV4cCI6MjEwODY3MzEzNH0.P427jKJ8YX7wGvhK1mBwD2-vuOluvSm8QfVWpwAgQl4';
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || SUPABASE_ANON_KEY;
-const ALLOWED_TYPES = new Set(['blog', 'gallery', 'supplier', 'site_setting', 'product_web_settings']);
+const ALLOWED_TYPES = new Set(['blog', 'gallery', 'supplier', 'site_setting', 'product_web_settings', 'collection_visibility', 'product_visibility']);
 const MAX_BODY_BYTES = 1024 * 1024;
 
 function send(res, status, body) {
@@ -284,6 +284,59 @@ export default async function handler(req, res) {
             updated_at: new Date().toISOString()
           })
         });
+      } else if (entityType === 'collection_visibility') {
+        const visible = payload.is_visible !== false;
+        const nowIso = new Date().toISOString();
+        const storeRows = await supabaseRequest('/rest/v1/site_settings?key=eq.module7_extended_catalog&select=data&limit=1').catch(() => []);
+        const storeData = (Array.isArray(storeRows) && storeRows[0]?.data && typeof storeRows[0].data === 'object')
+          ? storeRows[0].data
+          : { collections: [] };
+        const cols = Array.isArray(storeData.collections) ? storeData.collections : [];
+        let foundInStore = false;
+        const nextCols = cols.map((c) => {
+          if (c && c.slug === slug) {
+            foundInStore = true;
+            return { ...c, is_visible: visible, updated_at: nowIso };
+          }
+          return c;
+        });
+        if (foundInStore) {
+          await supabaseRequest('/rest/v1/site_settings', {
+            method: 'POST',
+            headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+            body: JSON.stringify({
+              key: 'module7_extended_catalog',
+              data: { ...storeData, collections: nextCols },
+              updated_at: nowIso
+            })
+          });
+        }
+        await supabaseRequest(`/rest/v1/products?slug=eq.${encodeURIComponent(slug)}`, {
+          method: 'PATCH',
+          headers: { Prefer: 'return=minimal' },
+          body: JSON.stringify({ web_gorunur: visible, updated_at: nowIso })
+        }).catch(() => {});
+      } else if (entityType === 'product_visibility') {
+        const visible = payload.is_visible !== false;
+        const nowIso = new Date().toISOString();
+        await Promise.all([
+          supabaseRequest(`/rest/v1/products?slug=eq.${encodeURIComponent(slug)}`, {
+            method: 'PATCH',
+            headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({ web_gorunur: visible, updated_at: nowIso })
+          }).catch(() => {}),
+          supabaseRequest('/rest/v1/product_web_settings', {
+            method: 'POST',
+            headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+            body: JSON.stringify({
+              product_slug: slug,
+              is_visible: visible,
+              is_featured: !!payload.is_featured,
+              sort_order: Number(payload.sort_order || 0),
+              updated_at: nowIso
+            })
+          }).catch(() => {})
+        ]);
       } else if (entityType === 'product_web_settings') {
         await supabaseRequest('/rest/v1/product_web_settings', {
           method: 'POST',
@@ -328,7 +381,10 @@ export default async function handler(req, res) {
               kapak_resim: payload.kapak_resim || '/resim/logo.png',
               ozet: payload.ozet || '',
               body: payload.body || '',
-              anasayfada_goster: payload.anasayfada_goster !== false
+              anasayfada_goster: payload.anasayfada_goster !== false,
+              pdf_url: payload.pdf_url ? String(payload.pdf_url).trim() : '',
+              pdf_page_count: Number(payload.pdf_page_count || 0) || 0,
+              icerik_tipi: (payload.icerik_tipi === 'pdf' || payload.pdf_url) ? 'pdf' : 'yazi'
             })
           });
         }

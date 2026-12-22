@@ -826,10 +826,19 @@ function detectMediaExtAndMime({ mimeType = '', fileName = '', fileExt = '' }) {
   if (rawExt === 'avif' || rawMime.includes('avif')) {
     return { ext: 'avif', contentType: 'image/avif', is3d: false };
   }
-  if (rawExt === 'svg' || rawMime.includes('svg')) {
-    return { ext: 'svg', contentType: 'image/svg+xml', is3d: false };
+  if (rawExt === 'pdf' || rawMime === 'application/pdf' || rawMime.includes('pdf')) {
+    return { ext: 'pdf', contentType: 'application/pdf', is3d: false, isPdf: true, isVideo: false };
   }
-  return { ext: 'jpg', contentType: 'image/jpeg', is3d: false };
+  if (rawExt === 'mp4' || rawMime === 'video/mp4') {
+    return { ext: 'mp4', contentType: 'video/mp4', is3d: false, isPdf: false, isVideo: true };
+  }
+  if (rawExt === 'webm' || rawMime === 'video/webm') {
+    return { ext: 'webm', contentType: 'video/webm', is3d: false, isPdf: false, isVideo: true };
+  }
+  if (rawExt === 'svg' || rawMime.includes('svg')) {
+    return { ext: 'svg', contentType: 'image/svg+xml', is3d: false, isPdf: false, isVideo: false };
+  }
+  return { ext: 'jpg', contentType: 'image/jpeg', is3d: false, isPdf: false, isVideo: false };
 }
 
 async function media(req, res) {
@@ -852,14 +861,14 @@ async function media(req, res) {
   const safeFolder = sanitizeMediaFolder(folder);
   const detected = detectMediaExtAndMime({ mimeType: mime_type, fileName: file_name, fileExt: file_ext });
 
-  // Yüksek boyutlu görseller (50 MB) ve 3D modeller (.glb/.gltf/.usdz, 100 MB) için doğrudan Cloudflare R2 imzalı yükleme URL'si üretimi
+  // Yüksek boyutlu görseller (50 MB), PDF ve video/3D dosyalar (100 MB) için doğrudan Cloudflare R2 imzalı yükleme URL'si üretimi
   if (mode === 'sign') {
     const sizeNum = Number(file_size || 0);
-    const maxAllowed = detected.is3d ? MAX_MODEL_3D_BYTES : MAX_IMAGE_BYTES;
+    const maxAllowed = (detected.is3d || detected.isVideo) ? MAX_MODEL_3D_BYTES : MAX_IMAGE_BYTES;
     if (sizeNum > maxAllowed) {
       return res.status(413).json({
         ok: false,
-        error: detected.is3d ? '3D model dosyası en fazla 100 MB olabilir.' : 'Görsel en fazla 50 MB olabilir.'
+        error: detected.is3d ? '3D model dosyası en fazla 100 MB olabilir.' : (detected.isVideo ? 'Video dosyası en fazla 100 MB olabilir.' : 'Dosya en fazla 50 MB olabilir.')
       });
     }
     const path = `${safeFolder}/${slug}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${detected.ext}`;
@@ -871,12 +880,29 @@ async function media(req, res) {
       path,
       content_type: detected.contentType,
       is_3d: detected.is3d,
+      is_pdf: Boolean(detected.isPdf),
+      is_video: Boolean(detected.isVideo),
       signed_upload_url: signedUploadUrl,
       public_url: publicUrl
     });
   }
 
   if (typeof data_url !== 'string') return res.status(400).json({ ok: false, error: 'Medya verisi eksik.' });
+
+  const pdfMatch = data_url.match(/^data:application\/pdf(?:;[^;]+)*;base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (pdfMatch) {
+    const bytes = Buffer.from(pdfMatch[1], 'base64');
+    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return res.status(413).json({ ok: false, error: 'PDF en fazla 50 MB olabilir.' });
+    const path = `${safeFolder}/${slug}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.pdf`;
+    const up = await uploadBufferToR2(path, bytes, 'application/pdf');
+    return res.status(201).json({
+      ok: true,
+      storage_provider: 'cloudflare_r2',
+      is_pdf: true,
+      path: up.key,
+      public_url: up.publicUrl
+    });
+  }
 
   const imgMatch = data_url.match(/^data:(image\/(?:png|jpeg|jpg|webp|avif))(?:;[^;]+)*;base64,([A-Za-z0-9+/=\s]+)$/i);
   if (imgMatch) {
@@ -2148,6 +2174,34 @@ async function handleClerkSession(req, res) {
   }
 }
 
+async function verifyTurnstileToken(req, body = {}) {
+  const secret = (process.env.TURNSTILE_SECRET_KEY || '').trim();
+  if (!secret) return { ok: true, enforced: false };
+  const token = String(body?.turnstile_token || body?.['cf-turnstile-response'] || '').trim();
+  if (!token) {
+    return { ok: false, status: 400, code: 'turnstile_required', error: 'Güvenlik doğrulaması (Ben robot değilim) tamamlanmalıdır.' };
+  }
+  const fwd = String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  const remoteIp = fwd || req.socket?.remoteAddress || '';
+  const form = new URLSearchParams();
+  form.set('secret', secret);
+  form.set('response', token);
+  if (remoteIp) form.set('remoteip', remoteIp);
+  try {
+    const resp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+      signal: AbortSignal.timeout(6500)
+    });
+    const data = await resp.json().catch(() => null);
+    if (data && data.success) return { ok: true, enforced: true };
+    return { ok: false, status: 403, code: 'turnstile_failed', error: 'Güvenlik doğrulaması başarısız oldu. Lütfen kutucuğu yeniden işaretleyin.' };
+  } catch (_) {
+    return { ok: false, status: 502, code: 'turnstile_unreachable', error: 'Güvenlik doğrulama servisine ulaşılamadı. Lütfen tekrar deneyin.' };
+  }
+}
+
 async function handleB2CLazyQuote(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -2157,6 +2211,15 @@ async function handleB2CLazyQuote(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
 
   const b = req.body || {};
+  const turnstileCheck = await verifyTurnstileToken(req, b);
+  if (!turnstileCheck.ok) {
+    return res.status(turnstileCheck.status || 400).json({
+      ok: false,
+      code: turnstileCheck.code || 'turnstile_failed',
+      error: turnstileCheck.error
+    });
+  }
+
   let clerkCtx = null;
   try {
     if (req.headers?.authorization) {
@@ -2172,6 +2235,7 @@ async function handleB2CLazyQuote(req, res) {
     ...(b.modules ? { modules: Array.isArray(b.modules) ? b.modules : [b.modules] } : {}),
     ...(b.dimensions || b.custom_dimensions_note ? { dimensions: b.dimensions || b.custom_dimensions_note } : {}),
     ...(b.finish_color || b.color ? { finish_color: b.finish_color || b.color } : {}),
+    ...(b.quote_purpose || rawDetails.quote_purpose ? { quote_purpose: String(b.quote_purpose || rawDetails.quote_purpose).trim().slice(0, 120) } : {}),
     ...(b.notes || b.custom_notes ? { notes: b.notes || b.custom_notes } : {}),
     ...(b.page_url ? { page_url: b.page_url } : {}),
   };
@@ -2907,6 +2971,8 @@ async function handleB2CPublicCatalog(req, res) {
     + sortedCollections.filter(c => c.model_3d_url && !model3dBySlug.has(c.slug)).length
     + independentProducts.filter(p => p.model_3d_url && !model3dBySlug.has(p.slug)).length;
 
+  const turnstileSiteKey = String(cmsMap.genel?.guvenlik?.turnstile_site_key || process.env.TURNSTILE_SITE_KEY || '').trim();
+
   return res.status(200).json({
     ok: true,
     site: siteFilter,
@@ -2915,7 +2981,12 @@ async function handleB2CPublicCatalog(req, res) {
     brand: {
       name: cmsMap.genel?.firma?.ad || 'Global Mobilya',
       whatsapp: cmsMap.genel?.iletisim?.whatsapp || '0505 015 1035',
-      website: siteFilter === 'kapak' ? 'kapak.globalkapakmobilya.com' : 'beta.globalkapakmobilya.com'
+      website: siteFilter === 'kapak' ? 'kapak.globalkapakmobilya.com' : 'beta.globalkapakmobilya.com',
+      turnstile_site_key: turnstileSiteKey
+    },
+    security: {
+      turnstile_enabled: Boolean(turnstileSiteKey),
+      turnstile_site_key: turnstileSiteKey
     },
     cms: cmsMap,
     collections: sortedCollections,
