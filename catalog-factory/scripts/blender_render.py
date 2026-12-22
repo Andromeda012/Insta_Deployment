@@ -966,13 +966,13 @@ def _attach_crevice_ao(
     links,
     color_socket_or_rgba,
     bsdf,
-    base_roughness_socket_or_val: float | object = 0.62,
-    factor: float = 0.24,
-    distance: float = 0.014,
+    base_roughness_socket_or_val: float | object = 0.50,
+    factor: float = 0.36,
+    distance: float = 0.012,
     crevice_rough_boost: float = 0.05,
-    ao_min_shade: float = 0.82,
+    ao_min_shade: float = 0.68,
 ) -> None:
-    """İnce CNC oyuk köşelerinde yalnızca mikro derinlik (0.012-0.016m) ekler; camlı kapak iç duvarlarını karartmaz."""
+    """İnce CNC oyuk ve kabartma köşelerinde net 12mm mikro derinlik ekler; geniş cam boşluğu iç duvarlarını karartmaz."""
     ao = nodes.new("ShaderNodeAmbientOcclusion")
     ao.samples = 8
     ao.only_local = True
@@ -985,9 +985,9 @@ def _attach_crevice_ao(
     min_v = max(0.55, min(0.96, float(ao_min_shade)))
     ramp = nodes.new("ShaderNodeValToRGB")
     ramp.color_ramp.interpolation = "EASE"
-    ramp.color_ramp.elements[0].position = 0.10
+    ramp.color_ramp.elements[0].position = 0.15
     ramp.color_ramp.elements[0].color = (min_v, min_v, min_v, 1.0)
-    ramp.color_ramp.elements[1].position = 0.90
+    ramp.color_ramp.elements[1].position = 0.88
     ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
     links.new(ao.outputs["AO"], ramp.inputs["Fac"])
     _mix_rgba_multiply(nodes, links, color_socket_or_rgba, ramp.outputs["Color"], factor, bsdf.inputs["Base Color"])
@@ -1074,7 +1074,7 @@ def build_door_pbr_material(
 
     bevel = nodes.new("ShaderNodeBevel")
     bevel.samples = 12
-    bevel.inputs["Radius"].default_value = 0.00038
+    bevel.inputs["Radius"].default_value = 0.00045
 
     if is_parlak:
         set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.58)
@@ -1158,13 +1158,13 @@ def build_door_pbr_material(
         links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
     else:
-        # Gerçek kadifemsi anti-fingerprint Soft Touch membran/mat lake (sıfır plastik parıltı)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.18 if is_soft else 0.30)
-        set_bsdf_input(bsdf, ("IOR",), 1.44 if is_soft else 1.46)
+        # Gerçek canlı kadifemsi Soft Touch membran/mat lake (plastik parlama yapmadan net CNC kabartma okunurluğu)
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.25 if is_soft else 0.34)
+        set_bsdf_input(bsdf, ("IOR",), 1.45 if is_soft else 1.47)
         set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.0)
         set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.35)
-        set_bsdf_input(bsdf, ("Sheen Weight", "Sheen"), 0.26 if is_soft else 0.06)
-        set_bsdf_input(bsdf, ("Sheen Roughness",), 0.68 if is_soft else 0.55)
+        set_bsdf_input(bsdf, ("Sheen Weight", "Sheen"), 0.08 if is_soft else 0.03)
+        set_bsdf_input(bsdf, ("Sheen Roughness",), 0.65 if is_soft else 0.55)
         if "Sheen Tint" in bsdf.inputs:
             st_inp = bsdf.inputs["Sheen Tint"]
             try:
@@ -1185,8 +1185,8 @@ def build_door_pbr_material(
         rough_map.clamp = True
         rough_map.inputs["From Min"].default_value = 0.25
         rough_map.inputs["From Max"].default_value = 0.75
-        rough_map.inputs["To Min"].default_value = 0.58 if is_soft else 0.42
-        rough_map.inputs["To Max"].default_value = 0.68 if is_soft else 0.52
+        rough_map.inputs["To Min"].default_value = 0.46 if is_soft else 0.38
+        rough_map.inputs["To Max"].default_value = 0.54 if is_soft else 0.46
         links.new(micro_noise.outputs["Fac"], rough_map.inputs["Value"])
 
         _attach_crevice_ao(
@@ -1195,14 +1195,14 @@ def build_door_pbr_material(
             tone_ramp.outputs["Color"],
             bsdf,
             base_roughness_socket_or_val=rough_map.outputs["Result"],
-            factor=0.24,
-            distance=0.014,
+            factor=0.36,
+            distance=0.012,
             crevice_rough_boost=0.05,
-            ao_min_shade=0.82,
+            ao_min_shade=0.68,
         )
 
         bump = nodes.new("ShaderNodeBump")
-        bump.inputs["Strength"].default_value = 0.018 if is_soft else 0.014
+        bump.inputs["Strength"].default_value = 0.016 if is_soft else 0.014
         bump.inputs["Distance"].default_value = 0.00025
         links.new(micro_noise.outputs["Fac"], bump.inputs["Height"])
         links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
@@ -1277,15 +1277,15 @@ def _build_studio_hdri_world(scene: bpy.types.Scene) -> None:
             wnt.links.new(scale_node.outputs["Vector"], add_node.inputs[1])
             return add_node.outputs["Vector"]
 
-        # Beyaz Fotoğraf Çadırı (Softbox Tent) HDRI Kubbesi:
-        # Saf nötr beyaz çevre yansıması -> hem renk sapmasını hem de camlı kapak iç duvar kararmasını sıfırlar
-        acc = (0.78, 0.78, 0.78)
-        acc = add_studio_panel(acc, (0.0, -1.0, 0.12), 0.0, 0.92, (1.0, 1.0, 1.0), 0.28)
-        acc = add_studio_panel(acc, (-0.45, -0.78, 0.42), 0.15, 0.95, (1.0, 1.0, 1.0), 0.20)
-        acc = add_studio_panel(acc, (0.0, 1.0, 0.0), 0.0, 0.90, (1.0, 1.0, 1.0), 0.16)
+        # Çift Bölgeli Stüdyo HDRI Kubbesi:
+        # - Ön yarıküre kontrollü ve sade (0.36) -> mat CNC kabartma gölgelerini soldurmaz, net 3B derinlik bırakır
+        # - Arka yarıküre (+Y) parlak beyaz yansıtıcı (+0.95) -> ön yüzü hiç soldurmadan yalnızca camlı kapakların 18mm iç duvarlarını aydınlatır!
+        acc = (0.36, 0.36, 0.36)
+        acc = add_studio_panel(acc, (0.55, -0.75, -0.35), 0.10, 0.92, (1.0, 1.0, 1.0), 0.16)
+        acc = add_studio_panel(acc, (0.0, 1.0, 0.0), 0.0, 0.85, (1.0, 1.0, 1.0), 0.95)
 
         bg_light = wnt.nodes.new("ShaderNodeBackground")
-        bg_light.inputs[1].default_value = 0.42
+        bg_light.inputs[1].default_value = 0.48
         wnt.links.new(acc, bg_light.inputs["Color"])
 
     mix_sh = wnt.nodes.new("ShaderNodeMixShader")
@@ -1329,20 +1329,21 @@ def _ensure_scale_invariant_studio_rig() -> None:
 
     origin = Vector((0.0, 0.0, 0.0))
     specs = (
-        # 1. Ana Yumuşak Stüdyo Softbox (Sol-Üst-Ön, 40° geniş açısal yumuşaklık, nötr 5500K beyaz)
+        # 1. Güçlü & Net Yönlü Mat Kabartma Ana Softbox'ı (Sol-Üst ~65° açı, 13° net-yumuşak gölge penumbrası, nötr 5500K beyaz)
+        # Mat Soft Touch yüzeyde plastik parlama yaratmadan tüm CNC kademelerini ve ince çiçek/kıvrım oymalarını belirgin 3B oyar
         (
             "Studio_Softbox_Key_UpperLeft",
-            Vector((-0.74, -0.78, 0.68)),
-            3.20,
-            40.0,
+            Vector((-0.80, -0.46, 0.58)),
+            6.80,
+            13.0,
             (1.0, 1.0, 1.0),
         ),
-        # 2. Geniş Karşı Dolgu Difüzör (Sağ-Alt-Ön, 75° gölgesiz yayılım -> cam içi & oyuk gölgelerini renginde açar)
+        # 2. Kontrollü Karşı Dolgu (Sağ-Alt-Ön, 55° geniş yayılım -> gölgeyi soldurmadan renkli tutar, cam iç duvarını destekler)
         (
             "Studio_Softbox_Fill_LowerRight",
-            Vector((0.82, -0.52, -0.58)),
-            0.85,
-            75.0,
+            Vector((0.78, -0.50, -0.58)),
+            0.75,
+            55.0,
             (1.0, 1.0, 1.0),
         ),
     )
