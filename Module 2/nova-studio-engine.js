@@ -32,8 +32,8 @@
   const NOVA_BRAND = {
     brandTitle: 'NOVA FURNITURE',
     companyName: 'Nova Furniture',
-    phone: '0 (505) 015 1035',
-    whatsappUrl: 'https://wa.me/905050151035',
+    phone: '0 505 152 05 94',
+    whatsappUrl: 'https://wa.me/905051520594',
     handle: '@thenovafurniture'
   };
 
@@ -161,7 +161,7 @@ ${dimText}
 
 🏷️ FİYAT & SİPARİŞ BİLGİSİ:
 💬 Yoruma "FİYAT" yazın, detaylı kataloğu ve güncel liste fiyatını paylaşalım!
-📲 WhatsApp Sipariş & Destek Hattı: 0 (505) 015 1035
+📲 WhatsApp Sipariş & Destek Hattı: 0 505 152 05 94
 
 ${hashtags}`;
     }
@@ -179,7 +179,7 @@ ${dimText}
 
 🏷️ FİYAT & SİPARİŞ BİLGİSİ İÇİN:
 💭 Yoruma "FİYAT" yazın, net fiyatımızı ve detaylı kataloğu anında DM kutunuza gönderelim! 👇
-📲 Profilimizdeki WhatsApp hattından da bize ulaşabilirsiniz (0 505 015 1035).
+📲 Profilimizdeki WhatsApp hattından da bize ulaşabilirsiniz (0 505 152 05 94).
 
 📌 Minimalist ev tasarımı için bu gönderiyi KAYDEDİN!
 
@@ -215,7 +215,7 @@ Metin Kuralları:
 4. 📐 Net Katalog Ölçüleri: başlığı ve ölçüler.
 5. 🏷️ FİYAT & SİPARİŞ BİLGİSİ İÇİN:
    💭 Yoruma "FİYAT" yazın, net fiyatımızı ve detaylı kataloğu anında DM kutunuza gönderelim! 👇
-   📲 Profilimizdeki WhatsApp hattından da bize ulaşabilirsiniz (0 505 015 1035).
+   📲 Profilimizdeki WhatsApp hattından da bize ulaşabilirsiniz (0 505 152 05 94).
 6. 📌 Minimalist ev tasarımı için bu gönderiyi KAYDEDİN!
 7. En alta 10-12 adet popüler mobilya ve dekorasyon hashtag'i ekle (#novafurniture #minimalistmobilya #yatakodasıtakımı vb.).
 
@@ -721,7 +721,7 @@ Sadece oluşturduğun metni döndür, başına veya sonuna markdown tırnakları
 
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('WhatsApp & DM: 0 (505) 015 1035', rightX + rightW / 2, ctaY + 58);
+    ctx.fillText('WhatsApp & DM: 0 505 152 05 94', rightX + rightW / 2, ctaY + 58);
 
     // Buton altı ek bilgilendirme
     ctx.fillStyle = '#64748B';
@@ -895,7 +895,7 @@ Sadece oluşturduğun metni döndür, başına veya sonuna markdown tırnakları
 
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '700 17px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('📲 WhatsApp: 0 (505) 015 1035', targetW / 2, ctaY + 74);
+    ctx.fillText('📲 WhatsApp: 0 505 152 05 94', targetW / 2, ctaY + 74);
 
     ctx.fillStyle = '#94A3B8';
     ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';

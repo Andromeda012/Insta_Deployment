@@ -51,8 +51,8 @@ const BRAND = {
   name: 'NOVA FURNITURE',
   handle: '@thenovafurniture',
   fbPage: 'Thenovafurniture',
-  phone: '0 (505) 015 1035',
-  whatsapp: 'https://wa.me/905050151035',
+  phone: '0 505 152 05 94',
+  whatsapp: 'https://wa.me/905051520594',
   tagline: 'Minimalist Çizgiler • 1. Sınıf Mimari Tasarım'
 };
 
@@ -525,7 +525,7 @@ ${dims.multiline}
 
 🛡️ 5 Yıl Doğrudan Üretici Garantisi | 🚛 Güvenli Paketleme & Sevkiyat
 
-🌐 Dijital Showroom & Koleksiyonlar: https://globalkapakmobilya.com/galeri.html
+📱 Instagram: ${BRAND.handle}
 📲 WhatsApp Sipariş Hattı: ${BRAND.phone} (${BRAND.whatsapp})
 
 ${hashtags}`;
@@ -1074,7 +1074,7 @@ function renderDetailedSpecPostSvg({ product = {}, heroImageUrl = '', isCutout =
     <g transform="translate(0, 628)">
       <rect width="496" height="84" rx="42" fill="url(#goldBtn)"/>
       <text x="248" y="48" fill="#0A0E14" font-family="'Plus Jakarta Sans', Arial, sans-serif" font-size="17" font-weight="900" text-anchor="middle" letter-spacing="1">FİYAT &amp; SİPARİŞ İÇİN DM GÖNDERİN</text>
-      <text x="248" y="68" fill="#1E293B" font-family="'Plus Jakarta Sans', Arial, sans-serif" font-size="12" font-weight="800" text-anchor="middle">WhatsApp: 0 (505) 015 1035  •  @thenovafurniture</text>
+      <text x="248" y="68" fill="#1E293B" font-family="'Plus Jakarta Sans', Arial, sans-serif" font-size="12" font-weight="800" text-anchor="middle">WhatsApp: 0 505 152 05 94  •  @thenovafurniture</text>
     </g>
   </g>
 </svg>`;
@@ -1128,7 +1128,7 @@ function renderStorySvg({ product = {}, heroImageUrl = '', isCutout = true }) {
     <g transform="translate(0, 366)">
       <rect width="960" height="104" rx="52" fill="url(#goldBtn)"/>
       <text x="480" y="54" fill="#0A0E14" font-family="'Plus Jakarta Sans', Arial, sans-serif" font-size="25" font-weight="900" text-anchor="middle" letter-spacing="1">FİYAT BİLGİSİ İÇİN DM GÖNDERİN</text>
-      <text x="480" y="82" fill="#1E293B" font-family="'Plus Jakarta Sans', Arial, sans-serif" font-size="17" font-weight="800" text-anchor="middle">WhatsApp Sipariş Hattı: 0 (505) 015 1035</text>
+      <text x="480" y="82" fill="#1E293B" font-family="'Plus Jakarta Sans', Arial, sans-serif" font-size="17" font-weight="800" text-anchor="middle">WhatsApp Sipariş Hattı: 0 505 152 05 94</text>
     </g>
   </g>
 </svg>`;

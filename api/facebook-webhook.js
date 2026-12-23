@@ -85,7 +85,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       status: 'online',
-      service: 'Global Kapak Mobilya — Facebook Page Cloud Webhook (7/24 Serverless)',
+      service: 'Nova Furniture — Facebook Page Cloud Webhook (7/24 Serverless)',
       autonomous_design: 'Aktif (Fotoğraf/Video girişi olmadan Katalog Gönderisi, Facebook Reels, Story ve B2B Bağlantı Kartı üretir ve paylaşır)',
       mode: '3-Stage Hybrid Communication Engine (Messenger DM + Sayfa Yorumları: Stage 1 Sabit -> Stage 2 Gemini AI -> Stage 3 WhatsApp/İnsan)',
       webhook_ready: true
@@ -157,7 +157,7 @@ export default async function handler(req, res) {
                 const fromName = change.value.from?.name || 'Facebook Takipçisi';
                 const commentText = change.value.message;
 
-                if (fromName.toLowerCase().includes('global kapak')) continue;
+                if (fromName.toLowerCase().includes('thenovafurniture') || fromName.toLowerCase().includes('nova furniture')) continue;
 
                 const decision = await evaluateFacebookThreeTierCommunication({
                   incomingText: commentText,

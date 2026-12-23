@@ -40,8 +40,20 @@ import {
 
 const { fetchWithTimeout } = httpClient;
 
-import { startAutonomousScheduler, fetchProductsCatalog, fetchSiteSetting } from './scheduler.js';
-import { buildCatalogEntities, produceCollectionThreePostCampaign } from './collection-format-engine.js';
+import {
+  startAutonomousScheduler,
+  fetchProductsCatalog,
+  fetchSiteSetting,
+  fetchWebSettingsRows
+} from './scheduler.js';
+import {
+  NOVA_SOCIAL_PHONE,
+  NOVA_SOCIAL_WHATSAPP_URL,
+  buildCatalogEntities,
+  isEntityShowcaseVisible,
+  produceCollectionThreePostCampaign,
+  sanitizeNovaSocialText
+} from './collection-format-engine.js';
 import {
   isInstagramGridTask,
   resolveGridPostKey,
@@ -175,29 +187,80 @@ async function prepareYouTubeVideoBuffer(mediaUrl, taskId) {
   return { buffer: fbBuf, source: 'verified_mp4_fallback' };
 }
 
+async function loadVisibleShowcaseEntities() {
+  const [prods, extStore, aiProfiles, wsRows] = await Promise.all([
+    fetchProductsCatalog(supabase),
+    fetchSiteSetting(supabase, 'module7_extended_catalog'),
+    fetchSiteSetting(supabase, 'ai_studio_profiles'),
+    fetchWebSettingsRows(supabase)
+  ]);
+  const entities = buildCatalogEntities(prods || [], extStore || {}, aiProfiles || {}, wsRows || []);
+  const prodBySlug = new Map((prods || []).filter(p => p?.slug).map(p => [p.slug, p]));
+  const colBySlug = new Map(((extStore?.collections) || []).filter(c => c?.slug).map(c => [c.slug, c]));
+  const metaMap = (extStore && typeof extStore.product_meta === 'object' && extStore.product_meta) || {};
+  const wsMap = new Map((wsRows || []).filter(w => w?.product_slug).map(w => [w.product_slug, w]));
+
+  const isSlugVisible = slug => {
+    if (!slug) return true;
+    const p = prodBySlug.get(slug) || null;
+    const c = colBySlug.get(slug) || null;
+    const m = metaMap[slug] || null;
+    const ws = wsMap.get(slug) || null;
+    if (!p && !c && !m && !ws) return true; // özel kampanya / manuel görevler
+    return isEntityShowcaseVisible({ product: p, col: c, meta: m, webSetting: ws });
+  };
+
+  return { entities, isSlugVisible };
+}
+
+async function cancelHiddenQueueTasks(taskIds = [], reason = 'Ürün/koleksiyon vitrinden kaldırıldığı için yayın iptal edildi.') {
+  const ids = taskIds.filter(Boolean);
+  if (!ids.length) return;
+  await supabase
+    .from('social_publish_queue')
+    .update({
+      status: 'cancelled',
+      worker_id: null,
+      locked_until: null,
+      error_message: reason,
+      updated_at: new Date().toISOString()
+    })
+    .in('id', ids);
+}
+
 // ── PLATFORM YAYIN MOTORU ───────────────────────────────────────────────────
 async function executePublish(task) {
-  let { task_id, platform, content_type, media_url, caption, hashtags, target_link } = task;
+  let { task_id, platform, content_type, media_url, caption, hashtags, target_link, product_slug } = task;
+
+  const { entities, isSlugVisible } = await loadVisibleShowcaseEntities();
+  const resolvedTargetSlug = (typeof media_url === 'string' && media_url.startsWith('auto_render_3post:'))
+    ? media_url.split(':')[1]
+    : product_slug;
+
+  if (resolvedTargetSlug && !isSlugVisible(resolvedTargetSlug)) {
+    await cancelHiddenQueueTasks([task_id]);
+    return {
+      alreadyHandledStatus: 'cancelled',
+      status: 'cancelled',
+      errorMessage: `Vitrinde görünür değil (${resolvedTargetSlug}); yayın atlandı.`
+    };
+  }
 
   if (typeof media_url === 'string' && media_url.startsWith('auto_render_3post:')) {
     const [, targetSlug, postKey] = media_url.split(':');
     console.log(`[Otonom 3'lü Kampanya Render] ${targetSlug} -> ${postKey} hazırlanıyor...`);
     await heartbeatLockExtension(task_id, 480);
-    const [prods, extStore, aiProfiles] = await Promise.all([
-      fetchProductsCatalog(supabase),
-      fetchSiteSetting(supabase, 'module7_extended_catalog'),
-      fetchSiteSetting(supabase, 'ai_studio_profiles')
-    ]);
-    const entities = buildCatalogEntities(prods || [], extStore || {}, aiProfiles || {});
     const entity = entities.find(e => e.slug === targetSlug);
-    if (!entity) throw new Error(`Katalogda "${targetSlug}" koleksiyonu bulunamadı.`);
+    if (!entity) throw new Error(`Vitrindeki katalogda "${targetSlug}" koleksiyonu bulunamadı.`);
     const campaign = await produceCollectionThreePostCampaign({ supabase, entity, log: console.log });
     const chosenPost = campaign[postKey] || campaign.post02;
     media_url = chosenPost.mediaUrlWithCover || chosenPost.mediaUrl || chosenPost.videoUrl;
-    if (!caption) caption = chosenPost.caption;
-    if (!hashtags) hashtags = chosenPost.hashtags;
+    if (chosenPost.caption) caption = chosenPost.caption;
+    if (chosenPost.hashtags) hashtags = chosenPost.hashtags;
   }
 
+  caption = sanitizeNovaSocialText(caption || '');
+  hashtags = sanitizeNovaSocialText(hashtags || '').replace(/\s{2,}/g, ' ').trim();
   const fullCaption = [caption, hashtags].filter(Boolean).join('\n\n');
 
   console.log(`[Görev Başladı] Platform: ${platform} | Tür: ${content_type} | ID: ${task_id}`);
@@ -825,9 +888,10 @@ async function executePublish(task) {
       const videoId = uploadData.id;
       let firstCommentId = null;
 
-      // Adım 6: Otomatik İlk Yorum (Showroom & WhatsApp Linki)
+      // Adım 6: Otomatik İlk Yorum (WhatsApp & Nova)
       try {
-        const commentText = `📌 Koleksiyonlarımızı dijital showroom'da incelemek için: ${target_link || 'https://globalkapakmobilya.com/galeri.html'} | 📲 WhatsApp Fiyat & Sipariş Hattı: https://wa.me/905050151035 (0505 015 1035)`;
+        const safeTargetLink = (target_link && !/globalkapak|globalmobilya/i.test(target_link)) ? target_link : '';
+        const commentText = `${safeTargetLink ? `📌 Koleksiyon detayı: ${safeTargetLink} | ` : ''}📲 WhatsApp Fiyat & Sipariş Hattı: ${NOVA_SOCIAL_WHATSAPP_URL} (${NOVA_SOCIAL_PHONE}) | @thenovafurniture`;
         const commentRes = await fetchWithTimeout('https://www.googleapis.com/youtube/v3/commentThreads?part=snippet', {
           method: 'POST',
           headers: {
@@ -1019,12 +1083,7 @@ async function preRenderPending3PostCollections() {
 
     if (targetSlugs.size === 0) return;
 
-    const [prods, extStore, aiProfiles] = await Promise.all([
-      fetchProductsCatalog(supabase),
-      fetchSiteSetting(supabase, 'module7_extended_catalog'),
-      fetchSiteSetting(supabase, 'ai_studio_profiles')
-    ]);
-    const entities = buildCatalogEntities(prods || [], extStore || {}, aiProfiles || {});
+    const { entities } = await loadVisibleShowcaseEntities();
 
     for (const slug of targetSlugs) {
       if (isShuttingDown) break;
@@ -1165,18 +1224,22 @@ async function executeInstagramGridBatch(claimedTask) {
       .eq('status', 'pending');
   }
 
-  // Render gerekliyse tek seferde üret
+  // Vitrin görünürlüğü + gerekirse tek seferde render kontrolü
   let campaign = null;
   const needsRender = orderedRows.some(r => String(r.media_url || '').startsWith('auto_render_3post:'));
+  const { entities, isSlugVisible } = await loadVisibleShowcaseEntities();
+  if (!isSlugVisible(product_slug)) {
+    await cancelHiddenQueueTasks(orderedRows.map(r => r.id));
+    return {
+      handledGrid: true,
+      alreadyHandledStatus: 'cancelled',
+      status: 'cancelled',
+      errorMessage: `Vitrinde görünür değil (${product_slug}); 3'lü grid iptal edildi.`
+    };
+  }
   if (needsRender) {
-    const [prods, extStore, aiProfiles] = await Promise.all([
-      fetchProductsCatalog(supabase),
-      fetchSiteSetting(supabase, 'module7_extended_catalog'),
-      fetchSiteSetting(supabase, 'ai_studio_profiles')
-    ]);
-    const entities = buildCatalogEntities(prods || [], extStore || {}, aiProfiles || {});
     const entity = entities.find(e => e.slug === product_slug);
-    if (!entity) throw new Error(`Katalogda "${product_slug}" koleksiyonu bulunamadı.`);
+    if (!entity) throw new Error(`Vitrindeki katalogda "${product_slug}" koleksiyonu bulunamadı.`);
     campaign = await produceCollectionThreePostCampaign({ supabase, entity, log: console.log });
   }
 
@@ -1188,8 +1251,8 @@ async function executeInstagramGridBatch(claimedTask) {
       row: r,
       contentType: r.content_type,
       mediaUrl: chosen ? (chosen.mediaUrlWithCover || chosen.mediaUrl || chosen.videoUrl) : r.media_url,
-      caption: r.caption || chosen?.caption || '',
-      hashtags: r.hashtags || chosen?.hashtags || ''
+      caption: sanitizeNovaSocialText((chosen && chosen.caption) || r.caption || ''),
+      hashtags: sanitizeNovaSocialText((chosen && chosen.hashtags) || r.hashtags || '').replace(/\s{2,}/g, ' ').trim()
     };
   });
 
@@ -1223,10 +1286,22 @@ async function executeInstagramGridBatch(claimedTask) {
   const doneIso = new Date().toISOString();
   for (const p of posts) {
     const rOut = gridOut.results?.[p.key] || {};
-    if (p.row.id === task_id) continue;
+    if (p.row.id === task_id) {
+      if (rOut.ok) {
+        await supabase.from('social_publish_queue').update({
+          media_url: p.mediaUrl,
+          caption: p.caption || p.row.caption || null,
+          hashtags: p.hashtags || p.row.hashtags || null,
+          updated_at: doneIso
+        }).eq('id', p.row.id);
+      }
+      continue;
+    }
     await supabase.from('social_publish_queue').update({
       status: rOut.ok ? 'published' : 'failed',
       media_url: p.mediaUrl,
+      caption: p.caption || p.row.caption || null,
+      hashtags: p.hashtags || p.row.hashtags || null,
       platform_post_id: rOut.postId ? String(rOut.postId) : null,
       platform_response: rOut.raw || null,
       error_message: rOut.ok ? null : (rOut.error || 'Grid yayın hatası'),
@@ -1294,32 +1369,37 @@ async function pollQueueCycle() {
       const result = gridResult || await executePublish(task);
       await sendWorkerCronCheckIn(botSlug, 'ok', { checkInId, durationSeconds: (Date.now() - taskStartMs) / 1000 });
 
-      // Görev Sonucunu Kaydet
-      const { data: completedSuccessfully, error: completeError } = await supabase.rpc('complete_publish_task', {
-        p_task_id: task.task_id,
-        p_worker_id: WORKER_ID,
-        p_status: result.status,
-        p_platform_post_id: result.platformPostId ? String(result.platformPostId) : null,
-        p_platform_response: result.rawResponse || null,
-        p_error_message: result.errorMessage || null,
-        p_backoff_minutes: 5
-      });
-
-      // KRİTİK DOĞRULAMA: Panel yalnızca queue RPC kesin başarı döndürdükten sonra güncellenir.
-      if (completeError || completedSuccessfully !== true) {
-        const errMsg = (completeError && completeError.message) || 'v_updated = 0';
-        console.error(
-          `[RPC Başarısız] Görev veritabanında güncellenemedi (Kilit süresi dolmuş veya başka worker devralmış olabilir) - Görev ID: ${task.task_id} - Hata: ${sanitize(errMsg)}`
-        );
+      if (result?.alreadyHandledStatus === 'cancelled') {
+        await syncAdminPanelStatus(task, 'cancelled', null, result.errorMessage || 'Vitrinden kaldırıldığı için iptal edildi.');
+        console.log(`[Görev İptal Edildi - Vitrin Dışı] ID: ${task.task_id}`);
       } else {
-        const persisted = await getPersistedQueueState(task.task_id).catch(err => {
-          console.warn('[Queue state read warning]:', sanitize(err.message)); return null;
+        // Görev Sonucunu Kaydet
+        const { data: completedSuccessfully, error: completeError } = await supabase.rpc('complete_publish_task', {
+          p_task_id: task.task_id,
+          p_worker_id: WORKER_ID,
+          p_status: result.status,
+          p_platform_post_id: result.platformPostId ? String(result.platformPostId) : null,
+          p_platform_response: result.rawResponse || null,
+          p_error_message: result.errorMessage || null,
+          p_backoff_minutes: 5
         });
-        const finalStatus = persisted?.status || result.status;
-        const finalPostId = persisted?.platform_post_id || (finalStatus === 'published' ? result.platformPostId : null);
-        await syncAdminPanelStatus(task, finalStatus, finalPostId, persisted?.error_message || result.errorMessage);
-        if (finalStatus === 'published') await syncInstagramPublishedTracker(task, finalPostId);
-        console.log(`[Görev Tamamlandı] ID: ${task.task_id} -> Durum: ${finalStatus}`);
+
+        // KRİTİK DOĞRULAMA: Panel yalnızca queue RPC kesin başarı döndürdükten sonra güncellenir.
+        if (completeError || completedSuccessfully !== true) {
+          const errMsg = (completeError && completeError.message) || 'v_updated = 0';
+          console.error(
+            `[RPC Başarısız] Görev veritabanında güncellenemedi (Kilit süresi dolmuş veya başka worker devralmış olabilir) - Görev ID: ${task.task_id} - Hata: ${sanitize(errMsg)}`
+          );
+        } else {
+          const persisted = await getPersistedQueueState(task.task_id).catch(err => {
+            console.warn('[Queue state read warning]:', sanitize(err.message)); return null;
+          });
+          const finalStatus = persisted?.status || result.status;
+          const finalPostId = persisted?.platform_post_id || (finalStatus === 'published' ? result.platformPostId : null);
+          await syncAdminPanelStatus(task, finalStatus, finalPostId, persisted?.error_message || result.errorMessage);
+          if (finalStatus === 'published') await syncInstagramPublishedTracker(task, finalPostId);
+          console.log(`[Görev Tamamlandı] ID: ${task.task_id} -> Durum: ${finalStatus}`);
+        }
       }
     } catch (execErr) {
       const lowerMsg = (execErr.message || '').toLowerCase();

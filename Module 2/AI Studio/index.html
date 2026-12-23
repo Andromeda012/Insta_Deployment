@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Modül 2 — Koleksiyon Merkezli Pazarlama Kampanyası & AI Content Studio | Global Mobilya</title>
+  <title>Modül 2 — Koleksiyon Merkezli Pazarlama Kampanyası & AI Content Studio | Nova Furniture</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <style>
@@ -189,7 +189,7 @@
   <!-- ÜST BAŞLIK -->
   <header class="studio-header">
     <div>
-      <div class="eyebrow">GLOBAL MOBİLYA • MODÜL 2 & MODÜL 7 MERKEZİ ENTEGRASYON</div>
+      <div class="eyebrow">NOVA FURNITURE • MODÜL 2 & MODÜL 7 MERKEZİ ENTEGRASYON</div>
       <h1>✨ Koleksiyon Merkezli Pazarlama Kampanyası & AI Content Studio</h1>
       <p class="muted">
         Modül 7'deki tekil ürün veya koleksiyon kaynağından beslenir; mevcut ana AI promptunu <strong>değiştirmeden</strong> üzerine koleksiyon profili ve 4 platform (Instagram, Facebook, YouTube, TikTok) içerik paketlerini katmanlar.
@@ -872,7 +872,7 @@
         <div class="slides-strip">
           ${slides.map((sl, idx) => `
             <div class="slide-box">
-              <img src="${escapeHtml(sl.media_url || item.cover_url || '')}" onerror="this.src='https://globalmobilyaweb.vercel.app/resim/logo.png'" alt="">
+              <img src="${escapeHtml(sl.media_url || item.cover_url || '')}" onerror="this.onerror=null;this.style.opacity='0.25'" alt="">
               <div class="slide-meta">
                 <strong style="color:#fff;">#${idx + 1} ${escapeHtml(sl.title || sl.story_step || sl.role || '')}</strong>
                 <span class="muted">${escapeHtml(sl.subtitle || sl.subtext || (sl.features || []).join(' • ') || '')}</span>

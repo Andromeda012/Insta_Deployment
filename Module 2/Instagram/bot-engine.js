@@ -86,7 +86,7 @@ export const AUTONOMOUS_CONCEPT_LIBRARY = [
     subheadline: '18mm 1. Sınıf E1 Sertifikalı MDF • Suya ve Buhara Tam Dayanım',
     doorStyle: 'diagonal',
     specs: ['5 İş Gününde Teslim', '5 Yıl Üretici Garantisi', 'Modern Üretim Tesisi'],
-    caption: '✨ Modern mimari, milimetrik CNC teknolojisiyle buluşuyor.\n\nNova Furniture olarak modern üretim tesisimizde mutfak, banyo, gardırop ve yatak odası projeleriniz için 0.01 mm hassasiyetle özel ölçü mobilya ve membran kapaklar üretiyoruz.\n\n🛡️ 5 Yıl Garanti | 🚚 5 İş Gününde Teslimat\n📲 WhatsApp Bilgi & Katalog Hattı: 0 (505) 015 1035',
+    caption: '✨ Modern mimari, milimetrik CNC teknolojisiyle buluşuyor.\n\nNova Furniture olarak modern üretim tesisimizde mutfak, banyo, gardırop ve yatak odası projeleriniz için 0.01 mm hassasiyetle özel ölçü mobilya ve membran kapaklar üretiyoruz.\n\n🛡️ 5 Yıl Garanti | 🚚 5 İş Gününde Teslimat\n📲 WhatsApp Bilgi & Katalog Hattı: 0 505 152 05 94',
     hashtags: '#novafurniture #thenovafurniture #mobilyatasarim #luxuryfurniture #evdekorasyonu #icmimari #ozelolcumobilya #mutfakdolabi'
   },
   {
@@ -96,7 +96,7 @@ export const AUTONOMOUS_CONCEPT_LIBRARY = [
     subheadline: 'Parmak İzi Bırakmayan İthal PVC Membran Yüzey Teknolojisi',
     doorStyle: 'shaker',
     specs: ['50+ Renk & Doku', 'Anti-Fingerprint Yüzey', 'Özel Ölçü Üretim'],
-    caption: '🎨 Mekanınıza modern mimarinin zarafetini taşıyın!\n\nFjord Mavi Mat, Kuvars Gri, Adaçayı Yeşili ve Kutup Beyazı dahil 50’den fazla renk seçeneğimiz hakkında detaylı bilgi ve numune talepleri için bize DM veya WhatsApp üzerinden ulaşabilirsiniz.\n\n📲 WhatsApp Sipariş & Destek: 0 (505) 015 1035',
+    caption: '🎨 Mekanınıza modern mimarinin zarafetini taşıyın!\n\nFjord Mavi Mat, Kuvars Gri, Adaçayı Yeşili ve Kutup Beyazı dahil 50’den fazla renk seçeneğimiz hakkında detaylı bilgi ve numune talepleri için bize DM veya WhatsApp üzerinden ulaşabilirsiniz.\n\n📲 WhatsApp Sipariş & Destek: 0 505 152 05 94',
     hashtags: '#novafurniture #thenovafurniture #mobilyatasarim #renkkartelasi #luxuryfurniture #banyodolabi #icmimari'
   },
   {
@@ -106,7 +106,7 @@ export const AUTONOMOUS_CONCEPT_LIBRARY = [
     subheadline: 'İstanbul İçi ve Türkiye Geneli Güvenli Ambalaj & Sevkiyat',
     doorStyle: 'fluted',
     specs: ['5 İş Günü Termin', 'Türkiye Geneli Sevkiyat', '%100 Müşteri Memnuniyeti'],
-    caption: '🚚 Projelerinizde termin gecikmelerine son!\n\nYüksek kapasiteli CNC parkurumuz ve vakum pres hattımız sayesinde tüm özel ölçü mobilya ve kapak siparişlerinizi 5 iş günü içerisinde üreterek sevkiyata hazır hale getiriyoruz.\n\n📍 Bağcılar / İstanbul | 📞 0 (505) 015 1035',
+    caption: '🚚 Projelerinizde termin gecikmelerine son!\n\nYüksek kapasiteli CNC parkurumuz ve vakum pres hattımız sayesinde tüm özel ölçü mobilya ve kapak siparişlerinizi 5 iş günü içerisinde üreterek sevkiyata hazır hale getiriyoruz.\n\n📍 Bağcılar / İstanbul | 📞 0 505 152 05 94',
     hashtags: '#novafurniture #thenovafurniture #mobilyatasarim #luxuryfurniture #evdekorasyonu #ozelolcumobilya #cnckesim'
   }
 ];
@@ -163,7 +163,7 @@ export const DEFAULT_TIER1_RULES = [
     keywords: ['renk', 'kartela', 'katalog', 'modeller', 'çeşit', 'mat mavi', 'adaçayı', 'antrasit'],
     match_type: 'contains',
     channel_scope: 'BOTH',
-    response_text: '🎨 Fjord Mavi Mat, Kuvars Gri, Adaçayı Yeşili, Kutup Beyazı, Antrasit ve Doğal Meşe dahil 50+ renk ve doku seçeneğimiz mevcuttur. Detaylı katalog ve renk kartelası için doğrudan bize DM atabilir veya WhatsApp hattımızdan (0 505 015 1035) talep edebilirsiniz.',
+    response_text: '🎨 Fjord Mavi Mat, Kuvars Gri, Adaçayı Yeşili, Kutup Beyazı, Antrasit ve Doğal Meşe dahil 50+ renk ve doku seçeneğimiz mevcuttur. Detaylı katalog ve renk kartelası için doğrudan bize DM atabilir veya WhatsApp hattımızdan (0 505 152 05 94) talep edebilirsiniz.',
     escalate_to_tier3: false,
     priority: 10,
     active: true
@@ -231,7 +231,7 @@ function escapeXml(str = '') {
  */
 export function renderAutonomousSvgCard({
   mediaType = 'POST',
-  badge = 'GLOBAL KAPAK MOBİLYA • MİMARİ SERİ',
+  badge = 'NOVA FURNITURE • MİMARİ SERİ',
   headline = 'FJORD MAVİ CNC MEMBRAN KAPAK',
   subheadline = '18mm E1 MDF • Suya & Buhara Dayanıklı • 5 Yıl Garanti',
   specs = ['5 İş Gününde Teslim', '5 Yıl Garanti', 'Özel Ölçü CNC'],
@@ -339,7 +339,7 @@ export function renderAutonomousSvgCard({
     ${specsSvg}
 
     <!-- Alt Kurumsal İmza Bandı -->
-    <text x="${width / 2}" y="${height - 64}" fill="#94A3B8" font-family="sans-serif" font-size="22" font-weight="700" text-anchor="middle">✨ Nova Furniture (@thenovafurniture)   •   📞 0 (505) 015 1035   •   📍 İstanbul</text>
+    <text x="${width / 2}" y="${height - 64}" fill="#94A3B8" font-family="sans-serif" font-size="22" font-weight="700" text-anchor="middle">✨ Nova Furniture (@thenovafurniture)   •   📞 0 505 152 05 94   •   📍 İstanbul</text>
   </svg>`;
 }
 
@@ -384,7 +384,7 @@ export async function generateAutonomousInstagramContent({
       `🛡️ 5 Yıl Üretici Garantisi\n` +
       `🚚 5 İş Gününde Hızlı Teslimat\n` +
       `📩 Fiyat ve detaylı katalog için yoruma "FİYAT" yazabilir veya DM'den ulaşabilirsiniz.\n` +
-      `📲 WhatsApp Sipariş & Danışma Hattı: 0 (505) 015 1035`
+      `📲 WhatsApp Sipariş & Danışma Hattı: 0 505 152 05 94`
     : fallbackConcept.caption;
 
   let hashtags = '#novafurniture #thenovafurniture #mobilyatasarim #luxuryfurniture #evdekorasyonu #icmimari #ozelolcumobilya';
@@ -405,7 +405,7 @@ Lütfen görsel tasarım kartının üzerine yazılacak başlıkları ve Instagr
   "badge": "Üst rozet (maks 32 karakter, büyük harf, NOVA FURNITURE vurgulu)",
   "headline": "Görsel üzerindeki vurucu ana başlık (maks 42 karakter, büyük harf)",
   "subheadline": "Görsel alt başlığı (maks 65 karakter)",
-  "caption": "Instagram açıklama metni (emojili, kurumsal, lüks, katalog için yoruma FİYAT yazın veya DM/WhatsApp 0505 015 1035 vurgulu, 3-4 paragraf)",
+  "caption": "Instagram açıklama metni (emojili, kurumsal, lüks, katalog için yoruma FİYAT yazın veya DM/WhatsApp 0 505 152 05 94 vurgulu, 3-4 paragraf)",
   "hashtags": "#novafurniture #thenovafurniture ile başlayan 6-8 hashtag (asla globalkapak olmasın)"
 }`;
 
@@ -745,8 +745,10 @@ export async function evaluateThreeTierCommunication({
   const lowerText = cleanText.toLocaleLowerCase('tr-TR');
   const cleanSender = senderUsername ? senderUsername.replace(/^@/, '') : 'musteri';
 
-  const whatsappNumber = config.tier3_whatsapp_number || '905050151035';
-  const phoneDisplay = config.tier3_phone_display || '0 (505) 015 1035';
+  const rawWa = String(config.tier3_whatsapp_number || '').replace(/\D/g, '');
+  const whatsappNumber = (!rawWa || rawWa === '905050151035' || rawWa === '05050151035') ? '905051520594' : rawWa;
+  const rawPhone = String(config.tier3_phone_display || '').trim();
+  const phoneDisplay = (!rawPhone || /505\D*015\D*10\D*35/.test(rawPhone)) ? '0 505 152 05 94' : rawPhone;
   const prefilledWa = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Merhaba Nova Furniture, Instagram üzerinden yazıyorum (@${cleanSender}). "${cleanText}" hakkında detaylı bilgi ve sipariş desteği almak istiyorum.`)}`;
 
   const geminiKey = (config.gemini_api_key || process.env.GEMINI_API_KEY || DEFAULT_GEMINI_KEY).trim();
@@ -771,7 +773,7 @@ export async function evaluateThreeTierCommunication({
         `İlgilendiğiniz modelimiz 1. sınıf 18mm E1 sertifikalı sağlam MDF gövde ve yüksek dayanımlı CNC membran kapak teknolojisiyle üretilmektedir (5 Yıl Üretici Garantili).\n\n` +
         `Size özel net fiyatlandırma, ölçü seçenekleri ve detaylı ürün kataloğumuzu paylaşabilmemiz için:\n` +
         `❓ Hangi odayı (yatak odası, mutfak, gardırop vb.) yenilemek istiyorsunuz? Düşündüğünüz yaklaşık ölçü veya renk tercihiniz nedir?\n\n` +
-        `Dilediğiniz an buradan doğrudan yazabilir veya doğrudan WhatsApp hattımızdan bize ulaşabilirsiniz: 0 (505) 015 1035 (${prefilledWa})`;
+        `Dilediğiniz an buradan doğrudan yazabilir veya doğrudan WhatsApp hattımızdan bize ulaşabilirsiniz: ${phoneDisplay} (${prefilledWa})`;
 
       if (geminiKey) {
         try {
@@ -781,7 +783,7 @@ Kurallar:
 - Müşteriyi son derece kibar, lüks ve sıcak karşıla.
 - KESİNLİKLE HİÇBİR WEB SİTESİ LİNKİ PAYLAŞMA! Asla "Global Kapak" ismini kullanma!
 - Fiyatın ve modelin netleşmesi için müşteriye ne istediğini, hangi odayı yenilemek istediğini, düşündüğü yaklaşık ölçü veya renk tercihini sor.
-- WhatsApp hattını ekle: https://wa.me/${whatsappNumber} (0 505 015 1035).
+- WhatsApp hattını ekle: https://wa.me/${whatsappNumber} (${phoneDisplay}).
 - Sıcak, lüks ve profesyonel Türkçe kullan.
 - JSON formatında yanıt ver: { "dm_opening": "..." }`;
 
@@ -806,6 +808,7 @@ Kurallar:
         }
       }
 
+      dmOpeningText = sanitizeIgReply(dmOpeningText);
       return {
         resolved_tier: 2,
         stage: 2,
@@ -891,14 +894,14 @@ Buna uygun kibar, lüks ve sıcak bir teşekkür cevabı yaz (1-2 cümle). JSON 
   // 100% Gemini AI ile sohbeti yönet
   if (geminiKey) {
     try {
-      const systemInstruction = config.tier2_system_prompt ||
+      const systemInstruction = sanitizeIgReply(config.tier2_system_prompt ||
         `Sen Nova Furniture (@thenovafurniture) firmasının resmi Instagram DM yapay zeka asistanısın.
 İstanbul Bağcılar'daki 2.000 m² modern tesisimizde 1. sınıf 18mm E1 sertifikalı sağlam MDF gövde ve suya/buhara dayanıklı ithal CNC membran kapak teknolojisiyle lüks yatak odası, gardırop, mutfak ve banyo mobilyaları üretiyoruz. 5 yıl üretici garantimiz ve 5 iş gününde hızlı teslimatımız mevcuttur.
 GÖREVLERİN:
 1. Müşteriyle daima kibar, ilgili, samimi ve kurumsal bir dille konuş.
 2. Müşterinin ne istediğini tam olarak anla: Hangi odayı yenilemek istediğini, düşündüğü yaklaşık ölçüleri ve renk/model tercihini nazikçe sorarak konuşmayı ilerlet.
 3. Müşteriye ürünlerimiz ve kalitemiz hakkında güven verici ve net bilgiler sun (maksimum 3-4 cümle).
-4. Eğer müşteri net fiyat hesaplaması, özel ölçü siparişi, toplu alım veya doğrudan yetkiliyle görüşmek isterse, WhatsApp hattımıza yönlendir: https://wa.me/${whatsappNumber} (${phoneDisplay}).`;
+4. Eğer müşteri net fiyat hesaplaması, özel ölçü siparişi, toplu alım veya doğrudan yetkiliyle görüşmek isterse, WhatsApp hattımıza yönlendir: https://wa.me/${whatsappNumber} (${phoneDisplay}).`);
 
       const prompt = `${systemInstruction}
 
@@ -934,7 +937,7 @@ Lütfen JSON formatında yanıt ver:
         const rawJson = (((((geminiData || {}).candidates || [])[0] || {}).content || {}).parts || [{}])[0].text || '{}';
         const parsed = JSON.parse(rawJson);
 
-        let finalReply = parsed.reply || '';
+        let finalReply = sanitizeIgReply(parsed.reply || '');
         if (parsed.give_whatsapp && !finalReply.includes('wa.me')) {
           finalReply += `\n\n📲 **Resmi WhatsApp Hattımız:** ${prefilledWa} (${phoneDisplay})`;
         }

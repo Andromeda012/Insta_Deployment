@@ -13,7 +13,7 @@
 // ============================================================================
 
 import crypto from 'node:crypto';
-import { resolveInstagramAccountProfile } from './social-publish-registry.js';
+import { fetchShowcaseVisibilityState, resolveInstagramAccountProfile } from './social-publish-registry.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://vrfujrpsjzqjthaqdalx.supabase.co').replace(/\/+$/, '');
 const STORY_ROTATION_KEY = 'instagram_story_rotation_state';
@@ -119,15 +119,18 @@ export async function writeStoryRotationState(state) {
  */
 export async function fetchPublishedReelsPool(accountProfile = 'mobilya') {
   const target = accountProfile === 'kapak' ? 'kapak' : 'mobilya';
-  const res = await sbFetch(
-    '/rest/v1/social_publish_queue?platform=eq.instagram&content_type=eq.REELS&status=eq.published&select=id,product_slug,slot_label,media_url,platform_post_id,published_at,idempotency_key&order=published_at.desc&limit=200'
-  );
+  const [res, visibilityState] = await Promise.all([
+    sbFetch('/rest/v1/social_publish_queue?platform=eq.instagram&content_type=eq.REELS&status=eq.published&select=id,product_slug,slot_label,media_url,platform_post_id,published_at,idempotency_key&order=published_at.desc&limit=200'),
+    fetchShowcaseVisibilityState().catch(() => null)
+  ]);
   const rows = res.ok && Array.isArray(res.data) ? res.data : [];
+  const hiddenSlugs = visibilityState?.hiddenSlugs || new Set();
   const seenKeys = new Set();
   const pool = [];
 
   for (const r of rows) {
     if (resolveInstagramAccountProfile(r) !== target) continue;
+    if (r.product_slug && hiddenSlugs.has(r.product_slug)) continue;
     const videoUrl = normalizeStoryVideoUrl(r.media_url);
     if (!/^https:\/\//i.test(videoUrl)) continue;
     const key = String(r.platform_post_id || r.id);

@@ -79,11 +79,118 @@ export async function writeSocialPublishRegistry(registry) {
   return payload;
 }
 
+function isFlagVisible(v) {
+  if (v === false) return false;
+  if (typeof v === 'string' && v.trim().toLowerCase() === 'false') return false;
+  return true;
+}
+
+export function isItemVisibleInShowcase({ slug = '', col = null, product = null, meta = null, webSetting = null, hiddenSlugs = null } = {}) {
+  if (col && (!isFlagVisible(col.is_visible) || !isFlagVisible(col.web_gorunur))) return false;
+  if (product && (!isFlagVisible(product.web_gorunur) || !isFlagVisible(product.is_visible))) return false;
+  if (meta && (!isFlagVisible(meta.is_visible) || !isFlagVisible(meta.web_gorunur))) return false;
+  if (webSetting && !isFlagVisible(webSetting.is_visible)) return false;
+  const resolvedSlug = String(slug || product?.slug || col?.slug || webSetting?.product_slug || '').trim();
+  if (resolvedSlug && hiddenSlugs instanceof Set) {
+    if (hiddenSlugs.has(resolvedSlug)) return false;
+    for (const hiddenSlug of hiddenSlugs) {
+      if (hiddenSlug && resolvedSlug.startsWith(`${hiddenSlug}-`)) return false;
+    }
+  }
+  return true;
+}
+
+export function computeShowcaseVisibilityMaps({ rawProducts = [], extStore = {}, wsRows = [] } = {}) {
+  const collections = Array.isArray(extStore.collections) ? extStore.collections : [];
+  const doorModels = Array.isArray(extStore.door_models) ? extStore.door_models : [];
+  const productMeta = (extStore.product_meta && typeof extStore.product_meta === 'object') ? extStore.product_meta : {};
+
+  const prodBySlug = new Map(rawProducts.filter(p => p?.slug).map(p => [p.slug, p]));
+  const wsMap = new Map(wsRows.filter(w => w?.product_slug).map(w => [w.product_slug, w]));
+  const colBySlug = new Map(collections.filter(c => c?.slug).map(c => [c.slug, c]));
+  const doorBySlug = new Map(doorModels.filter(d => d?.slug).map(d => [d.slug, d]));
+
+  const visibleSlugs = new Set();
+  const hiddenSlugs = new Set();
+  const hiddenParentSlugs = new Set();
+
+  for (const col of collections) {
+    if (!col?.slug) continue;
+    const colVisible = isItemVisibleInShowcase({
+      col,
+      product: prodBySlug.get(col.slug) || null,
+      meta: productMeta[col.slug] || null,
+      webSetting: wsMap.get(col.slug) || null
+    });
+    if (!colVisible) {
+      hiddenParentSlugs.add(col.slug);
+      hiddenSlugs.add(col.slug);
+      for (const piece of Array.isArray(col.pieces) ? col.pieces : []) {
+        const pSlug = String(piece?.product_slug || piece?.slug || '').trim();
+        if (pSlug) hiddenSlugs.add(pSlug);
+      }
+    }
+  }
+
+  const allSlugs = new Set([
+    ...prodBySlug.keys(),
+    ...colBySlug.keys(),
+    ...doorBySlug.keys(),
+    ...Object.keys(productMeta),
+    ...wsMap.keys()
+  ]);
+
+  for (const slug of allSlugs) {
+    const ownedByHiddenCollection = hiddenSlugs.has(slug) ||
+      Array.from(hiddenParentSlugs).some((parentSlug) => slug === parentSlug || slug.startsWith(`${parentSlug}-`));
+    const visible = !ownedByHiddenCollection && isItemVisibleInShowcase({
+      slug,
+      col: colBySlug.get(slug) || null,
+      product: prodBySlug.get(slug) || null,
+      meta: productMeta[slug] || doorBySlug.get(slug) || null,
+      webSetting: wsMap.get(slug) || null
+    });
+    if (visible) visibleSlugs.add(slug);
+    else hiddenSlugs.add(slug);
+  }
+
+  return {
+    rawProducts,
+    extStore,
+    collections,
+    doorModels,
+    productMeta,
+    prodBySlug,
+    wsMap,
+    visibleSlugs,
+    hiddenSlugs
+  };
+}
+
+/**
+ * Canlı web vitrinindeki ürün/koleksiyon görünürlük kümesini döner.
+ * Kuyruktaki veya Story havuzundaki bir öğenin sonradan vitrinden kaldırılıp kaldırılmadığını doğrulamak için kullanılır.
+ */
+export async function fetchShowcaseVisibilityState() {
+  const [prodsRes, extRes, wsRes] = await Promise.all([
+    sbFetch('/rest/v1/products?select=slug,title,sku,kategori,ana_resim,web_gorunur,created_at&order=created_at.desc'),
+    sbFetch('/rest/v1/site_settings?key=eq.module7_extended_catalog&select=data&limit=1'),
+    sbFetch('/rest/v1/product_web_settings?select=product_slug,is_visible')
+  ]);
+
+  const rawProducts = Array.isArray(prodsRes.data) ? prodsRes.data : [];
+  const extStore = (Array.isArray(extRes.data) && extRes.data[0]?.data) ? extRes.data[0].data : {};
+  const wsRows = Array.isArray(wsRes.data) ? wsRes.data : [];
+
+  return computeShowcaseVisibilityMaps({ rawProducts, extStore, wsRows });
+}
+
 /**
  * Veritabanındaki tüm koleksiyonları ve bağımsız ürünleri tarar,
  * her birine 'unpublished' veya 'published' etiketi atar.
- * - Tüm ürünler/koleksiyonlar 'published' ise kuyruk otomatik DURDURULUR.
- * - Yeni bir 'unpublished' ürün/koleksiyon algılanırsa kuyruk otomatik DEVAM EDER.
+ * - Sadece vitrinde (is_visible / web_gorunur) olanlar alınır.
+ * - Tüm vitrin ürünleri/koleksiyonları 'published' ise kuyruk otomatik DURDURULUR.
+ * - Yeni bir 'unpublished' vitrin ürünü/koleksiyonu algılanırsa kuyruk otomatik DEVAM EDER.
  */
 export async function syncSocialPublishRegistry({ forceCheck = false } = {}) {
   const nowMs = Date.now();
@@ -102,26 +209,31 @@ export async function syncSocialPublishRegistry({ forceCheck = false } = {}) {
     }
   }
 
-  const [prodsRes, extRes] = await Promise.all([
-    sbFetch('/rest/v1/products?select=slug,title,sku,kategori,ana_resim,web_gorunur,created_at&order=created_at.desc'),
-    sbFetch('/rest/v1/site_settings?key=eq.module7_extended_catalog&select=data&limit=1')
-  ]);
-
-  const rawProducts = Array.isArray(prodsRes.data) ? prodsRes.data : [];
-  const extStore = (Array.isArray(extRes.data) && extRes.data[0]?.data) ? extRes.data[0].data : {};
-  const collections = Array.isArray(extStore.collections) ? extStore.collections : [];
-  const doorModels = Array.isArray(extStore.door_models) ? extStore.door_models : [];
-  const productMeta = (extStore.product_meta && typeof extStore.product_meta === 'object') ? extStore.product_meta : {};
+  const {
+    rawProducts,
+    collections,
+    doorModels,
+    productMeta,
+    prodBySlug,
+    wsMap,
+    hiddenSlugs
+  } = await fetchShowcaseVisibilityState();
 
   const catalogEntries = new Map();
 
   for (const c of collections) {
-    if (!c?.slug || c.is_visible === false) continue;
+    if (!c?.slug) continue;
+    const baseProd = prodBySlug.get(c.slug) || null;
+    const pm = productMeta[c.slug] || null;
+    const ws = wsMap.get(c.slug) || null;
+    if (!isItemVisibleInShowcase({ slug: c.slug, col: c, product: baseProd, meta: pm, webSetting: ws, hiddenSlugs })) continue;
+    const targetSite = String(c.target_site || pm?.target_site || '').toLowerCase();
+    const accProfile = (targetSite === 'kapak_web' || String(c.slug).startsWith('kapak-')) ? 'kapak' : 'mobilya';
     catalogEntries.set(c.slug, {
       slug: c.slug,
       title: c.title || c.name || c.slug,
       entity_type: 'collection',
-      account_profile: 'mobilya',
+      account_profile: accProfile,
       publish_format: 'three_post_grid',
       category: c.category || 'Koleksiyon',
       image_url: c.hero_image || c.hero_image_url || ''
@@ -129,10 +241,12 @@ export async function syncSocialPublishRegistry({ forceCheck = false } = {}) {
   }
 
   for (const p of rawProducts) {
-    if (!p?.slug || p.web_gorunur === false) continue;
+    if (!p?.slug) continue;
     if (catalogEntries.has(p.slug)) continue;
     if (PIECE_SLUG_RE.test(p.slug) || (p.sku && PIECE_SKU_RE.test(p.sku))) continue;
     const pm = productMeta[p.slug] || {};
+    const ws = wsMap.get(p.slug) || null;
+    if (!isItemVisibleInShowcase({ slug: p.slug, product: p, meta: pm, webSetting: ws, hiddenSlugs })) continue;
     const targetSite = String(pm.target_site || '').toLowerCase();
     const isKapakOnly = targetSite === 'kapak_web' || String(p.slug).startsWith('kapak-');
     catalogEntries.set(p.slug, {
@@ -148,8 +262,10 @@ export async function syncSocialPublishRegistry({ forceCheck = false } = {}) {
 
   // Membran Kapak Modelleri (Ayrı Kapak Instagram Hesabı + Tekli Reels Formatı)
   for (const d of doorModels) {
-    if (!d?.slug || d.is_visible === false) continue;
+    if (!d?.slug) continue;
     if (catalogEntries.has(d.slug)) continue;
+    const ws = wsMap.get(d.slug) || null;
+    if (!isItemVisibleInShowcase({ slug: d.slug, product: prodBySlug.get(d.slug) || null, meta: d, webSetting: ws, hiddenSlugs })) continue;
     const code = d.code || d.title || d.slug;
     catalogEntries.set(d.slug, {
       slug: d.slug,

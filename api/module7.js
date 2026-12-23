@@ -22,7 +22,11 @@ import {
 import { createR2PresignedUrl, extractR2KeyFromUrl, getR2PublicUrl, uploadBufferToR2 } from './_lib/r2-storage.js';
 import { fetchInfraHealthSnapshot, fetchPostHogAnalyticsSummary } from './_lib/observability.js';
 import { handleClerkOrgAdmin } from './_lib/clerk-admin.js';
-import { analyzeHeroWithGeminiVision, buildGeometricFocalPlan } from '../Sunucu/publisher/lib/ai-focal-planner.js';
+import {
+  analyzeHeroWithGeminiVision,
+  buildGeometricFocalPlan,
+  synthesizeVideoCalloutsFromDetails
+} from '../Sunucu/publisher/lib/ai-focal-planner.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
@@ -2072,7 +2076,9 @@ async function reanalyzeCollectionFocal(req, res) {
       slug: cp.product_slug,
       piece_role: cp.role_in_collection || meta.piece_role || '',
       title: pr.title || meta.title || cp.product_slug,
-      dimensions: (pr.body && pr.body !== '1' && pr.body.length <= 42) ? pr.body : (meta.dimensions || ''),
+      dimensions: (pr.body && pr.body !== '1' && pr.body.length <= 42)
+        ? pr.body
+        : ((meta.dimensions && String(meta.dimensions).trim() !== '1') ? meta.dimensions : ''),
       image_url: pr.ana_resim || meta.ana_resim || ''
     };
   });
@@ -2096,11 +2102,30 @@ async function reanalyzeCollectionFocal(req, res) {
   }
 
   const prevPlan = (col.ai_focal_plan && typeof col.ai_focal_plan === 'object') ? col.ai_focal_plan : {};
+  let colDetails = [];
+  if (Array.isArray(col.ai_details)) colDetails = col.ai_details;
+  else if (typeof col.ai_details === 'string' && col.ai_details.trim().startsWith('[')) {
+    try { colDetails = JSON.parse(col.ai_details); } catch { colDetails = []; }
+  }
+  const colHashtags = Array.isArray(col.social_hashtags)
+    ? col.social_hashtags
+    : (typeof col.social_hashtags === 'string' ? col.social_hashtags.split(/[\s,]+/).filter(Boolean) : []);
+  const mergedDetails = (Array.isArray(prevPlan.details) && prevPlan.details.length)
+    ? prevPlan.details
+    : (colDetails.length ? colDetails : (bundle.focal_plan.details || []));
+  const mergedVideoCallouts = (Array.isArray(prevPlan.videoCallouts) && prevPlan.videoCallouts.length)
+    ? prevPlan.videoCallouts
+    : ((Array.isArray(bundle.focal_plan.videoCallouts) && bundle.focal_plan.videoCallouts.length)
+      ? bundle.focal_plan.videoCallouts
+      : synthesizeVideoCalloutsFromDetails(mergedDetails, 3));
   const mergedPlan = {
     ...bundle.focal_plan,
-    promoText: prevPlan.promoText || bundle.focal_plan.promoText || '',
-    details: (Array.isArray(prevPlan.details) && prevPlan.details.length) ? prevPlan.details : (bundle.focal_plan.details || []),
-    hashtags: (Array.isArray(prevPlan.hashtags) && prevPlan.hashtags.length) ? prevPlan.hashtags : (bundle.focal_plan.hashtags || []),
+    promoText: prevPlan.promoText || col.promo_quote || bundle.focal_plan.promoText || '',
+    details: mergedDetails,
+    hashtags: (Array.isArray(prevPlan.hashtags) && prevPlan.hashtags.length)
+      ? prevPlan.hashtags
+      : (colHashtags.length ? colHashtags : (bundle.focal_plan.hashtags || [])),
+    videoCallouts: mergedVideoCallouts,
     manual_verified: false,
     reanalyzed_at: new Date().toISOString()
   };

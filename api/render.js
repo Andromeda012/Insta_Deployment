@@ -35,7 +35,7 @@ function escapeXml(unsafe = '') {
 
 function buildAutonomousTikTokSvg({
   format = 'TIKTOK_ASMR_CNC',
-  sku = 'GKM-104',
+  sku = 'NV-104',
   title = 'Royal CNC Membran Kapak',
   category = 'CNC Membran Kapak',
   colors = 'Mat Antrasit • Kaşmir • İpek Beyaz • Doğal Meşe',
@@ -131,7 +131,7 @@ function buildAutonomousTikTokSvg({
     <rect x="65" y="1560" width="950" height="230" rx="32" fill="url(#ttNeon)"/>
     <rect x="73" y="1568" width="934" height="214" rx="28" fill="#09090b"/>
     <text x="540" y="1635" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="32" font-weight="800" fill="${t.accentCyan}">📐 ÖZEL ÖLÇÜ &amp; TOPTAN FİYAT HATTI</text>
-    <text x="540" y="1698" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="48" font-weight="900" fill="#ffffff">📲 WhatsApp: 0 (505) 015 1035</text>
+    <text x="540" y="1698" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="48" font-weight="900" fill="#ffffff">📲 WhatsApp: 0 505 152 05 94</text>
     <text x="540" y="1752" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="24" font-weight="700" fill="#cbd5e1">📍 Fabrikadan 81 İle Hızlı Gönderim • DM veya WhatsApp 👇</text>
 </svg>`;
 }
@@ -197,7 +197,7 @@ export default async function handler(req, res) {
   // 3. TIKTOK RENDER
   if (platform === 'tiktok') {
     const format = q.format || 'TIKTOK_ASMR_CNC';
-    const sku = q.sku || 'GKM-104';
+    const sku = q.sku || 'NV-104';
     const title = q.title || 'Royal CNC Membran Kapak';
     const category = q.category || 'CNC Membran Kapak';
     const colors = q.colors || 'Mat Antrasit, Kaşmir, İpek Beyaz, Doğal Meşe';

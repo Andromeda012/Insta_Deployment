@@ -902,9 +902,7 @@ export function generateCampaignDeliverables({
     : (Array.isArray(primary.ozellikler) ? primary.ozellikler : []);
   const materials = Array.isArray(primary.materials) ? primary.materials : [];
   const profile = { ...snapshot.marketing_profile, ...creativeControls };
-  const showroomLink = col?.slug
-    ? `https://globalkapakmobilya.com/galeri.html?collection=${encodeURIComponent(col.slug)}`
-    : `https://globalkapakmobilya.com/galeri.html`;
+  const showroomLink = 'https://wa.me/905051520594';
 
   const selectedMusic = MARKETING_PROFILE_OPTIONS.musicStyles.find(m => m.id === profile.music_preference)
     || MARKETING_PROFILE_OPTIONS.musicStyles[2];
@@ -1083,7 +1081,7 @@ export function generateCampaignDeliverables({
           slide_number: 6,
           story_step: 'Story 6 — İletişim ve Teklif Çağrısı',
           headline: 'Özel Teklif & Katalog Talebi',
-          subtext: 'Detaylı bilgi için DM gönderin veya WhatsApp hattımızdan ulaşın: 0 (505) 015 1035',
+          subtext: 'Detaylı bilgi için DM gönderin veya WhatsApp hattımızdan ulaşın: 0 505 152 05 94',
           media_url: heroUrl
         }
       ];
@@ -1097,7 +1095,7 @@ export function generateCampaignDeliverables({
         title: `${title} — 6 Parçalı Instagram Story Serisi (9:16)`,
         caption: `${title} Story Serisi (1-6)`,
         hashtags: buildProductHashtags({ title }, 'instagram'),
-        cta_text: 'DM ile Teklif Alın • 0 (505) 015 1035',
+        cta_text: 'DM ile Teklif Alın • 0 505 152 05 94',
         target_link: showroomLink,
         aspect_ratio: '9:16',
         resolution: '1080x1920',
@@ -1151,7 +1149,7 @@ export function generateCampaignDeliverables({
         title: `${title} — Facebook Koleksiyon Tanıtım Gönderisi`,
         caption: buildCollectionCaption({ primary, pieces, colors, features, materials, platform: 'facebook', tone: profile.marketing_tone, showroomLink }),
         hashtags: buildProductHashtags({ title, kategori: primary.category || primary.kategori }, 'facebook'),
-        cta_text: `Dijital Showroom: ${showroomLink} | WhatsApp: 0 (505) 015 1035`,
+        cta_text: `WhatsApp İletişim: 0 505 152 05 94 (${showroomLink})`,
         target_link: showroomLink,
         aspect_ratio: '1.91:1',
         resolution: '1200x630',
@@ -1236,7 +1234,7 @@ export function generateCampaignDeliverables({
         package_type: pkg.package_type,
         content_type: 'LINK_CARD',
         title: `${title} — Dijital Showroom & Teklif Bağlantı Gönderisi`,
-        caption: `🏛️ NOVA FURNITURE | ${title.toLocaleUpperCase('tr-TR')}\n\n${primary.design_story || primary.short_description || 'Koleksiyonumuzun tüm parçalarını dijital showroom sayfasında inceleyin ve özel ölçü/fiyat teklifi alın.'}\n\n🌐 Dijital Showroom & Teklif Formu: ${showroomLink}\n📲 WhatsApp İletişim: 0 (505) 015 1035`,
+        caption: `🏛️ NOVA FURNITURE | ${title.toLocaleUpperCase('tr-TR')}\n\n${primary.design_story || primary.short_description || 'Koleksiyonumuzun tüm parçalarını inceleyin ve özel ölçü/fiyat teklifi alın.'}\n\n📲 WhatsApp & Teklif Hattı: 0 505 152 05 94 (${showroomLink})`,
         hashtags: buildProductHashtags({ title, kategori: primary.category || primary.kategori }, 'facebook'),
         cta_text: 'Dijital Showroom\'da İncele ve Teklif Al',
         target_link: showroomLink,
@@ -1315,7 +1313,7 @@ export function generateCampaignDeliverables({
           description: ytDesc,
           tags: ytTags,
           visibility: 'public',
-          pinned_comment: `📌 ${title} koleksiyonumuzu incelemek ve teklif almak için: ${showroomLink} | 📲 WhatsApp: https://wa.me/905050151035`,
+          pinned_comment: `📌 ${title} koleksiyonumuz hakkında bilgi ve teklif almak için WhatsApp: https://wa.me/905051520594 (0 505 152 05 94)`,
           subtitles: scenes.map(s => ({ time_range: s.time_range, text: s.subtitle_text }))
         },
         layered_prompt: layeredPrompt,
@@ -1397,8 +1395,7 @@ function buildCollectionCaption({ primary, pieces = [], colors = [], features = 
       colorLines,
       explicitPriceLine,
       explicitLeadTimeLine,
-      `\n🌐 Dijital Showroom & Teklif Formu: ${showroomLink || 'https://globalkapakmobilya.com/galeri.html'}`,
-      `📲 WhatsApp İletişim Hattı: 0 (505) 015 1035`
+      `\n📲 WhatsApp İletişim Hattı: 0 505 152 05 94 (${showroomLink || 'https://wa.me/905051520594'})`
     ].filter(Boolean).join('\n');
   }
 
@@ -1411,7 +1408,7 @@ function buildCollectionCaption({ primary, pieces = [], colors = [], features = 
     colorLines,
     explicitPriceLine,
     explicitLeadTimeLine,
-    `\n📩 Detaylı katalog, ölçü bilgisi ve özel teklif için DM gönderebilir veya profilimizdeki WhatsApp hattımızdan (0505 015 1035) bize ulaşabilirsiniz.`
+    `\n📩 Detaylı katalog, ölçü bilgisi ve özel teklif için DM gönderebilir veya profilimizdeki WhatsApp hattımızdan (0 505 152 05 94) bize ulaşabilirsiniz.`
   ].filter(Boolean).join('\n');
 }
 
@@ -1437,8 +1434,7 @@ function buildYouTubeShortsDescription({ primary, pieces = [], colors = [], feat
     features.length > 0 ? `\n✨ Özellikler:\n${features.map(f => `• ${f}`).join('\n')}` : '',
     materials.length > 0 ? `\n🪵 Malzemeler: ${materials.join(' • ')}` : '',
     colors.length > 0 ? `\n🎨 Renk Seçenekleri: ${colors.join(' • ')}` : '',
-    `\n🌐 Dijital Showroom: ${showroomLink || 'https://globalkapakmobilya.com/galeri.html'}`,
-    `📲 WhatsApp İletişim: https://wa.me/905050151035 (0505 015 1035)`
+    `\n📲 WhatsApp İletişim: https://wa.me/905051520594 (0 505 152 05 94)`
   ].filter(Boolean).join('\n');
 }
 

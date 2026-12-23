@@ -85,7 +85,7 @@ export const FB_CONCEPT_LIBRARY = [
     subheadline: 'Modern Üretim Tesisi • 18mm 1. Sınıf E1 MDF • Türkiye Geneli Sevkiyat',
     doorStyle: 'shaker',
     specs: ['5 İş Gününde Teslim', '5 Yıl Garanti', 'Özel Ölçü Tasarım'],
-    caption: '🏭 Mutfak, banyo, gardırop ve yatak odası projelerinizde termin gecikmelerine ve kalite sorunlarına son!\n\nNova Furniture olarak modern yüksek teknolojili tesisimizde, 0.01 mm 5 eksen CNC hassasiyetiyle özel ölçü mobilya ve membran kapaklar üretiyoruz.\n\n✅ 1. Sınıf 18mm E1 Sertifikalı MDF\n✅ Suya, Buhara ve Isıya Dayanıklı İthal Membran Yüzey\n✅ 5 Yıl Üretici Garantisi & Hızlı Teslimat\n\n📲 Özel Fiyat Teklifi ve Dijital Katalog İçin WhatsApp Hattımız: 0 (505) 015 1035\n📩 Veya detaylı bilgi için bize doğrudan mesaj (DM) gönderebilirsiniz.',
+    caption: '🏭 Mutfak, banyo, gardırop ve yatak odası projelerinizde termin gecikmelerine ve kalite sorunlarına son!\n\nNova Furniture olarak modern yüksek teknolojili tesisimizde, 0.01 mm 5 eksen CNC hassasiyetiyle özel ölçü mobilya ve membran kapaklar üretiyoruz.\n\n✅ 1. Sınıf 18mm E1 Sertifikalı MDF\n✅ Suya, Buhara ve Isıya Dayanıklı İthal Membran Yüzey\n✅ 5 Yıl Üretici Garantisi & Hızlı Teslimat\n\n📲 Özel Fiyat Teklifi ve Dijital Katalog İçin WhatsApp Hattımız: 0 505 152 05 94\n📩 Veya detaylı bilgi için bize doğrudan mesaj (DM) gönderebilirsiniz.',
     hashtags: '#novafurniture #thenovafurniture #mobilyatasarim #luxuryfurniture #evdekorasyonu #icmimari #ozelolcumobilya #mutfakdolabi'
   },
   {
@@ -95,7 +95,7 @@ export const FB_CONCEPT_LIBRARY = [
     subheadline: 'Fjord Mavi • Kuvars Gri • Adaçayı Yeşili • Kutup Beyazı • 50+ Renk',
     doorStyle: 'diagonal',
     specs: ['Kişiye Özel Tasarım', '50+ Renk Kartelası', 'Milimetrik Özel Ölçü'],
-    caption: '🎨 Yaşam alanınıza hangi dolap modelinin ve rengin yakışacağını keşfedin!\n\nFjord Mavi, Adaçayı Yeşili, Kuvars Gri ve Kutup Beyazı dahil 50’den fazla renk ve yüzey alternatifimiz hakkında bilgi almak, numune veya katalog talep etmek için bize dilediğiniz zaman ulaşabilirsiniz.\n\n📲 WhatsApp Sipariş & Destek: 0 (505) 015 1035\n📩 DM üzerinden de oda ölçülerinizi hemen iletebilirsiniz.',
+    caption: '🎨 Yaşam alanınıza hangi dolap modelinin ve rengin yakışacağını keşfedin!\n\nFjord Mavi, Adaçayı Yeşili, Kuvars Gri ve Kutup Beyazı dahil 50’den fazla renk ve yüzey alternatifimiz hakkında bilgi almak, numune veya katalog talep etmek için bize dilediğiniz zaman ulaşabilirsiniz.\n\n📲 WhatsApp Sipariş & Destek: 0 505 152 05 94\n📩 DM üzerinden de oda ölçülerinizi hemen iletebilirsiniz.',
     hashtags: '#novafurniture #thenovafurniture #mobilyatasarim #renkkartelasi #luxuryfurniture #evdekorasyonu #icmimari'
   },
   {
@@ -105,7 +105,7 @@ export const FB_CONCEPT_LIBRARY = [
     subheadline: 'Anti-Fingerprint (Parmak İzi Bırakmayan) Mat ve Doğal Ahşap Dokular',
     doorStyle: 'fluted',
     specs: ['0.01mm CNC Kesim', 'Anti-Fingerprint', '5 Yıl Tam Garanti'],
-    caption: '✨ Kalite detaylarda gizlidir! Dikey fugalı (fluted), çerçeveli country ve modern kapak modellerimizle yaşam alanlarınıza değer katıyoruz.\n\n🛡️ 5 Yıl Üretici Garantisi\n🚚 Hızlı Üretim & Güvenli Ambalajlı Sevkiyat\n📲 WhatsApp Katalog & Fiyat Hattı: 0 (505) 015 1035\n📩 Özel proje teklifleri için doğrudan mesaj atabilirsiniz.',
+    caption: '✨ Kalite detaylarda gizlidir! Dikey fugalı (fluted), çerçeveli country ve modern kapak modellerimizle yaşam alanlarınıza değer katıyoruz.\n\n🛡️ 5 Yıl Üretici Garantisi\n🚚 Hızlı Üretim & Güvenli Ambalajlı Sevkiyat\n📲 WhatsApp Katalog & Fiyat Hattı: 0 505 152 05 94\n📩 Özel proje teklifleri için doğrudan mesaj atabilirsiniz.',
     hashtags: '#novafurniture #thenovafurniture #mobilyatasarim #luxuryfurniture #evdekorasyonu #ozelolcumobilya #facebookreels'
   }
 ];
@@ -151,7 +151,7 @@ export const DEFAULT_FB_TIER1_RULES = [
     keywords: ['adres', 'nerede', 'konum', 'yeriniz', 'hangi semt', 'çalışma saat', 'kaça kadar', 'showroom'],
     match_type: 'contains',
     channel_scope: 'BOTH',
-    response_text: '📍 Showroom ve Üretim Tesisimiz İstanbul’dadır. Hafta içi ve Cumartesi 08:30 – 18:30 saatleri arasında randevuyla ziyaret edebilir veya WhatsApp üzerinden konum talep edebilirsiniz: 0 (505) 015 1035.',
+    response_text: '📍 Showroom ve Üretim Tesisimiz İstanbul’dadır. Hafta içi ve Cumartesi 08:30 – 18:30 saatleri arasında randevuyla ziyaret edebilir veya WhatsApp üzerinden konum talep edebilirsiniz: 0 505 152 05 94.',
     escalate_to_tier3: false,
     priority: 10,
     active: true
@@ -162,7 +162,7 @@ export const DEFAULT_FB_TIER1_RULES = [
     keywords: ['renk', 'kartela', 'katalog', 'modeller', 'çeşit', 'mat mavi', 'adaçayı', 'antrasit', 'tasarım'],
     match_type: 'contains',
     channel_scope: 'BOTH',
-    response_text: '🎨 Fjord Mavi Mat, Kuvars Gri, Adaçayı Yeşili, Kutup Beyazı ve Doğal Meşe dahil 50+ renk seçeneğimiz mevcuttur. Detaylı dijital kataloğumuz ve numune talepleri için bize DM atabilir veya doğrudan WhatsApp hattımızdan yazabilirsiniz: 0 (505) 015 1035',
+    response_text: '🎨 Fjord Mavi Mat, Kuvars Gri, Adaçayı Yeşili, Kutup Beyazı ve Doğal Meşe dahil 50+ renk seçeneğimiz mevcuttur. Detaylı dijital kataloğumuz ve numune talepleri için bize DM atabilir veya doğrudan WhatsApp hattımızdan yazabilirsiniz: 0 505 152 05 94',
     escalate_to_tier3: false,
     priority: 10,
     active: true
@@ -316,7 +316,7 @@ export function renderAutonomousFacebookSvg({
       <!-- Canlı WhatsApp İletişim Kutusu -->
       <rect x="70" y="320" width="610" height="82" rx="14" fill="rgba(15, 23, 42, 0.55)" stroke="rgba(147, 197, 253, 0.35)" stroke-width="1.5"/>
       <text x="95" y="355" fill="#93C5FD" font-family="sans-serif" font-size="16" font-weight="800">📲 NOVA FURNITURE • ÖZEL ÖLÇÜ &amp; DİJİTAL KATALOG HATTI</text>
-      <text x="95" y="383" fill="#F8FAFC" font-family="sans-serif" font-size="18" font-weight="700">WhatsApp: 0 (505) 015 1035   •   DM: @thenovafurniture</text>
+      <text x="95" y="383" fill="#F8FAFC" font-family="sans-serif" font-size="18" font-weight="700">WhatsApp: 0 505 152 05 94   •   DM: @thenovafurniture</text>
 
       ${specsSvg}
 
@@ -328,7 +328,7 @@ export function renderAutonomousFacebookSvg({
       ${swatchesSvg}
 
       <!-- Alt İmza -->
-      <text x="70" y="592" fill="#94A3B8" font-family="sans-serif" font-size="17" font-weight="700">📘 Nova Furniture Resmi Facebook Sayfası   |   📞 0 (505) 015 1035   |   🛡️ 5 Yıl Üretici Garantisi</text>
+      <text x="70" y="592" fill="#94A3B8" font-family="sans-serif" font-size="17" font-weight="700">📘 Nova Furniture Resmi Facebook Sayfası   |   📞 0 505 152 05 94   |   🛡️ 5 Yıl Üretici Garantisi</text>
     </svg>`;
   }
 
@@ -404,7 +404,7 @@ export function renderAutonomousFacebookSvg({
     <rect x="${doorX + doorW - 26}" y="${doorY + Math.round(doorH / 2) - 45}" width="8" height="90" rx="4" fill="#E2E8F0"/>
     ${swatchesSvg}
     ${specsSvg}
-    <text x="${width / 2}" y="${height - 64}" fill="#94A3B8" font-family="sans-serif" font-size="22" font-weight="700" text-anchor="middle">📘 Nova Furniture   •   📲 WhatsApp: 0 (505) 015 1035   •   🛡️ 5 Yıl Garanti</text>
+    <text x="${width / 2}" y="${height - 64}" fill="#94A3B8" font-family="sans-serif" font-size="22" font-weight="700" text-anchor="middle">📘 Nova Furniture   •   📲 WhatsApp: 0 505 152 05 94   •   🛡️ 5 Yıl Garanti</text>
   </svg>`;
 }
 
@@ -443,7 +443,7 @@ export async function generateAutonomousFacebookContent({
 
   let specs = ['5 İş Gününde Teslim', '5 Yıl Garanti', 'Özel Ölçü Tasarım'];
   let doorStyle = ['shaker', 'diagonal', 'fluted'][Math.floor(Math.random() * 3)];
-  const targetUrl = 'https://wa.me/905050151035';
+  const targetUrl = 'https://wa.me/905051520594';
 
   let caption = pickedProduct
     ? `📘 ${pickedProduct.title || 'Özel Ölçü Mobilya & Membran Kapak'} — Nova Furniture Özel Tasarım Koleksiyonu!\n\n` +
@@ -452,7 +452,7 @@ export async function generateAutonomousFacebookContent({
       `✅ 5 İş Gününde Hızlı Üretim & Türkiye Geneli Güvenli Sevkiyat\n` +
       `✅ Mutfak, Banyo, Gardırop ve Yatak Odası İçin Milimetrik Özel Ölçü\n\n` +
       `📖 Dijital katalog, renk seçenekleri ve özel fiyat teklifi için bize ulaşın:\n` +
-      `📲 WhatsApp Hattımız: 0 (505) 015 1035 (${targetUrl})\n` +
+      `📲 WhatsApp Hattımız: 0 505 152 05 94 (${targetUrl})\n` +
       `📩 Dilerseniz sayfamız üzerinden doğrudan mesaj (DM) iletebilirsiniz.`
     : fallbackConcept.caption;
 
@@ -464,7 +464,7 @@ export async function generateAutonomousFacebookContent({
       const geminiModel = config.gemini_model || 'gemini-2.5-flash';
       const aiPrompt = `Sen Nova Furniture'ın (@thenovafurniture) kurumsal Facebook sayfası içerik yöneticisisin.
 Şirketimiz modern üretim tesisinde 1. sınıf 18mm E1 MDF üzerine 5 yıl garantili, 5 iş gününde teslim özel ölçü CNC mobilya, lüks gardırop, yatak odası, banyo ve mutfak kapakları üretiyor.
-ÖNEMLİ KURAL: Kesinlikle hiçbir web sitesi linki paylaşma! Kesinlikle 'Global Kapak' veya '#globalkapak' kelimelerini KULLANMA! Sadece Nova Furniture markasını ve WhatsApp 0 (505) 015 1035 / DM yönlendirmesini kullan.
+ÖNEMLİ KURAL: Kesinlikle hiçbir web sitesi linki paylaşma! Kesinlikle 'Global Kapak' veya '#globalkapak' kelimelerini KULLANMA! Sadece Nova Furniture markasını ve WhatsApp 0 505 152 05 94 / DM yönlendirmesini kullan.
 Format: ${mediaType} (${slotLabel || 'Otonom Facebook Yayını'})
 Seçilen Ürün/Konu: ${pickedProduct ? `${pickedProduct.title} - ${pickedProduct.kisa_aciklama || ''}` : fallbackConcept.headline}
 
@@ -473,7 +473,7 @@ Lütfen Facebook tasarım kartının üzerine yazılacak başlıkları ve detayl
   "badge": "Üst rozet (maks 36 karakter, büyük harf, NOVA FURNITURE vurgulu)",
   "headline": "Görsel üzerindeki ana başlık (maks 44 karakter, büyük harf)",
   "subheadline": "Görsel alt başlığı (maks 68 karakter)",
-  "caption": "Facebook gönderi metni (kurumsal, bilgilendirici, lüks, katalog ve fiyat için WhatsApp 0505 015 1035 ve DM vurgulu, 3-4 paragraf)",
+  "caption": "Facebook gönderi metni (kurumsal, bilgilendirici, lüks, katalog ve fiyat için WhatsApp 0 505 152 05 94 ve DM vurgulu, 3-4 paragraf)",
   "hashtags": "#novafurniture #thenovafurniture ile başlayan 6-8 hashtag (asla globalkapak olmasın)"
 }`;
 
@@ -548,7 +548,7 @@ export async function publishToFacebookPageGraphApi({
   mediaType = 'PHOTO_POST', // 'PHOTO_POST' | 'FB_REELS' | 'FB_STORIES' | 'LINK_CARD'
   mediaUrl,
   caption = '',
-  targetLink = 'https://wa.me/905050151035'
+  targetLink = 'https://wa.me/905051520594'
 }) {
   const resolvedType = (mediaType || 'PHOTO_POST').toUpperCase();
 
@@ -670,6 +670,17 @@ export async function sendFacebookCommentReply({ pageAccessToken, commentId, rep
 }
 
 // ── 2. ÜÇ AŞAMALI FACEBOOK İLETİŞİM MOTORU (SABİT -> GEMINI AI -> WHATSAPP/İNSAN) ─
+function sanitizeFbReply(str = '') {
+  return String(str || '')
+    .replace(/https?:\/\/(?:www\.)?(?:globalkapakmobilya\.com|globalmobilyaweb\.vercel\.app)[^\s)>\]]*/gi, 'https://wa.me/905051520594')
+    .replace(/https?:\/\/wa\.me\/905050151035/gi, 'https://wa.me/905051520594')
+    .replace(/(?:\+?90|0)\s*\(?505\)?\s*015\s*10\s*35/g, '0 505 152 05 94')
+    .replace(/905050151035/g, '905051520594')
+    .replace(/\bglobal\s+kapak(?:\s+ve)?(?:\s+mobilya)?\b/gi, 'Nova Furniture')
+    .replace(/#globalkapak[a-zçğıöşü0-9_]*/gi, '')
+    .trim();
+}
+
 export async function evaluateFacebookThreeTierCommunication({
   incomingText,
   messageText,
@@ -682,8 +693,10 @@ export async function evaluateFacebookThreeTierCommunication({
   const cleanText = (incomingText || messageText || '').trim();
   const lowerText = cleanText.toLocaleLowerCase('tr-TR');
 
-  const whatsappNumber = config.tier3_whatsapp_number || '905050151035';
-  const phoneDisplay = config.tier3_phone_display || '0 (505) 015 1035';
+  const rawWa = String(config.tier3_whatsapp_number || '');
+  const whatsappNumber = (!rawWa || /905050151035/.test(rawWa)) ? '905051520594' : rawWa;
+  const rawPhone = String(config.tier3_phone_display || '');
+  const phoneDisplay = (!rawPhone || /015\s*10\s*35/.test(rawPhone)) ? '0 505 152 05 94' : rawPhone;
   const handoffTriggers = Array.isArray(config.tier3_handoff_triggers) && config.tier3_handoff_triggers.length > 0
     ? config.tier3_handoff_triggers
     : DEFAULT_FB_TIER3_TRIGGERS;
@@ -725,14 +738,15 @@ export async function evaluateFacebookThreeTierCommunication({
     });
 
     if (matchedKw) {
+      const ruleText = sanitizeFbReply(rule.response_text);
       return {
         resolved_tier: 1,
         stage: 1,
         tier_label: '1. Aşama: Sabit Kurumsal Cevap',
         stageLabel: '1. Aşama: Sabit Kurumsal Cevap',
         matched_rule: `${rule.rule_name} ("${matchedKw}")`,
-        bot_reply: rule.response_text,
-        replyText: rule.response_text,
+        bot_reply: ruleText,
+        replyText: ruleText,
         handoff_status: 'resolved',
         handoffTriggered: false,
         whatsapp_link: '',
@@ -749,8 +763,8 @@ export async function evaluateFacebookThreeTierCommunication({
 
   if (geminiKey) {
     try {
-      const systemInstruction = config.tier2_system_prompt ||
-        'Sen Nova Furniture\'ın (@thenovafurniture) resmi Facebook sayfası yapay zeka asistanısın. Modern tesisimizde 18mm 1. sınıf E1 MDF üzerine 5 yıl garantili, 5 iş gününde teslim özel ölçü mobilya, gardırop, yatak odası, mutfak ve banyo modelleri üretiyoruz. KESİNLİKLE hiçbir web sitesi linki verme ve "Global Kapak" markasını asla kullanma. Müşteriyi her zaman WhatsApp hattımıza (0 505 015 1035) veya DM ile iletişime yönlendir.';
+      const systemInstruction = sanitizeFbReply(config.tier2_system_prompt ||
+        'Sen Nova Furniture\'ın (@thenovafurniture) resmi Facebook sayfası yapay zeka asistanısın. Modern tesisimizde 18mm 1. sınıf E1 MDF üzerine 5 yıl garantili, 5 iş gününde teslim özel ölçü mobilya, gardırop, yatak odası, mutfak ve banyo modelleri üretiyoruz. KESİNLİKLE hiçbir web sitesi linki verme ve "Global Kapak" markasını asla kullanma. Müşteriyi her zaman WhatsApp hattımıza (0 505 152 05 94) veya DM ile iletişime yönlendir.');
 
       const prompt = `${systemInstruction}
 

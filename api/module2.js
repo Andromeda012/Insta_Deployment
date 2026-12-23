@@ -29,6 +29,7 @@ import {
   applyModule8VideoToModule2Deliverable
 } from './_lib/module8-distribution-bridge.js';
 import {
+  fetchShowcaseVisibilityState,
   syncSocialPublishRegistry,
   setCatalogItemPublishTag,
   summarizeRegistry
@@ -956,7 +957,9 @@ async function handleCampaigns(req, res) {
         media_url: mediaUrlForQueue,
         caption: itemRecord.caption || '',
         hashtags: itemRecord.hashtags || '',
-        target_link: itemRecord.target_link || 'https://globalkapakmobilya.com/galeri.html',
+        target_link: (itemRecord.target_link && !/globalkapak|globalmobilya/i.test(itemRecord.target_link))
+          ? itemRecord.target_link
+          : 'https://wa.me/905051520594',
         status: 'pending',
         idempotency_key: idempotencyKey,
         scheduled_for: scheduledForDate.toISOString()
@@ -1308,7 +1311,9 @@ async function handleCampaignApprovePublish(req, res) {
       media_url: mediaUrlForQueue,
       caption: item.caption || '',
       hashtags: item.hashtags || '',
-      target_link: item.target_link || 'https://globalkapakmobilya.com/galeri.html',
+      target_link: (item.target_link && !/globalkapak|globalmobilya/i.test(item.target_link))
+        ? item.target_link
+        : 'https://wa.me/905051520594',
       status: 'pending',
       idempotency_key: idempotencyKey,
       scheduled_for: scheduledFor.toISOString()
@@ -1386,13 +1391,17 @@ async function handleYoutubeCron(req, res) {
     if (!authorizeVercelCron(req)) return res.status(401).json({ ok: false });
   } else await authenticateModule2Admin(req);
 
-  const products = await supabaseAdminRequest('/rest/v1/products?select=*&order=created_at.desc&limit=100');
-  if (!Array.isArray(products) || !products.length) return res.status(200).json({ ok: true, message: 'Katalogda ürün bulunamadı.' });
+  const [products, vis] = await Promise.all([
+    supabaseAdminRequest('/rest/v1/products?web_gorunur=neq.false&select=*&order=created_at.desc&limit=100'),
+    fetchShowcaseVisibilityState().catch(() => null)
+  ]);
+  const visibleProducts = (Array.isArray(products) ? products : []).filter(p => p?.slug && (!vis || !vis.hiddenSlugs.has(p.slug)));
+  if (!visibleProducts.length) return res.status(200).json({ ok: true, message: 'Vitrinde yayınlanacak ürün bulunamadı.' });
 
   const reqSlug = String(req.body?.product_slug || req.query?.product_slug || '').trim();
   const now = new Date();
   const dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 1)) / 86400000);
-  const picked = products.find(p => p.slug === reqSlug) || products[dayOfYear % products.length];
+  const picked = visibleProducts.find(p => p.slug === reqSlug) || visibleProducts[dayOfYear % visibleProducts.length];
   const contentType = String(req.body?.content_type || req.query?.type || 'SHORTS_CNC').toUpperCase();
 
   const campaign = await GeminiBananaEngine.buildAndSaveProductCampaign({
@@ -1416,7 +1425,7 @@ async function handleYoutubeCron(req, res) {
     media_url: mediaUrl,
     caption,
     hashtags,
-    target_link: 'https://globalkapakmobilya.com/galeri.html',
+    target_link: 'https://wa.me/905051520594',
     status: 'pending',
     idempotency_key: idempotencyKey,
     scheduled_for: scheduledIso

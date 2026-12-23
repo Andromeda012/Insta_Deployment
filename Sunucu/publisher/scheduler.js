@@ -24,9 +24,27 @@
  */
 
 import GeminiBananaEngine from './gemini-banana-engine.js';
-import CollectionFormatEngine, { buildCatalogEntities, buildCollectionPostCaption, buildHashtags, prepareFormatPayload } from './collection-format-engine.js';
+import CollectionFormatEngine, {
+  NOVA_SOCIAL_WHATSAPP_URL,
+  buildCatalogEntities,
+  buildCollectionPostCaption,
+  buildHashtags,
+  prepareFormatPayload
+} from './collection-format-engine.js';
 
 const DEFAULT_MEDIA_FALLBACK = 'https://cdn.globalkapakmobilya.com/products/bahar-portmanto-ymz9.png';
+
+export async function fetchWebSettingsRows(supabase) {
+  try {
+    const { data, error } = await supabase
+      .from('product_web_settings')
+      .select('product_slug, is_visible');
+    if (error) return [];
+    return Array.isArray(data) ? data : [];
+  } catch (_) {
+    return [];
+  }
+}
 
 /**
  * Europe/Istanbul Saat Dilimi Hesaplayıcısı
@@ -211,7 +229,7 @@ export async function prepareTaskPayload({ platform, slot, product, geminiApiKey
   let hashtags = GeminiBananaEngine.buildProductHashtags
     ? GeminiBananaEngine.buildProductHashtags(product, platform)
     : '#novafurniture #minimalistmobilya #luxuryfurniture #icmimari #ozelolcumobilya';
-  let targetLink = contentType === 'LINK_CARD' ? (slot.target_link || 'https://wa.me/905050151035') : null;
+  let targetLink = contentType === 'LINK_CARD' ? (slot.target_link || NOVA_SOCIAL_WHATSAPP_URL) : null;
   let prompt = GeminiBananaEngine.buildGeminiBananaPrompt
     ? GeminiBananaEngine.buildGeminiBananaPrompt(product)
     : '';
@@ -660,13 +678,15 @@ async function ensureInstagramRegistryPlan({ supabase, instaSlots, activeCatalog
  */
 export async function runSchedulerCycle(supabase, stateCache = {}, geminiApiKey = null) {
   const istanbulNow = getIstanbulTime();
-  const [catalog, extStore, transformSettings] = await Promise.all([
+  const [catalog, extStore, transformSettings, webSettingsRows] = await Promise.all([
     fetchProductsCatalog(supabase),
     fetchSiteSetting(supabase, 'module7_extended_catalog'),
-    fetchSiteSetting(supabase, 'product_transform_settings')
+    fetchSiteSetting(supabase, 'product_transform_settings'),
+    fetchWebSettingsRows(supabase)
   ]);
-  const entities = buildCatalogEntities(catalog, extStore, transformSettings);
-  const activeCatalog = entities && entities.length > 0 ? entities : catalog;
+  const entities = buildCatalogEntities(catalog, extStore, transformSettings, webSettingsRows);
+  // Yalnızca vitrinde görünür ürünler/koleksiyonlar aktif katalogda yer alır (ham DB listesine düşülmez).
+  const activeCatalog = Array.isArray(entities) ? entities : [];
 
   // 1. INSTAGRAM AYARLARI KONTROLÜ (Merkezi Yayın Etiketi + 3'lü Grid Zamanlayıcı)
   const instaState = await fetchSiteSetting(supabase, 'insta_bot_state');
@@ -691,6 +711,7 @@ export async function runSchedulerCycle(supabase, stateCache = {}, geminiApiKey 
 
   // 2. FACEBOOK AYARLARI KONTROLÜ
   const fbState = await fetchSiteSetting(supabase, 'fb_bot_state');
+  const fbAutoEnabled = !fbState?.config || fbState.config.auto_publish_enabled !== false;
   const fbSlots = (fbState && fbState.config && fbState.config.posting_slots) || [
     { type: 'PHOTO_POST', time: '10:00', active: true, label: "6'lı Koleksiyon Carousel" },
     { type: 'FB_REELS', time: '19:30', active: true, label: 'Facebook Reels' }
@@ -702,27 +723,29 @@ export async function runSchedulerCycle(supabase, stateCache = {}, geminiApiKey 
   }
   stateCache.fbSlotsSig = currentFbSlotsSig;
 
-  // Facebook slotlarını değerlendir
-  for (const slot of fbSlots) {
-    try {
-      await checkAndEnqueueSlot({
-        supabase,
-        platform: 'facebook',
-        slot: {
-          ...slot,
-          enabled: slot.active !== false && slot.enabled !== false
-        },
-        istanbulNow,
-        catalog: activeCatalog,
-        geminiApiKey
-      });
-    } catch (err) {
-      console.warn(`[Scheduler Facebook Slot Hatası] ${slot.time}:`, err.message);
+  if (fbAutoEnabled) {
+    for (const slot of fbSlots) {
+      try {
+        await checkAndEnqueueSlot({
+          supabase,
+          platform: 'facebook',
+          slot: {
+            ...slot,
+            enabled: slot.active !== false && slot.enabled !== false
+          },
+          istanbulNow,
+          catalog: activeCatalog,
+          geminiApiKey
+        });
+      } catch (err) {
+        console.warn(`[Scheduler Facebook Slot Hatası] ${slot.time}:`, err.message);
+      }
     }
   }
 
-  // 3. YOUTUBE SHORTS AYARLARI KONTROLÜ
+  // 3. YOUTUBE SHORTS AYARLARI KONTROLÜ (Yalnızca panelde otomatik yayın açıksa ve YouTube token varsa kuyruğa alır)
   const ytState = await fetchSiteSetting(supabase, 'yt_bot_state');
+  const ytAutoEnabled = ytState?.config?.auto_publish_enabled === true && Boolean(process.env.YOUTUBE_REFRESH_TOKEN);
   const ytSlots = (ytState && ytState.config && ytState.config.posting_slots) || [
     { type: 'SHORTS_COLLECTION', time: '11:00', active: true, label: 'Koleksiyon Shorts' },
     { type: 'SHORTS_CNC', time: '16:00', active: true, label: 'Parça Detay Shorts' },
@@ -735,26 +758,29 @@ export async function runSchedulerCycle(supabase, stateCache = {}, geminiApiKey 
   }
   stateCache.ytSlotsSig = currentYtSlotsSig;
 
-  for (const slot of ytSlots) {
-    try {
-      await checkAndEnqueueSlot({
-        supabase,
-        platform: 'youtube',
-        slot: {
-          ...slot,
-          enabled: slot.active !== false && slot.enabled !== false
-        },
-        istanbulNow,
-        catalog: activeCatalog,
-        geminiApiKey
-      });
-    } catch (err) {
-      console.warn(`[Scheduler YouTube Slot Hatası] ${slot.time}:`, err.message);
+  if (ytAutoEnabled) {
+    for (const slot of ytSlots) {
+      try {
+        await checkAndEnqueueSlot({
+          supabase,
+          platform: 'youtube',
+          slot: {
+            ...slot,
+            enabled: slot.active !== false && slot.enabled !== false
+          },
+          istanbulNow,
+          catalog: activeCatalog,
+          geminiApiKey
+        });
+      } catch (err) {
+        console.warn(`[Scheduler YouTube Slot Hatası] ${slot.time}:`, err.message);
+      }
     }
   }
 
-  // 4. TIKTOK AYARLARI KONTROLÜ
+  // 4. TIKTOK AYARLARI KONTROLÜ (Yalnızca TikTok API tokenları ve oto-yayın aktifse kuyruğa alır)
   const ttState = await fetchSiteSetting(supabase, 'tt_bot_state');
+  const ttAutoEnabled = ttState?.config?.auto_publish_enabled === true && Boolean(process.env.TIKTOK_ACCESS_TOKEN && process.env.TIKTOK_OPEN_ID);
   const ttSlots = (ttState && ttState.config && ttState.config.posting_slots) || [
     { type: 'TT_COLLECTION', time: '12:00', active: true, label: 'Öğle TikTok Keşfet' },
     { type: 'TT_DETAIL', time: '17:30', active: true, label: 'İkindi Parça Detay' },
@@ -767,21 +793,23 @@ export async function runSchedulerCycle(supabase, stateCache = {}, geminiApiKey 
   }
   stateCache.ttSlotsSig = currentTtSlotsSig;
 
-  for (const slot of ttSlots) {
-    try {
-      await checkAndEnqueueSlot({
-        supabase,
-        platform: 'tiktok',
-        slot: {
-          ...slot,
-          enabled: slot.active !== false && slot.enabled !== false
-        },
-        istanbulNow,
-        catalog: activeCatalog,
-        geminiApiKey
-      });
-    } catch (err) {
-      console.warn(`[Scheduler TikTok Slot Hatası] ${slot.time}:`, err.message);
+  if (ttAutoEnabled) {
+    for (const slot of ttSlots) {
+      try {
+        await checkAndEnqueueSlot({
+          supabase,
+          platform: 'tiktok',
+          slot: {
+            ...slot,
+            enabled: slot.active !== false && slot.enabled !== false
+          },
+          istanbulNow,
+          catalog: activeCatalog,
+          geminiApiKey
+        });
+      } catch (err) {
+        console.warn(`[Scheduler TikTok Slot Hatası] ${slot.time}:`, err.message);
+      }
     }
   }
 

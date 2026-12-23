@@ -693,7 +693,7 @@
           <div style="background:rgba(212, 175, 55, 0.08); border:1px solid rgba(212, 175, 55, 0.25); border-radius:10px; padding:12px 14px;">
             <strong style="font-size:13px; color:#FDE68A; display:block; margin-bottom:4px;">3. Kademe: Yetkili &amp; WhatsApp Yönlendirmesi</strong>
             <p style="font-size:12px; color:#CBD5E1; line-height:1.4;">
-              Sipariş vermek isteyen müşteriye <strong>0 505 015 1035</strong> WhatsApp hattı sunulur ve doğrudan fabrika satış temsilcisine bağlanması sağlanır.
+              Sipariş vermek isteyen müşteriye <strong>0 505 152 05 94</strong> WhatsApp hattı sunulur ve doğrudan fabrika satış temsilcisine bağlanması sağlanır.
             </p>
           </div>
 
@@ -1207,7 +1207,7 @@
         return `
           <div class="history-item">
             <div class="history-left">
-              <img class="history-thumb" src="${thumbUrl}" onerror="this.src='https://globalmobilyaweb.vercel.app/resim/logo.png'" alt="Thumb">
+              <img class="history-thumb" src="${thumbUrl}" onerror="this.onerror=null;this.style.opacity='0.25'" alt="Thumb">
               <div class="history-info">
                 <div class="history-title">${rawTitle}</div>
                 <div class="history-meta">
@@ -1319,7 +1319,7 @@
           `🗄️ Geniş Depolama & Sessiz Frenli Donanım\n` +
           `📐 ${product.body || 'Özel Ölçü Tasarım'}\n\n` +
           `💬 Bilgi & Sipariş İçin DM veya WhatsApp:\n` +
-          `📲 0 505 015 1035 • @thenovafurniture\n\n` +
+          `📲 0 505 152 05 94 • @thenovafurniture\n\n` +
           `#novafurniture #thenovafurniture #modernmobilya #icmimari #evdekorasyonu`;
 
         let mediaUrl = product.ana_resim;
@@ -1497,13 +1497,13 @@
         let reply = '';
 
         if (/fiyat|ücret|ne kadar|kaça/i.test(lower)) {
-          reply = '👋 Merhaba! 1. Sınıf 18mm E1 MDF ve CNC membran kapak modellerimiz metretül ve özel ölçülerinize göre fabrikamızda doğrudan üretilmektedir. Özel ölçü fiyat teklifi ve detaylı renk kartelası için size DM üzerinden yardımcı oluyoruz. Sipariş ve anında ölçülendirme için WhatsApp hattımız: 0 505 015 1035 📲';
+          reply = '👋 Merhaba! 1. Sınıf 18mm E1 MDF ve CNC membran kapak modellerimiz metretül ve özel ölçülerinize göre fabrikamızda doğrudan üretilmektedir. Özel ölçü fiyat teklifi ve detaylı renk kartelası için size DM üzerinden yardımcı oluyoruz. Sipariş ve anında ölçülendirme için WhatsApp hattımız: 0 505 152 05 94 📲';
         } else if (/ölçü|derinlik|yükseklik|genişlik/i.test(lower)) {
           reply = '📐 Standart portmanto ve gardırop modellerimiz genellikle Genişlik: 160-240 cm, Yükseklik: 200-210 cm, Derinlik: 35-55 cm olarak tasarlanmaktadır. Ayrıca mekanınıza birebir uyacak şekilde milimetrik özel ölçü üretim de yapmaktayız.';
         } else if (/teslimat|kargo|kaç gün/i.test(lower)) {
           reply = '🚚 Tüm siparişlerimiz modern tesisimizde 5 iş gününde özenle hazırlanıp güvenli ambalaj ile adresinize sevk edilmektedir. Tüm ürünlerimiz 5 Yıl Üretici Garantilidir.';
         } else {
-          reply = '✨ Nova Furniture olarak 1. sınıf MDF gövde, çizilmeye dayanıklı membran yüzey ve sessiz frenli donanımlarla lüks yaşam alanları inşa ediyoruz. Sorunuzla ilgili yetkili satış temsilcimizle WhatsApp üzerinden görüşmek isterseniz: 0 505 015 1035';
+          reply = '✨ Nova Furniture olarak 1. sınıf MDF gövde, çizilmeye dayanıklı membran yüzey ve sessiz frenli donanımlarla lüks yaşam alanları inşa ediyoruz. Sorunuzla ilgili yetkili satış temsilcimizle WhatsApp üzerinden görüşmek isterseniz: 0 505 152 05 94';
         }
 
         const botBubble = document.createElement('div');

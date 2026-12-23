@@ -455,7 +455,7 @@ export function normalizeVideoEditingSettings(input = {}) {
     },
     brand_logo_overlay: {
       enabled: input.brand_logo_overlay?.enabled !== false,
-      brand_name: String(input.brand_logo_overlay?.brand_name || 'GLOBAL MOBİLYA').trim().slice(0, 40),
+      brand_name: String(input.brand_logo_overlay?.brand_name || 'NOVA FURNITURE').trim().slice(0, 40),
       position: input.brand_logo_overlay?.position || 'top_right',
       opacity: clampNum(input.brand_logo_overlay?.opacity, 0.2, 1.0, 0.88)
     },

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { TIKTOK_FORMATS, generateAutonomousTikTokDraft } from '../Module 2/Tiktok/bot-engine.js';
+import { fetchShowcaseVisibilityState } from './_lib/social-publish-registry.js';
 import {
   authenticateModule2Admin,
   authorizeVercelCron,
@@ -35,12 +36,16 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: 'Unsupported TikTok format' });
     }
 
-    const products = await supabaseAdminRequest('/rest/v1/products?select=slug,sku,title,ana_resim,video_url&order=created_at.desc&limit=100');
-    if (!products?.length) throw new Error('Product catalogue empty.');
+    const [products, vis] = await Promise.all([
+      supabaseAdminRequest('/rest/v1/products?web_gorunur=neq.false&select=slug,sku,title,ana_resim,video_url,web_gorunur&order=created_at.desc&limit=100'),
+      fetchShowcaseVisibilityState().catch(() => null)
+    ]);
+    const visibleProducts = (products || []).filter(p => p?.slug && (!vis || !vis.hiddenSlugs.has(p.slug)));
+    if (!visibleProducts.length) throw new Error('Showcase product catalogue empty.');
 
     const sku = String(req.body?.product_sku || '');
-    const product = products.find(x => x.sku === sku || x.slug === sku);
-    if (!product) return res.status(404).json({ ok: false, error: 'Requested product was not found.' });
+    const product = visibleProducts.find(x => x.sku === sku || x.slug === sku);
+    if (!product) return res.status(404).json({ ok: false, error: 'Requested product is hidden from showcase or was not found.' });
 
     const draft = generateAutonomousTikTokDraft({ format, product });
     const media = product.video_url || product.ana_resim;

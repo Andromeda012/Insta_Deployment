@@ -12,7 +12,7 @@
 
 import crypto from 'node:crypto';
 
-export const AI_FOCAL_VERSION = 'ai_focal_v2';
+export const AI_FOCAL_VERSION = 'ai_focal_v3';
 export const AI_FOCAL_CACHE_KEY = 'module2_ai_focal_cache';
 
 const MASTER_W = 3840;
@@ -232,12 +232,18 @@ function normalizeDetailPoints(rawPoints) {
   return out;
 }
 
+function fixSourceTypos(s) {
+  return String(s || '')
+    .replace(/\bkapurak\s+kapaklar\b/gi, 'kapaklı modüller')
+    .replace(/\bkapurak\b/gi, 'kapak');
+}
+
 function sanitizeDetailsList(rawDetails) {
   if (!Array.isArray(rawDetails)) return [];
   const seen = new Set();
   const out = [];
   for (const item of rawDetails) {
-    const cleaned = String(item || '')
+    const cleaned = fixSourceTypos(String(item || ''))
       .replace(/^[\s•✦▫️\-–—*\d.)]+/, '')
       .replace(/\s+/g, ' ')
       .trim();
@@ -253,14 +259,123 @@ function sanitizeDetailsList(rawDetails) {
   return out;
 }
 
+function cleanFeatureBodyForCallout(text) {
+  let s = fixSourceTypos(String(text || ''))
+    .replace(/^[\s•✦▫️\-–—*\d.)]+/, '')
+    .replace(/\bve\s+ekipmanları\b/gi, '')
+    .replace(/\bdetaylarına\s+sahip\b.*$/i, 'detaylı kapaklar')
+    .replace(/\s+ile\s+(?:yaşam\s+alan|oda|mekan).*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  s = s.replace(/\s+(?:sunmaktadır|sunar|katmaktadır|katar|sağlamaktadır|sağlar|oluşturmaktadır|yansıtır|tamamlar)\.?$/i, '').trim();
+  if (s.length > 35) {
+    const words = s.split(/\s+/);
+    let acc = '';
+    for (const w of words) {
+      const next = acc ? `${acc} ${w}` : w;
+      if (next.length > 34) break;
+      acc = next;
+    }
+    s = acc || s.slice(0, 34);
+  }
+  while (/\s+(?:ve|ile|veya|ya|da|de|ki|için|sahip|olan|eden|yapan|sunan|özel|zarif)$/i.test(s)) {
+    s = s.replace(/\s+(?:ve|ile|veya|ya|da|de|ki|için|sahip|olan|eden|yapan|sunan|özel|zarif)$/i, '').trim();
+  }
+  return s;
+}
+
+function classifyVerticalZone(text = '') {
+  const s = String(text || '').toLocaleLowerCase('tr-TR');
+  if (/(üst|vitrin|cam\s*kapak|cam\s*raf|led|aydınlatma|niş|kemer|taç)/.test(s)) return 0; // UPPER
+  if (/(tezgah|kahve|espresso|barista|orta|çekmece|makyaj|ayna|kulp)/.test(s)) return 1; // MIDDLE
+  return 2; // LOWER (alt dolap, depolama, baza, ayak, gövde, kapak)
+}
+
+const CALLOUT_DOMAIN_RULES = [
+  { re: /füme\s*cam/i, title: 'FÜME CAM VİTRİN' },
+  { re: /\bled\b|aydınlatma|ışık/i, title: 'LED AYDINLATMA' },
+  { re: /espresso|kahve\s*makine|barista|tezgah/i, title: 'KAHVE İSTASYONU' },
+  { re: /kemer/i, title: 'KEMERLİ MİMARİ' },
+  { re: /hasır|rattan|örgü/i, title: 'HASIR PANEL DETAY' },
+  { re: /oluk|çıta|fitil|oyma|kabartma|cnc/i, title: 'ÖZEL CNC İŞLEME' },
+  { re: /ayna/i, title: 'AYNALI FERAH YÜZEY' },
+  { re: /vitrin|cam\s*kapak|cam\s*raf/i, title: 'CAM VİTRİN ÜNİTESİ' },
+  { re: /kulp|pirinç|dairesel/i, title: 'ÖZEL KULP TASARIMI' },
+  { re: /meşe|ahşap|baza|ayak|taç/i, title: 'DOĞAL AHŞAP DOKU' },
+  { re: /mdf|membran|kaplama|yüzey/i, title: '1. SINIF MDF GÖVDE' },
+  { re: /dolap|çekmece|raf|askılık|hacim|depolama/i, title: 'GENİŞ DEPOLAMA' },
+  { re: /renk|ton|palet|soft/i, title: 'ÖZEL RENK PALETİ' }
+];
+
+/**
+ * Modül 7'deki koleksiyona özel ai_details maddelerinden tekrarsız, kısa başlık+alt metinli video callout'ları üretir.
+ * count === 3 iken öğeleri üst (0), orta (1) ve alt (2) mobilya bölgelerine hizalar.
+ */
+export function synthesizeVideoCalloutsFromDetails(rawDetails = [], count = 3) {
+  const details = Array.isArray(rawDetails)
+    ? rawDetails.map(x => fixSourceTypos(String(x || '').replace(/^[\s•✦▫️\-–—*\d.)]+/, '')).trim()).filter(Boolean)
+    : [];
+  if (!details.length) return [];
+
+  const usedTitles = new Set();
+  const rawOut = [];
+  for (let i = 0; i < details.length; i++) {
+    const raw = details[i];
+    let title = '';
+    for (const rule of CALLOUT_DOMAIN_RULES) {
+      if (rule.re.test(raw) && !usedTitles.has(rule.title)) {
+        title = rule.title;
+        break;
+      }
+    }
+    if (!title) {
+      const stop = new Set(['ile', 've', 'için', 'olan', 'eden', 'sunan', 'yaratan', 'bir', 'en', 'özel', 'zarif', 'modern', 'şık']);
+      const words = raw
+        .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const meaningful = words.filter(w => !stop.has(w.toLocaleLowerCase('tr-TR')));
+      const pick = (meaningful.length >= 2 ? meaningful : words).slice(0, 3).join(' ');
+      title = pick.toLocaleUpperCase('tr-TR').slice(0, 26);
+      if (usedTitles.has(title) && words.length > 3) {
+        title = words.slice(0, 3).join(' ').toLocaleUpperCase('tr-TR').slice(0, 26);
+      }
+    }
+    if (!title || title.length < 3) continue;
+    usedTitles.add(title);
+    const detail = cleanFeatureBodyForCallout(raw);
+    if (detail.length >= 6) {
+      rawOut.push({ title, detail, zone: classifyVerticalZone(`${title} ${raw}`) });
+    }
+  }
+
+  if (count === 3 && rawOut.length >= 3) {
+    const ordered = [null, null, null];
+    const remaining = [...rawOut];
+    for (const targetZone of [0, 1, 2]) {
+      const matchIdx = remaining.findIndex(item => item.zone === targetZone);
+      if (matchIdx >= 0) {
+        ordered[targetZone] = remaining.splice(matchIdx, 1)[0];
+      }
+    }
+    for (let z = 0; z < 3; z++) {
+      if (!ordered[z] && remaining.length) ordered[z] = remaining.shift();
+    }
+    return ordered.filter(Boolean).map(({ title, detail }) => ({ title, detail }));
+  }
+
+  return rawOut.slice(0, count).map(({ title, detail }) => ({ title, detail }));
+}
+
 function sanitizeVideoCallouts(rawCallouts) {
   if (!Array.isArray(rawCallouts) || rawCallouts.length < 3) return [];
   const out = [];
   for (let i = 0; i < 3; i++) {
     const c = rawCallouts[i];
     if (!c || typeof c !== 'object') return [];
-    const title = String(c.title || '').replace(/\s+/g, ' ').trim().toLocaleUpperCase('tr-TR').slice(0, 26);
-    const detail = String(c.detail || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const title = fixSourceTypos(String(c.title || '')).replace(/\s+/g, ' ').trim().toLocaleUpperCase('tr-TR').slice(0, 26);
+    const detail = cleanFeatureBodyForCallout(c.detail || '');
     if (title.length < 4 || detail.length < 6) return [];
     if (/(?:₺|\bTL\b|fiyat|indirim|https?:|#|\b\d+\s*(?:cm|mm)\b)/i.test(`${title} ${detail}`)) return [];
     out.push({ title, detail });
@@ -278,12 +393,12 @@ function sanitizeHashtagsList(rawTags) {
       .replace(/^#+/, '')
       .replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ]+/g, '')
       .toLocaleLowerCase('tr-TR');
-    if (base.length < 3 || base.length > 34) continue;
+    if (base.length < 3 || base.length > 36) continue;
     const tag = `#${base}`;
     if (seen.has(tag)) continue;
     seen.add(tag);
     out.push(tag);
-    if (out.length >= 12) break;
+    if (out.length >= 20) break;
   }
   return out;
 }
@@ -538,13 +653,29 @@ export function buildGeometricFocalPlan({
 
   let pan;
   if (units.length >= 3 && spanW >= 0.62) {
-    // 3'lü geniş koleksiyon (Bergamo standardı birebir korunur)
-    pan = {
-      s1: { ax0: 0.00, ax1: 0.18 },
-      s2: { ax0: 1.00, ax1: 0.80 },
-      s5: { ax0: 0.14, ax1: 0.72 },
-      post01Opening: { ax0: 0.00, ax1: 1.00 }
-    };
+    if (focusedUnitIndex === 1) {
+      // Simetrik 3'lü geniş koleksiyon (ortadaki ürün odaklı)
+      pan = {
+        s1: { ax0: 0.00, ax1: 0.18 },
+        s2: { ax0: 1.00, ax1: 0.80 },
+        s5: { ax0: 0.14, ax1: 0.72 },
+        post01Opening: { ax0: 0.00, ax1: 1.00 }
+      };
+    } else {
+      // Odak ünitesi sağda/soldaysa (örn. Yatak Odası gardırop sağda) panı ünite konumlarına uyarla
+      const s1Start = round3(clamp(leftUnitAx - 0.04, 0.00, 0.18));
+      const s1End = round3(clamp(leftUnitAx + 0.14, s1Start + 0.10, 0.36));
+      const s2End = round3(clamp(rightUnitAx - 0.10, 0.64, 0.86));
+      const s2Start = round3(clamp(Math.max(s2End + 0.14, rightUnitAx + 0.08), 0.80, 1.00));
+      const s5Start = round3(clamp(leftUnitAx + 0.04, 0.08, 0.28));
+      const s5End = round3(clamp(rightUnitAx, 0.70, 0.94));
+      pan = {
+        s1: { ax0: s1Start, ax1: s1End },
+        s2: { ax0: s2Start, ax1: s2End },
+        s5: { ax0: s5Start, ax1: s5End },
+        post01Opening: { ax0: 0.00, ax1: 1.00 }
+      };
+    }
   } else if (units.length === 2 || (units.length >= 2 && spanW >= 0.42)) {
     // 2'li koleksiyon (Marsilya vb.): S1 sol ürüne, S2 sağ ürüne, S5 soldan sağa tüm üniteler üzerinde
     const s1End = round3(clamp(leftUnitAx - 0.03, 0.18, 0.38));
@@ -585,71 +716,87 @@ export function buildGeometricFocalPlan({
   const uH = Math.max(600, uBotPx - uTopPx);
 
   // AI detay noktaları varsa ve odak ünitesi içindeyse ince ayar yap, yoksa ünite kutusundan güvenli hesapla
+  const unitXMin = Math.round(clamp(uLeftPx + 28, 120, 820));
+  const unitXMax = Math.round(clamp(uRightPx - 28, unitXMin + 60, 960));
   const aiPts = normalizeDetailPoints(rawDetailPoints)
     .map(p => ({
       px: ((p.x - cropX1Norm) / cropWidthNorm) * 1080,
       py: p.y * 1920
     }))
-    .filter(p => p.px >= uLeftPx + 20 && p.px <= uRightPx - 20 && p.py >= uTopPx + 30 && p.py <= uBotPx - 30)
+    .filter(p => p.px >= unitXMin && p.px <= unitXMax && p.py >= uTopPx + 34 && p.py <= uBotPx - 34)
     .sort((a, b) => a.py - b.py);
 
-  const pickPoint = (idx, fallbackX, fallbackY, xMin, xMax, yMin, yMax) => {
+  const pickPoint = (idx, fallbackX, fallbackY, yMin, yMax) => {
+    const safeYMin = Math.round(yMin);
+    const safeYMax = Math.round(Math.max(safeYMin + 30, yMax));
     const pt = aiPts[idx];
-    if (pt && pt.px >= xMin && pt.px <= xMax && pt.py >= yMin && pt.py <= yMax) {
+    if (pt && pt.px >= unitXMin && pt.px <= unitXMax && pt.py >= safeYMin && pt.py <= safeYMax) {
       return { x: Math.round(pt.px), y: Math.round(pt.py) };
     }
     return {
-      x: Math.round(clamp(fallbackX, xMin, xMax)),
-      y: Math.round(clamp(fallbackY, yMin, yMax))
+      x: Math.round(clamp(fallbackX, unitXMin, unitXMax)),
+      y: Math.round(clamp(fallbackY, safeYMin, safeYMax))
     };
   };
 
-  // Nokta 0: Üst sağ bölge → sola açılan çizgi ve kutu (box sağ kenarı ~606px)
-  const p0 = pickPoint(0, uLeftPx + uW * 0.72, uTopPx + uH * 0.17, 630, 840, 520, 740);
-  // Nokta 1: Orta sol bölge → sağa açılan çizgi ve kutu (box sol kenarı 434px)
-  const p1 = pickPoint(1, uLeftPx + uW * 0.25, uTopPx + uH * 0.50, 230, 405, 930, 1180);
-  // Nokta 2: Alt sağ bölge → sola açılan çizgi ve kutu (box sağ kenarı ~623px)
-  const p2 = pickPoint(2, uLeftPx + uW * 0.72, uTopPx + uH * 0.79, 640, 840, 1310, 1560);
+  // Nokta 0 (Üst), Nokta 1 (Orta), Nokta 2 (Alt) — odak ünitesi sınırları içinde asla taşmadan dağılır
+  const p0 = pickPoint(0, uLeftPx + uW * 0.66, uTopPx + uH * 0.21, Math.max(470, uTopPx + 45), uTopPx + uH * 0.37);
+  const p1 = pickPoint(1, uLeftPx + uW * 0.30, uTopPx + uH * 0.50, Math.max(p0.y + 180, uTopPx + uH * 0.39), uTopPx + uH * 0.66);
+  const p2 = pickPoint(2, uLeftPx + uW * 0.66, uTopPx + uH * 0.78, Math.max(p1.y + 180, uTopPx + uH * 0.68), Math.min(1560, uBotPx - 45));
 
-  const c0LineY = Math.max(465, p0.y - 72);
-  const c1LineY = Math.max(880, p1.y - 65);
-  const c2LineY = Math.min(1510, p2.y - 68);
-
-  const callouts = [
-    {
-      dotX: p0.x, dotY: p0.y,
-      elbowX: p0.x - 55, lineY: c0LineY, endX: 78,
-      boxX: 58, boxY: c0LineY - 53, boxW: 548, boxH: 104,
-      textX: 84, titleY: c0LineY - 15, detailY: c0LineY + 32,
-      tDot: 0.45, tLine: 0.70, lineDur: 0.55, tText: 1.05
-    },
-    {
-      dotX: p1.x, dotY: p1.y,
-      elbowX: p1.x + 60, lineY: c1LineY, endX: 1002,
-      boxX: 434, boxY: c1LineY - 52, boxW: 588, boxH: 104,
-      textX: 458, titleY: c1LineY - 14, detailY: c1LineY + 33,
-      tDot: 3.05, tLine: 3.30, lineDur: 0.55, tText: 3.65
-    },
-    {
-      dotX: p2.x, dotY: p2.y,
-      elbowX: p2.x - 55, lineY: c2LineY, endX: 78,
-      boxX: 58, boxY: c2LineY - 52, boxW: 565, boxH: 104,
-      textX: 84, titleY: c2LineY - 14, detailY: c2LineY + 33,
-      tDot: 5.65, tLine: 5.90, lineDur: 0.55, tText: 6.25
-    }
+  const calloutSpecs = [
+    { pt: p0, preferLeft: p0.x >= 490, tDot: 0.45 },
+    { pt: p1, preferLeft: p1.x > 610, tDot: 3.05 },
+    { pt: p2, preferLeft: p2.x >= 490, tDot: 5.65 }
   ];
+
+  const callouts = [];
+  let prevBoxBottom = 380;
+  for (let idx = 0; idx < calloutSpecs.length; idx++) {
+    const { pt, preferLeft, tDot } = calloutSpecs[idx];
+    const boxH = 104;
+    const rawLineY = Math.max(prevBoxBottom + 78, pt.y - 66);
+    const maxAllowedLineY = Math.min(1525, 1575 - (calloutSpecs.length - 1 - idx) * 140);
+    const lineY = Math.round(clamp(rawLineY, 445, Math.max(445, maxAllowedLineY)));
+    const boxY = lineY - 52;
+    prevBoxBottom = boxY + boxH;
+
+    let boxX, boxW, endX, elbowX;
+    if (preferLeft) {
+      boxX = 58;
+      boxW = Math.round(clamp(pt.x - boxX - 66, 460, 565));
+      endX = boxX + 20;
+      elbowX = Math.max(boxX + boxW + 22, pt.x - 52);
+    } else {
+      const rightEdge = 1022;
+      boxW = Math.round(clamp(rightEdge - pt.x - 66, 460, 588));
+      boxX = rightEdge - boxW;
+      endX = rightEdge - 20;
+      elbowX = Math.min(boxX - 22, pt.x + 56);
+    }
+    callouts.push({
+      dotX: pt.x, dotY: pt.y,
+      elbowX, lineY, endX,
+      boxX, boxY, boxW, boxH,
+      textX: boxX + 24, titleY: lineY - 15, detailY: lineY + 32,
+      tDot, tLine: Number((tDot + 0.25).toFixed(2)), lineDur: 0.55, tText: Number((tDot + 0.60).toFixed(2))
+    });
+  }
 
   const defaultReason = layoutType === 'double'
     ? `2 bağımsız ünite tespit edildi (ortada boşluk). Kamera sol üniteye (x=${focusXNorm}) kilitlendi.`
     : layoutType === 'single'
       ? `Tek bütün ana mobilya ünitesi tespit edildi. Kamera ve pan hareketleri üniteye (x=${focusXNorm}) hizalandı.`
       : layoutType === 'triple'
-        ? `3 bağımsız ünite tespit edildi. Kamera merkezdeki 2. üniteye (x=${focusXNorm}) kilitlendi.`
-        : `${units.length} ünite tespit edildi. Kamera merkeze en yakın #${focusedUnitIndex + 1} üniteye (x=${focusXNorm}) kilitlendi.`;
+        ? `3 bağımsız ünite tespit edildi. Kamera ${focusedUnitIndex === 1 ? 'merkezdeki 2.' : (focusedUnitIndex === 0 ? 'soldaki 1.' : 'sağdaki 3.')} üniteye (x=${focusXNorm}) kilitlendi.`
+        : `${units.length} ünite tespit edildi. Kamera #${focusedUnitIndex + 1} üniteye (x=${focusXNorm}) kilitlendi.`;
 
   const promoText = sanitizePromoText(rawPromoText);
   const details = sanitizeDetailsList(rawDetails);
-  const videoCallouts = sanitizeVideoCallouts(rawVideoCallouts);
+  const parsedVideoCallouts = sanitizeVideoCallouts(rawVideoCallouts);
+  const videoCallouts = parsedVideoCallouts.length === 3
+    ? parsedVideoCallouts
+    : synthesizeVideoCalloutsFromDetails(details, 3);
   const hashtags = sanitizeHashtagsList(rawHashtags);
 
   const presentPieceIndices = [...new Set(units.map(u => u.piece_index).filter(i => Number.isInteger(i) && i >= 0))];

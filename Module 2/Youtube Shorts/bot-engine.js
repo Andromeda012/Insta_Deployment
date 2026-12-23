@@ -102,9 +102,9 @@ export const YT_SHORTS_CONCEPT_LIBRARY = [
       { time: '00:08 - 00:25', sceneTitle: 'Sahne 2 (Üretim & Kalite)', narration: '2.000 m² tesisimizde 18mm E1 sertifikalı MDF gövdeyi 0.01 mm CNC hassasiyetiyle işliyor, ithal membran folyo ile vakumluyoruz.' },
       { time: '00:25 - 00:40', sceneTitle: 'Sahne 3 (Tasarım & Sipariş)', narration: '5 yıl garantili ve 5 iş gününde teslim kapaklarımızı web sitemizdeki Canlı Tasarım Modunda hemen deneyin!' }
     ],
-    description: `✨ Nova Furniture — 2.000 m² Modern Üretim Tesisimizde Özel Ölçü CNC Membran Kapak Üretimi! #Shorts\n\n⏱️ Video Bölümleri:\n00:00 0.01mm 5 Eksen CNC İşleme Hassasiyeti\n00:08 18mm E1 Sertifikalı MDF & İthal PVC Membran Kalitesi\n00:25 Canlı Kapak Tasarım Modu & 5 İş Gününde Teslimat\n\n🎨 Kendi dolap ölçünüzü girip renkleri anında denemek için tıklayın:\n👉 https://wa.me/905050151035\n\n📲 WhatsApp Hızlı Fiyat Teklifi & Sipariş: https://wa.me/905050151035\n📞 Fabrika İletişim: 0 (505) 015 1035\n📍 Adres: Bağcılar / İstanbul`,
-    tags: ['Shorts', 'membran kapak', 'mutfak dolabı', 'cnc kapak', 'global kapak mobilya', 'mutfak tasarımı', 'banyo dolabı', 'iç mimari'],
-    pinnedComment: '📌 Kendi mutfak/banyo dolap ölçünüzle renkleri canlı denemek için tıklayın: https://wa.me/905050151035 | 📲 WhatsApp Sipariş Hattımız: https://wa.me/905050151035 (0505 015 1035)'
+    description: `✨ Nova Furniture — 2.000 m² Modern Üretim Tesisimizde Özel Ölçü CNC Membran Kapak Üretimi! #Shorts\n\n⏱️ Video Bölümleri:\n00:00 0.01mm 5 Eksen CNC İşleme Hassasiyeti\n00:08 18mm E1 Sertifikalı MDF & İthal PVC Membran Kalitesi\n00:25 Canlı Kapak Tasarım Modu & 5 İş Gününde Teslimat\n\n🎨 Detaylı bilgi ve hızlı teklif için tıklayın:\n👉 https://wa.me/905051520594\n\n📲 WhatsApp Hızlı Fiyat Teklifi & Sipariş: https://wa.me/905051520594\n📞 Fabrika İletişim: 0 505 152 05 94\n📍 Adres: Bağcılar / İstanbul`,
+    tags: ['Shorts', 'membran kapak', 'mutfak dolabı', 'cnc kapak', 'nova furniture', 'mutfak tasarımı', 'banyo dolabı', 'iç mimari'],
+    pinnedComment: '📌 Özel ölçü fiyat teklifi ve renk kartelası için tıklayın: https://wa.me/905051520594 | 📲 WhatsApp: 0 505 152 05 94'
   },
   {
     format: 'SHORTS_SHOWCASE',
@@ -116,27 +116,27 @@ export const YT_SHORTS_CONCEPT_LIBRARY = [
     scenes: [
       { time: '00:00 - 00:08', sceneTitle: 'Sahne 1 (Karşılaştırma)', narration: 'Yeni mutfağınızda kuzey mavisi Fjord mu, yoksa doğal Adaçayı Yeşili Country kapak mı tercih ederdiniz?' },
       { time: '00:08 - 00:25', sceneTitle: 'Sahne 2 (Teknik Üstünlük)', narration: 'Her iki rengimiz de leke ve parmak izi tutmayan, buhara tam dayanıklı 1. sınıf membran yüzey teknolojisine sahiptir.' },
-      { time: '00:25 - 00:40', sceneTitle: 'Sahne 3 (Canlı Önizleme)', narration: 'Yorumlarda favori renginizi yazın veya web sitemizde kendi ölçünüzle canlı önizleyin!' }
+      { time: '00:25 - 00:40', sceneTitle: 'Sahne 3 (Canlı Önizleme)', narration: 'Yorumlarda favori renginizi yazın veya WhatsApp hattımızdan ölçü ve renk talebinizi iletin!' }
     ],
-    description: `🎨 2026 Mutfak ve Banyo Mimarisinde En Çok Tercih Edilen CNC Membran Kapak Renkleri! #Shorts\n\n✅ Fjord Mavi Mat\n✅ Adaçayı Yeşili (Sage Green)\n✅ Kuvars Gri & Kutup Beyazı\n✅ 5 Yıl Üretici Garantisi & 5 İş Gününde Teslim\n\n🌐 Online Canlı Kapak Tasarım Modu: https://wa.me/905050151035\n📲 WhatsApp Sipariş & Katalog: https://wa.me/905050151035`,
-    tags: ['Shorts', 'mutfak renkleri', 'country mutfak kapağı', 'fjord mavi', 'adaçayı yeşili mutfak', 'membran kapak modelleri', 'global kapak'],
-    pinnedComment: '🎨 Sizce Fjord Mavi mi yoksa Adaçayı Yeşili mi? Yorumlara yazın! 👇 Tüm renkleri kendi dolap ölçünüzle denemek için: https://wa.me/905050151035'
+    description: `🎨 2026 Mutfak ve Banyo Mimarisinde En Çok Tercih Edilen CNC Membran Kapak Renkleri! #Shorts\n\n✅ Fjord Mavi Mat\n✅ Adaçayı Yeşili (Sage Green)\n✅ Kuvars Gri & Kutup Beyazı\n✅ 5 Yıl Üretici Garantisi & 5 İş Gününde Teslim\n\n📲 WhatsApp Sipariş & Katalog: https://wa.me/905051520594 (0 505 152 05 94)`,
+    tags: ['Shorts', 'mutfak renkleri', 'country mutfak kapağı', 'fjord mavi', 'adaçayı yeşili mutfak', 'membran kapak modelleri', 'nova furniture'],
+    pinnedComment: '🎨 Sizce Fjord Mavi mi yoksa Adaçayı Yeşili mi? Yorumlara yazın! 👇 WhatsApp: https://wa.me/905051520594'
   },
   {
     format: 'SHORTS_GUIDE',
     badge: '▶️ YOUTUBE SHORTS • CANLI TASARIM MODU REHBERİ',
-    title: 'Dolap Ölçünüzü Girip Kapak Rengini Saniyeler İçinde Canlı Tasarlayın! 📐 #Shorts',
-    headline: 'ONLINE CANLI KAPAK TASARIM MODU',
-    subheadline: 'En & Boy Ölçünüzü Seçin • 50+ Renk ve CNC Modelini Anında Görün',
+    title: 'Dolap Ölçünüzü İletin, Kapak Modelinizi Birlikte Planlayalım! 📐 #Shorts',
+    headline: 'ÖZEL ÖLÇÜ CNC KAPAK PLANLAMA',
+    subheadline: '50+ Renk ve CNC Modeli • 5 İş Gününde Hızlı Üretim',
     doorStyle: 'fluted',
     scenes: [
       { time: '00:00 - 00:08', sceneTitle: 'Sahne 1 (Problem)', narration: 'Sipariş vermeden önce kapak modelinin dolabınızda nasıl duracağını görmek ister misiniz?' },
-      { time: '00:08 - 00:25', sceneTitle: 'Sahne 2 (Canlı Tasarım Modu)', narration: 'Web sitemizdeki Canlı Tasarım Moduna girin; en-boy ölçünüzü ve renginizi seçerek 3 boyutlu önizlemeyi anında oluşturun.' },
+      { time: '00:08 - 00:25', sceneTitle: 'Sahne 2 (Planlama)', narration: 'En-boy ölçülerinizi WhatsApp üzerinden iletin, mimari ekibimiz en uygun model ve rengi önersin.' },
       { time: '00:25 - 00:40', sceneTitle: 'Sahne 3 (Hızlı Üretim)', narration: 'Seçtiğiniz tasarımı 5 iş gününde üretip Türkiye geneline sevk ediyoruz!' }
     ],
-    description: `📐 Nova Furniture İnteraktif Kapak Tasarım ve Ölçü Önizleme Modu Yayında! #Shorts\n\n🔗 Hemen Denemek İçin: https://wa.me/905050151035\n📲 WhatsApp Destek Hattı: https://wa.me/905050151035 (0505 015 1035)`,
-    tags: ['Shorts', 'kapak tasarım', 'özel ölçü dolap kapağı', 'dikey fugalı kapak', 'membran kapak fiyatları', 'global kapak mobilya'],
-    pinnedComment: '📐 Ücretsiz Canlı Kapak Tasarım aracımızı hemen denemek için tıklayın: https://wa.me/905050151035'
+    description: `📐 Nova Furniture Özel Ölçü CNC Kapak Planlama ve Üretim! #Shorts\n\n📲 WhatsApp Destek Hattı: https://wa.me/905051520594 (0 505 152 05 94)`,
+    tags: ['Shorts', 'kapak tasarım', 'özel ölçü dolap kapağı', 'dikey fugalı kapak', 'membran kapak fiyatları', 'nova furniture'],
+    pinnedComment: '📐 Özel ölçü ve renk kartelası için WhatsApp hattımızdan hemen ulaşın: https://wa.me/905051520594'
   }
 ];
 
@@ -148,7 +148,7 @@ export const DEFAULT_YT_TIER1_RULES = [
     keywords: ['merhaba', 'selam', 'elinize sağlık', 'çok güzel', 'harika', 'başarılar', 'kolay gelsin'],
     match_type: 'contains',
     channel_scope: 'COMMENT',
-    response_text: 'Çok teşekkür ederiz! 🙏✨ Nova Furniture olarak 2.000 m² tesisimizde 5 yıl garantili özel ölçü CNC membran kapak üretiyoruz. Tüm modellerimizi kendi ölçünüzle denemek için: https://wa.me/905050151035',
+    response_text: 'Çok teşekkür ederiz! 🙏✨ Nova Furniture olarak 2.000 m² tesisimizde 5 yıl garantili özel ölçü CNC membran kapak üretiyoruz. Tüm modellerimiz hakkında detaylı bilgi için: https://wa.me/905051520594',
     escalate_to_tier3: false,
     priority: 8,
     active: true
@@ -192,7 +192,7 @@ export const DEFAULT_YT_TIER1_RULES = [
     keywords: ['renk', 'kartela', 'katalog', 'modeller', 'çeşit', 'mat mavi', 'adaçayı', 'antrasit', 'tasarım'],
     match_type: 'contains',
     channel_scope: 'COMMENT',
-    response_text: '🎨 Fjord Mavi Mat, Kuvars Gri, Adaçayı Yeşili ve Kutup Beyazı dahil 50+ membran renk seçeneğimiz mevcuttur. Sitemizdeki Canlı Tasarım Modunda ölçü ve renkleri anlık deneyebilirsiniz: https://wa.me/905050151035',
+    response_text: '🎨 Fjord Mavi Mat, Kuvars Gri, Adaçayı Yeşili ve Kutup Beyazı dahil 50+ membran renk seçeneğimiz mevcuttur. Detaylı katalog ve renk kartelası için WhatsApp: https://wa.me/905051520594 (0 505 152 05 94)',
     escalate_to_tier3: false,
     priority: 10,
     active: true
@@ -359,8 +359,8 @@ export function renderAutonomousYouTubeShortsSvg({
 
     <!-- YouTube Shorts Altyazı / Sabit Yorum Çağrı Kutusu -->
     <rect x="110" y="1595" width="860" height="125" rx="20" fill="rgba(15, 23, 42, 0.78)" stroke="${theme.accent}" stroke-width="2"/>
-    <text x="${width / 2}" y="1645" fill="#FFFFFF" font-family="sans-serif" font-size="24" font-weight="800" text-anchor="middle">📌 Sabitlenen Yorumdaki Linkten Canlı Tasarlayın!</text>
-    <text x="${width / 2}" y="1688" fill="#93C5FD" font-family="sans-serif" font-size="22" font-weight="700" text-anchor="middle">🌐 0 (505) 015 1035   •   📞 0 (505) 015 1035</text>
+    <text x="${width / 2}" y="1645" fill="#FFFFFF" font-family="sans-serif" font-size="24" font-weight="800" text-anchor="middle">📌 Özel Ölçü &amp; Sipariş İçin WhatsApp'tan Ulaşın!</text>
+    <text x="${width / 2}" y="1688" fill="#93C5FD" font-family="sans-serif" font-size="22" font-weight="700" text-anchor="middle">📲 WhatsApp: 0 505 152 05 94   •   @thenovafurniture</text>
 
     <!-- Alt İmza -->
     <text x="${width / 2}" y="1845" fill="#94A3B8" font-family="sans-serif" font-size="21" font-weight="700" text-anchor="middle">▶️ @thenovafurniture   •   #Shorts #MembranKapak #MutfakTasarım</text>
@@ -386,9 +386,7 @@ export async function generateAutonomousYouTubeShortsContent({
   const fallbackConcept = YT_SHORTS_CONCEPT_LIBRARY.find(c => c.format === format)
     || YT_SHORTS_CONCEPT_LIBRARY[Math.floor(Math.random() * YT_SHORTS_CONCEPT_LIBRARY.length)];
 
-  const targetUrl = pickedProduct?.slug
-    ? `https://wa.me/905050151035/urun.html?id=${pickedProduct.slug}`
-    : 'https://wa.me/905050151035';
+  const targetUrl = 'https://wa.me/905051520594';
 
   let badge = fallbackConcept.badge;
   let headline = pickedProduct
@@ -408,15 +406,15 @@ export async function generateAutonomousYouTubeShortsContent({
       `⏱️ Shorts Akışı:\n` +
       `00:00 ${pickedProduct.title} Vitrin & Yüzey Detayı\n` +
       `00:10 18mm E1 MDF & Suya/Buhara Dayanıklı Membran Teknolojisi\n` +
-      `00:25 Web Sitemizde Canlı Ölçü & Renk Tasarım Modu\n\n` +
-      `🎨 Kendi dolap ölçünüzle canlı tasarlamak için tıklayın:\n👉 ${targetUrl}\n\n` +
-      `📲 WhatsApp Sipariş & Fiyat Teklifi: https://wa.me/905050151035 (0505 015 1035)\n` +
+      `00:25 Özel Ölçü Planlama & 5 Yıl Garanti\n\n` +
+      `🎨 Detaylı bilgi ve hızlı teklif için tıklayın:\n👉 ${targetUrl}\n\n` +
+      `📲 WhatsApp Sipariş & Fiyat Teklifi: https://wa.me/905051520594 (0 505 152 05 94)\n` +
       `📍 Fabrika: Bağcılar / İstanbul`
     : fallbackConcept.description;
 
   let tags = fallbackConcept.tags;
   let scenes = fallbackConcept.scenes;
-  let pinnedComment = `📌 ${pickedProduct ? pickedProduct.title + ' modelimizi' : 'Tüm kapak modellerimizi'} kendi dolap ölçünüz ve renginizle canlı denemek için tıklayın: ${targetUrl} | 📲 WhatsApp Sipariş Hattı: https://wa.me/905050151035`;
+  let pinnedComment = `📌 ${pickedProduct ? pickedProduct.title + ' modelimiz' : 'Tüm modellerimiz'} hakkında özel ölçü fiyat teklifi ve renk kartelası için: ${targetUrl} (0 505 152 05 94)`;
   let doorStyle = ['diagonal', 'shaker', 'fluted'][Math.floor(Math.random() * 3)];
 
   // Gemini API Key varsa YouTube SEO başlığını, 3 sahneli Shorts metnini ve açıklamayı zenginleştir
@@ -426,6 +424,7 @@ export async function generateAutonomousYouTubeShortsContent({
       const geminiModel = config.gemini_model || 'gemini-2.5-flash';
       const aiPrompt = `Sen Nova Furniture'nın YouTube Shorts büyüme ve içerik uzmanısın.
 Şirketimiz İstanbul Bağcılar'da 2.000 m² fabrikasında 18mm E1 MDF üzerine 5 yıl garantili, 5 iş gününde teslim özel ölçü CNC membran mutfak, banyo ve gardırop kapağı üretiyor.
+ÖNEMLİ KURAL: Kesinlikle 'Global Kapak' veya '#globalkapak' kelimelerini kullanma; yalnızca Nova Furniture (@thenovafurniture) kullan.
 Format: ${format} (${slotLabel || 'Otonom YouTube Shorts'})
 Seçilen Ürün/Konu: ${pickedProduct ? `${pickedProduct.title} - ${pickedProduct.kisa_aciklama || ''}` : fallbackConcept.headline}
 Hedef Link: ${targetUrl}
@@ -435,9 +434,9 @@ Lütfen YouTube algoritmasına uygun JSON çıktısı üret:
   "videoTitle": "Sonunda #Shorts geçen, merak uyandıran YouTube Shorts başlığı (maks 90 karakter)",
   "headline": "Görsel/Video sahnesi üzerindeki büyük başlık (maks 38 karakter, büyük harf)",
   "subheadline": "Görsel alt başlığı (maks 62 karakter)",
-  "description": "Zaman damgalı (00:00), linkli (${targetUrl}) ve 0505 015 1035 içeren zengin YouTube açıklaması",
+  "description": "Zaman damgalı (00:00), linkli (${targetUrl}) ve 0 505 152 05 94 içeren zengin YouTube açıklaması",
   "pinnedComment": "Videonun altına otomatik sabitlenecek ilk yorum metni",
-  "tags": ["Shorts", "membran kapak", "mutfak dolabı", "cnc kapak", "global kapak mobilya"]
+  "tags": ["Shorts", "membran kapak", "mutfak dolabı", "cnc kapak", "nova furniture"]
 }`;
 
       const gRes = await fetch(
@@ -543,7 +542,7 @@ export async function publishToYouTubeDataApi({
   accessToken,
   title,
   description,
-  tags = ['Shorts', 'membran kapak', 'global kapak mobilya'],
+  tags = ['Shorts', 'membran kapak', 'nova furniture'],
   pinnedComment = '',
   mediaUrl = ''
 }) {
@@ -609,6 +608,17 @@ export async function sendYouTubeCommentReply({
   return await res.json();
 }
 
+function sanitizeYtReply(str = '') {
+  return String(str || '')
+    .replace(/https?:\/\/(?:www\.)?(?:globalkapakmobilya\.com|globalmobilyaweb\.vercel\.app)[^\s)>\]]*/gi, 'https://wa.me/905051520594')
+    .replace(/https?:\/\/wa\.me\/905050151035/gi, 'https://wa.me/905051520594')
+    .replace(/(?:\+?90|0)\s*\(?505\)?\s*015\s*10\s*35/g, '0 505 152 05 94')
+    .replace(/905050151035/g, '905051520594')
+    .replace(/\bglobal\s+kapak(?:\s+ve)?(?:\s+mobilya)?\b/gi, 'Nova Furniture')
+    .replace(/#globalkapak[a-zçğıöşü0-9_]*/gi, '')
+    .trim();
+}
+
 // ── 2. ÜÇ AŞAMALI YOUTUBE YORUM İLETİŞİM MOTORU (SABİT -> GEMINI AI -> WHATSAPP) ─
 export async function evaluateYouTubeThreeTierCommunication({
   incomingText,
@@ -622,8 +632,10 @@ export async function evaluateYouTubeThreeTierCommunication({
   const cleanText = (incomingText || messageText || '').trim();
   const lowerText = cleanText.toLocaleLowerCase('tr-TR');
 
-  const whatsappNumber = config.tier3_whatsapp_number || '905050151035';
-  const phoneDisplay = config.tier3_phone_display || '0 (505) 015 1035';
+  const rawWa = String(config.tier3_whatsapp_number || '');
+  const whatsappNumber = (!rawWa || /905050151035/.test(rawWa)) ? '905051520594' : rawWa;
+  const rawPhone = String(config.tier3_phone_display || '');
+  const phoneDisplay = (!rawPhone || /015\s*10\s*35/.test(rawPhone)) ? '0 505 152 05 94' : rawPhone;
   const handoffTriggers = Array.isArray(config.tier3_handoff_triggers) && config.tier3_handoff_triggers.length > 0
     ? config.tier3_handoff_triggers
     : DEFAULT_YT_TIER3_TRIGGERS;
@@ -632,7 +644,7 @@ export async function evaluateYouTubeThreeTierCommunication({
   const directTier3Match = handoffTriggers.find(trigger => lowerText.includes(trigger.toLocaleLowerCase('tr-TR')));
   if (directTier3Match) {
     const prefilledWa = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Merhaba Nova Furniture, YouTube Shorts videonuzdan (${videoTitle}) ulaşıyorum. Konu: "${cleanText}" hakkında fiyat teklifi almak istiyorum.`)}`;
-    const reply = `Merhaba ${authorName}! 🙌 Yorumunuz ve ilginiz için teşekkür ederiz. **"${directTier3Match}"** talebiniz dolap ölçünüze ve seçeceğiniz modele göre hesaplandığı için sizi doğrudan **Satış & Üretim Ekibimize** davet ediyoruz:\n\n📲 **Tek Tıkla WhatsApp Fiyat Teklifi:** ${prefilledWa}\n📞 **Fabrika Hat:** ${phoneDisplay}\n🌐 **Canlı Tasarım Modu:** https://wa.me/905050151035`;
+    const reply = `Merhaba ${authorName}! 🙌 Yorumunuz ve ilginiz için teşekkür ederiz. **"${directTier3Match}"** talebiniz dolap ölçünüze ve seçeceğiniz modele göre hesaplandığı için sizi doğrudan **Satış & Üretim Ekibimize** davet ediyoruz:\n\n📲 **Tek Tıkla WhatsApp Fiyat Teklifi:** ${prefilledWa}\n📞 **Fabrika Hat:** ${phoneDisplay}`;
     return {
       resolved_tier: 3,
       stage: 3,
@@ -771,7 +783,7 @@ Lütfen JSON formatında yanıt ver:
   const isComplexTechnical = /ölçü|cm|metre|mutfak|banyo|dolap|kapak|model|desen|cnc|folyo|pvc|renk|uygun mu|nasıl|mimar|usta|menteşe/i.test(lowerText);
   if (isComplexTechnical) {
     const waLink = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Merhaba Nova Furniture, YouTube kanalınızdan "${cleanText}" hakkında bilgi almak istiyorum.`)}`;
-    const techReply = `Güzel sorunuz için teşekkürler! 🤖 Nova Furniture olarak tüm CNC membran kapak modellerimizi mutfak, banyo ve gardırop ölçünüze göre **milimetrik özel ebatlarda (18mm E1 MDF gövde, suya/buhara tam dayanıklı yüzey)** üretiyoruz. Sitemizdeki **Canlı Tasarım Modu** ile ebat ve renk önizlemesi yapabilir (https://wa.me/905050151035) veya WhatsApp hattımızdan bize ulaşabilirsiniz: ${waLink}`;
+    const techReply = `Güzel sorunuz için teşekkürler! 🤖 Nova Furniture olarak tüm CNC membran kapak modellerimizi mutfak, banyo ve gardırop ölçünüze göre **milimetrik özel ebatlarda (18mm E1 MDF gövde, suya/buhara tam dayanıklı yüzey)** üretiyoruz. Özel ölçü ve renk kartelası için WhatsApp hattımızdan bize ulaşabilirsiniz: ${waLink} (${phoneDisplay})`;
     return {
       resolved_tier: 2,
       stage: 2,

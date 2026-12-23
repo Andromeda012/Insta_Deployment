@@ -11,6 +11,7 @@
 // ============================================================================
 import GeminiBananaEngine from '../Module 2/gemini-banana-engine.js';
 import {
+  fetchShowcaseVisibilityState,
   pickNextUnpublishedCatalogItem,
   markCatalogItemPublished,
   getNormalizedPostingSlots
@@ -22,7 +23,7 @@ const DEFAULT_MEDIA_FALLBACK = 'https://cdn.globalkapakmobilya.com/products/baha
 
 async function fetchProductsCatalog() {
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/products?select=*&order=created_at.desc`, {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/products?web_gorunur=neq.false&select=*&order=created_at.desc`, {
       headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` }
     });
     if (res.ok) {
@@ -82,8 +83,12 @@ export default async function handler(req, res) {
     }
 
     const catalog = await fetchProductsCatalog();
-    if (!catalog || catalog.length === 0) {
-      return res.status(200).json({ ok: true, message: 'Katalogda ürün bulunamadı.' });
+    const vis = await fetchShowcaseVisibilityState().catch(() => null);
+    const visibleCatalog = vis
+      ? catalog.filter(p => p?.slug && !vis.hiddenSlugs.has(p.slug))
+      : catalog;
+    if (!visibleCatalog || visibleCatalog.length === 0) {
+      return res.status(200).json({ ok: true, message: 'Vitrinde yayınlanacak ürün bulunamadı.' });
     }
 
     const now = new Date();
@@ -119,7 +124,7 @@ export default async function handler(req, res) {
 
     const chosenType = activeSlot.type || 'PHOTO_POST';
 
-    const pickedProduct = catalog.find(p => p.slug === selection.item.slug) || {
+    const pickedProduct = visibleCatalog.find(p => p.slug === selection.item.slug) || {
       slug: selection.item.slug,
       title: selection.item.title,
       kategori: selection.item.category,
@@ -203,7 +208,7 @@ export default async function handler(req, res) {
       media_url: targetMediaUrl,
       caption: fbCaption,
       hashtags: fbHashtags,
-      target_link: 'https://wa.me/905050151035',
+      target_link: 'https://wa.me/905051520594',
       status: 'pending',
       idempotency_key: idempotencyKey,
       scheduled_for: scheduledForIso
@@ -240,7 +245,7 @@ export default async function handler(req, res) {
       media_type: finalType,
       slot_type: chosenType,
       title: campaign.product_title || pickedProduct.title,
-      target_link: 'https://wa.me/905050151035',
+      target_link: 'https://wa.me/905051520594',
       caption: fbCaption,
       hashtags: fbHashtags,
       media_url: targetMediaUrl,

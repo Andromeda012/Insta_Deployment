@@ -78,7 +78,7 @@ export default async function handler(req, res) {
     }
     return res.status(200).json({
       status: 'online',
-      service: 'Global Kapak Mobilya — YouTube Shorts Cloud Comment & Automation Engine (7/24 Serverless)',
+      service: 'Nova Furniture — YouTube Shorts Cloud Comment & Automation Engine (7/24 Serverless)',
       autonomous_design: 'Aktif (Foto/Video girişi olmadan 9:16 Shorts sahnesi, #Shorts SEO başlığı ve sabitlenen ilk yorum üretir)',
       mode: '3-Stage Hybrid YouTube Comment Engine (Stage 1: Sabit -> Stage 2: Gemini AI -> Stage 3: WhatsApp/İnsan)',
       webhook_ready: true

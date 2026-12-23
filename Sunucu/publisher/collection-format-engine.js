@@ -38,28 +38,44 @@ import {
 } from './lib/r2-storage.js';
 import {
   AI_FOCAL_CACHE_KEY,
+  AI_FOCAL_VERSION,
   buildGeometricFocalPlan,
   analyzeHeroWithGeminiVision,
   analyzeHeroViaVercelBridge,
-  computeHeroFocalHash
+  computeHeroFocalHash,
+  synthesizeVideoCalloutsFromDetails
 } from './lib/ai-focal-planner.js';
 
 const requireFallback = createRequire(import.meta.url);
 
 export const ENGINE_VERSION = 'cfe-2.1.0';
 
+export const NOVA_SOCIAL_PHONE = '0 505 152 05 94';
+export const NOVA_SOCIAL_WHATSAPP_URL = 'https://wa.me/905051520594';
+
+export function sanitizeNovaSocialText(str = '') {
+  return String(str || '')
+    .replace(/https?:\/\/(?:www\.)?(?:globalkapakmobilya\.com|globalmobilyaweb\.vercel\.app)[^\s)>\]]*/gi, '@thenovafurniture')
+    .replace(/https?:\/\/wa\.me\/905050151035/gi, NOVA_SOCIAL_WHATSAPP_URL)
+    .replace(/(?:\+?90|0)\s*\(?505\)?\s*015\s*10\s*35/g, NOVA_SOCIAL_PHONE)
+    .replace(/905050151035/g, '905051520594')
+    .replace(/\bglobal\s+kapak(?:\s+ve)?(?:\s+mobilya)?\b/gi, 'NOVA FURNITURE')
+    .replace(/#globalkapak[a-zçğıöşü0-9_]*/gi, '');
+}
+
 // ── MARKA & ORTAM AYARLARI ───────────────────────────────────────────────────
 const env = (k, d) => (process.env[k] && String(process.env[k]).trim()) || d;
+const rawBrandName = env('BRAND_NAME', 'NOVA FURNITURE');
 export const BRAND = {
-  name: env('BRAND_NAME', 'NOVA FURNITURE'),
-  whatsapp: env('BRAND_WHATSAPP', '0505 015 1035'),
-  whatsappLink: env('BRAND_WHATSAPP_LINK', 'https://wa.me/905050151035'),
-  website: env('BRAND_WEBSITE', 'globalkapakmobilya.com'),
+  name: /global\s*kapak|global\s*mobilya/i.test(rawBrandName) ? 'NOVA FURNITURE' : rawBrandName,
+  whatsapp: NOVA_SOCIAL_PHONE,
+  whatsappLink: NOVA_SOCIAL_WHATSAPP_URL,
+  website: '@thenovafurniture',
   instagram: env('BRAND_INSTAGRAM', '@thenovafurniture'),
   gold: '#C9A24B',
   dark: '#141414'
 };
-const SITE_BASE_URL = env('SITE_BASE_URL', 'https://globalkapakmobilya.com');
+const SITE_BASE_URL = env('SITE_BASE_URL', 'https://cdn.globalkapakmobilya.com');
 function resolveFfmpegBinary() {
   if (process.env.FFMPEG_PATH && fs.existsSync(process.env.FFMPEG_PATH)) return process.env.FFMPEG_PATH;
   const currentDir = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1'));
@@ -139,7 +155,20 @@ export function xmlEscape(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 const trUpper = s => String(s || '').toLocaleUpperCase('tr-TR');
-const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+const clean = s => String(s || '')
+  .replace(/\bkapurak\s+kapaklar\b/gi, 'kapaklı modüller')
+  .replace(/\bkapurak\b/gi, 'kapak')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+function fitFontSize(text, maxWidthPx, baseSize, minSize = 14, widthFactor = 0.62, spacing = 0) {
+  const len = Array.from(String(text || '')).length;
+  if (!len) return baseSize;
+  const est = sz => len * (sz * widthFactor) + Math.max(0, len - 1) * spacing;
+  let sz = baseSize;
+  while (sz > minSize && est(sz) > maxWidthPx) sz -= 1;
+  return sz;
+}
 
 export function wrapText(text, maxChars, maxLines = 99) {
   const words = clean(text).split(' ').filter(Boolean);
@@ -178,37 +207,182 @@ export function excerptQuote(text, maxLen) {
 }
 
 /** "Genişlik: 240 cm | Yükseklik: 210 cm" veya "80 / 200 / 45" gibi ölçüleri satırlara böler. */
+export function cleanDimensionString(rawDim) {
+  const raw = clean(rawDim || '');
+  if (!raw || raw === '1' || /^[-–—./\s]+$/.test(raw)) return '';
+  return raw;
+}
+
 export function detailLines(dimensions, max = 3) {
-  const raw = clean(dimensions || '');
+  const raw = cleanDimensionString(dimensions);
   if (!raw) return [];
-  const slashMatch = raw.match(/^(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:cm)?$/i);
+  const slashMatch = raw.match(/^(\d+(?:[.,]\d+)?)\s*(?:\/|[x×*])\s*(\d+(?:[.,]\d+)?)\s*(?:\/|[x×*])\s*(\d+(?:[.,]\d+)?)\s*(?:cm)?$/i);
   if (slashMatch) {
     return [`Genişlik: ${slashMatch[1]} cm  •  Yükseklik: ${slashMatch[2]} cm  •  Derinlik: ${slashMatch[3]} cm`];
   }
-  return String(dimensions || '')
+  return String(raw)
     .split(/\r?\n|\||;|•/)
     .map(s => clean(s.replace(/^[-–•▫️\s]+/, '')))
-    .filter(Boolean)
+    .filter(x => x && x !== '1')
     .slice(0, max);
 }
 
 function absoluteUrl(u) {
-  const s = String(u || '').trim();
+  let s = String(u || '').trim();
   if (!s) return '';
+  if (/^https?:\/\/insta-deployment-rho\.vercel\.app\/r2\//i.test(s)) {
+    s = s.replace(/^https?:\/\/insta-deployment-rho\.vercel\.app\/r2\//i, 'https://cdn.globalkapakmobilya.com/');
+  }
   if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('/r2/')) return `https://cdn.globalkapakmobilya.com/${s.slice(4)}`;
   if (s.startsWith('/')) return SITE_BASE_URL.replace(/\/$/, '') + s;
   return '';
 }
 
+/**
+ * Bir alt ürünün Modül 7 galeri listesinden önden, sağdan/yandan ve tezgah/yakın detay zoom görsellerini çözer.
+ */
+export function resolvePieceThreeAngles(piece = {}, heroUrl = '') {
+  const rawList = (Array.isArray(piece.imageUrls) && piece.imageUrls.length ? piece.imageUrls : [piece.imageUrl])
+    .map(absoluteUrl)
+    .filter(Boolean);
+  const urls = [...new Set(rawList)];
+  const fallback = urls[0] || absoluteUrl(heroUrl);
+
+  if (!urls.length) {
+    return { frontUrl: fallback, sideUrl: fallback, detailUrl: fallback, detailIsMacroCrop: true };
+  }
+
+  // Bohem Dolap istisnası: [0] eski PNG kesim, [1] Önden JPG, [2] Yandan JPG, [3] Yakın Detay JPG
+  if (urls.length === 4 && /\.png(?:\?|$)/i.test(urls[0]) && !/\.png(?:\?|$)/i.test(urls[1])) {
+    return {
+      frontUrl: urls[1],
+      sideUrl: urls[2],
+      detailUrl: urls[3],
+      detailIsMacroCrop: false
+    };
+  }
+
+  if (urls.length >= 4) {
+    return {
+      frontUrl: urls[0],
+      sideUrl: urls[1],
+      detailUrl: urls[3],
+      detailIsMacroCrop: false
+    };
+  }
+  if (urls.length === 3) {
+    return {
+      frontUrl: urls[0],
+      sideUrl: urls[1],
+      detailUrl: urls[2],
+      detailIsMacroCrop: false
+    };
+  }
+  if (urls.length === 2) {
+    return {
+      frontUrl: urls[0],
+      sideUrl: urls[1],
+      detailUrl: urls[0],
+      detailIsMacroCrop: true
+    };
+  }
+  return {
+    frontUrl: urls[0],
+    sideUrl: urls[0],
+    detailUrl: urls[0],
+    detailIsMacroCrop: true
+  };
+}
+
+/**
+ * 4+ parçalı koleksiyonlarda (Palermo 4, Budapeşte/Roma/Stockholm/Toscana 16 vb.)
+ * ana görselde doğrulanan (presentPieceSlugs / units) en fazla maxPieces adet vitrin parçasını seçer.
+ */
+export function resolveShowcasePieces(entity = {}, focalPlan = null, maxPieces = 3) {
+  const valid = (entity.pieces || []).filter(p => p && p.imageUrl && p.presentation !== 'video_only' && p.presentation !== 'hidden');
+  if (valid.length <= maxPieces) return valid;
+
+  const prioritySlugs = [];
+  if (Array.isArray(focalPlan?.presentPieceSlugs)) {
+    prioritySlugs.push(...focalPlan.presentPieceSlugs.filter(Boolean));
+  }
+  if (Array.isArray(focalPlan?.units)) {
+    for (const u of focalPlan.units) {
+      if (u?.piece_slug && !prioritySlugs.includes(u.piece_slug)) prioritySlugs.push(u.piece_slug);
+    }
+  }
+
+  const chosen = [];
+  const usedSlugs = new Set();
+  for (const s of prioritySlugs) {
+    const found = valid.find(p => p.slug === s);
+    if (found && !usedSlugs.has(found.slug)) {
+      chosen.push(found);
+      usedSlugs.add(found.slug);
+      if (chosen.length >= maxPieces) return chosen;
+    }
+  }
+
+  const usedRoles = new Set(chosen.map(p => p.role).filter(Boolean));
+  for (const p of valid) {
+    if (usedSlugs.has(p.slug)) continue;
+    if (p.role && !usedRoles.has(p.role)) {
+      chosen.push(p);
+      usedSlugs.add(p.slug);
+      usedRoles.add(p.role);
+      if (chosen.length >= maxPieces) return chosen;
+    }
+  }
+  for (const p of valid) {
+    if (usedSlugs.has(p.slug)) continue;
+    chosen.push(p);
+    usedSlugs.add(p.slug);
+    if (chosen.length >= maxPieces) break;
+  }
+  return chosen;
+}
+
+function parseBoolFlag(v) {
+  if (v === false) return false;
+  if (typeof v === 'string' && v.trim().toLowerCase() === 'false') return false;
+  return true;
+}
+
+/**
+ * Bir ürün/koleksiyon/kapak modelinin web vitrininde aktif görünür durumda olup olmadığını denetler.
+ * Vitrinden kaldırılan öğeler (is_visible=false / web_gorunur=false) ASLA yayınlanmaz.
+ */
+export function isEntityShowcaseVisible({ product = null, col = null, meta = null, webSetting = null } = {}) {
+  if (col && (!parseBoolFlag(col.is_visible) || !parseBoolFlag(col.web_gorunur))) return false;
+  if (product && (!parseBoolFlag(product.web_gorunur) || !parseBoolFlag(product.is_visible))) return false;
+  if (meta && (!parseBoolFlag(meta.is_visible) || !parseBoolFlag(meta.web_gorunur))) return false;
+  if (webSetting && !parseBoolFlag(webSetting.is_visible)) return false;
+  return true;
+}
+
+function normalizeWebSettingsMap(webSettings = {}) {
+  if (!webSettings) return {};
+  if (Array.isArray(webSettings)) {
+    const out = {};
+    for (const row of webSettings) {
+      if (row && row.product_slug) out[row.product_slug] = row;
+    }
+    return out;
+  }
+  return typeof webSettings === 'object' ? webSettings : {};
+}
+
 // ── KATALOG → YAYIN VARLIKLARI (KOLEKSİYON MERKEZLİ) ─────────────────────────
 /**
- * products tablosu + module7_extended_catalog → yayınlanabilir varlık listesi.
- * Koleksiyon parçaları AYRI ÜRÜN olarak listeye girmez; koleksiyonun içinde durur.
+ * products tablosu + module7_extended_catalog (+ product_web_settings) → yalnızca vitrindeki yayınlanabilir varlıklar.
+ * Vitrinden kaldırılanlar ve koleksiyon alt parçaları ayrı ürün olarak listeye girmez.
  */
-export function buildCatalogEntities(products = [], extStore = {}, transformSettings = {}) {
+export function buildCatalogEntities(products = [], extStore = {}, transformSettings = {}, webSettings = {}) {
   const meta = (extStore && typeof extStore.product_meta === 'object' && extStore.product_meta) || {};
   const collections = Array.isArray(extStore?.collections) ? extStore.collections : [];
   const links = Array.isArray(extStore?.collection_products) ? extStore.collection_products : [];
+  const wsMap = normalizeWebSettingsMap(webSettings);
   const bySlug = new Map((products || []).filter(p => p && p.slug).map(p => [p.slug, p]));
   const colBySlug = new Map(collections.filter(c => c && c.slug).map(c => [c.slug, c]));
 
@@ -244,8 +418,12 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
     const p = bySlug.get(slug) || {};
     const m = meta[slug] || {};
     const col = colBySlug.get(slug);
+    const ws = wsMap[slug] || null;
     const isCollection = m.product_type === 'collection' || !!col;
     if (!isCollection && pieceSlugs.has(slug)) continue; // parça → koleksiyonun içinde
+    if (!isEntityShowcaseVisible({ product: p, col, meta: m, webSetting: ws })) continue; // Sadece vitrindeki ürünler/koleksiyonlar!
+    const targetSite = String(col?.target_site || m?.target_site || '').toLowerCase();
+    const inferredProfile = (targetSite === 'kapak_web' || String(slug).startsWith('kapak-')) ? 'kapak' : 'mobilya';
 
     const prefs = { ...(col?.marketing_preferences || {}), ...(m.marketing_preferences || {}), ...(p.marketing_preferences || {}) };
     let promo = clean(m.promo_quote || m.intro_story_text || col?.promo_quote || m.design_story || col?.design_story || p.design_story || '');
@@ -255,15 +433,24 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
     if (!promo && isCollection && slug.startsWith('viyana')) {
       promo = 'Zarafet, geçmişin en şık detaylarıyla yatak odanızda.';
     }
-    const resolvedAiDetails = (Array.isArray(m.ai_details) && m.ai_details.length)
-      ? m.ai_details.map(clean).filter(Boolean)
-      : ((Array.isArray(col?.ai_details) && col.ai_details.length) ? col.ai_details.map(clean).filter(Boolean) : []);
-    const resolvedSocialHashtags = (Array.isArray(m.social_hashtags) && m.social_hashtags.length)
-      ? m.social_hashtags.map(clean).filter(Boolean)
-      : ((Array.isArray(col?.social_hashtags) && col.social_hashtags.length) ? col.social_hashtags.map(clean).filter(Boolean) : []);
+    promo = sanitizeNovaSocialText(promo);
     const resolvedFocalPlan = (m.ai_focal_plan && typeof m.ai_focal_plan === 'object')
       ? m.ai_focal_plan
       : ((col?.ai_focal_plan && typeof col.ai_focal_plan === 'object') ? col.ai_focal_plan : null);
+    if (!promo && resolvedFocalPlan?.promoText) {
+      promo = sanitizeNovaSocialText(clean(resolvedFocalPlan.promoText));
+    }
+    const resolvedAiDetails = (Array.isArray(m.ai_details) && m.ai_details.length)
+      ? m.ai_details.map(d => sanitizeNovaSocialText(clean(d))).filter(Boolean)
+      : ((Array.isArray(col?.ai_details) && col.ai_details.length)
+        ? col.ai_details.map(d => sanitizeNovaSocialText(clean(d))).filter(Boolean)
+        : (Array.isArray(resolvedFocalPlan?.details) ? resolvedFocalPlan.details.map(d => sanitizeNovaSocialText(clean(d))).filter(Boolean) : []));
+    const parseTagField = v => Array.isArray(v) ? v : (typeof v === 'string' ? v.split(/[\s,]+/).filter(Boolean) : []);
+    const resolvedSocialHashtags = [
+      ...parseTagField(m.social_hashtags),
+      ...parseTagField(col?.social_hashtags),
+      ...parseTagField(resolvedFocalPlan?.hashtags)
+    ].map(clean).filter(Boolean);
 
     const base = {
       slug,
@@ -274,12 +461,12 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
       heroUrl: absoluteUrl(p.ana_resim || col?.hero_image || col?.hero_image_url),
       features: (resolvedAiDetails.length ? resolvedAiDetails : (Array.isArray(p.ozellikler) ? p.ozellikler : (col?.features || []))).map(clean).filter(Boolean),
       aiDetails: resolvedAiDetails,
-      aiHashtags: resolvedSocialHashtags,
+      aiHashtags: [...new Set(resolvedSocialHashtags)],
       aiFocalPlan: resolvedFocalPlan,
       price: m.price ?? col?.price ?? p.price ?? null,
       colors: (Array.isArray(p.renkler) ? p.renkler : (col?.color_palette || [])).map(clean).filter(Boolean),
       materials: (Array.isArray(m.materials) ? m.materials : []).map(clean).filter(Boolean),
-      dimensions: clean(p.body || ''),
+      dimensions: cleanDimensionString(p.body),
       prefs,
       transformEnabled: transformSettings?.[slug] === true || prefs.transform_enabled === true,
       version: Number(m.version || p.version || 1),
@@ -310,18 +497,9 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
           });
       }
 
-      const DEFAULT_PIECE_DIMS = {
-        main_bed: 'Genişlik: 210 cm | Derinlik: 220 cm | Yükseklik: 145 cm',
-        bed: 'Genişlik: 210 cm | Derinlik: 220 cm | Yükseklik: 145 cm',
-        wardrobe: 'Genişlik: 260 cm | Derinlik: 65 cm | Yükseklik: 220 cm',
-        nightstand: 'Genişlik: 65 cm | Derinlik: 45 cm | Yükseklik: 50 cm',
-        vanity: 'Genişlik: 135 cm | Derinlik: 48 cm | Yükseklik: 85 cm',
-        dresser: 'Genişlik: 120 cm | Derinlik: 45 cm | Yükseklik: 85 cm'
-      };
-
       pieces = pieces.map((pc, i) => {
         const row = (pc.slug && bySlug.get(pc.slug)) || {};
-        const role = pc.piece_role || pc.role_in_collection || 'part';
+        const role = pc.piece_role || pc.role_in_collection || meta[pc.slug]?.piece_role || 'part';
         const roleLbl = PIECE_ROLE_LABELS[role] || '';
         const rawTitle = clean(pc.title || row.title || roleLbl || `Parça ${i + 1}`);
         const baseShort = clean(base.title).replace(/\s*(koleksiyonu|yatak\s*odası|kahve\s*köşesi|dolap)\s*/gi, '').trim();
@@ -329,11 +507,13 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
         if (roleLbl && (rawTitle.toLowerCase() === base.title.toLowerCase() || !rawTitle.toLowerCase().includes(roleLbl.split(' ')[0].toLowerCase()))) {
           displayTitle = baseShort ? `${baseShort} — ${roleLbl}` : roleLbl;
         }
-        const rawDims = clean(pc.dimensions || pc.olculer || row.body || '');
-        const finalDims = rawDims || DEFAULT_PIECE_DIMS[role] || '';
+        // Veritabanında "1" ya da boş girilen ölçüler için sahte Bergamo ölçüsü UYDURULMAZ
+        const finalDims = cleanDimensionString(pc.dimensions) || cleanDimensionString(pc.olculer) || cleanDimensionString(meta[pc.slug]?.dimensions) || cleanDimensionString(row.body) || '';
+        const primaryGal = (Array.isArray(pc.gallery_images) && pc.gallery_images.length)
+          ? pc.gallery_images
+          : (Array.isArray(meta[pc.slug]?.gallery_images) ? meta[pc.slug].gallery_images : []);
         const galleryUrls = [
-          ...(Array.isArray(pc.gallery_images) ? pc.gallery_images : []),
-          ...(Array.isArray(meta[pc.slug]?.gallery_images) ? meta[pc.slug].gallery_images : []),
+          ...primaryGal,
           pc.ana_resim || pc.image_url || row.ana_resim
         ].map(absoluteUrl).filter(Boolean);
         return {
@@ -346,21 +526,25 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
           price: pc.price ?? meta[pc.slug]?.price ?? null,
           imageUrl: absoluteUrl(pc.ana_resim || pc.image_url || row.ana_resim) || galleryUrls[0] || '',
           imageUrls: [...new Set(galleryUrls)],
-          presentation: pc.presentation_mode || 'carousel_and_video'
+          presentation: pc.presentation_mode || meta[pc.slug]?.marketing_preferences?.piece_presentation_mode || 'carousel_and_video'
         };
-      }).filter(pc => pc.title || pc.imageUrl);
+      }).filter(pc => (pc.title || pc.imageUrl) && isEntityShowcaseVisible({
+        product: bySlug.get(pc.slug),
+        meta: meta[pc.slug],
+        webSetting: wsMap[pc.slug]
+      }));
       pushEntity({
         ...base,
         kind: 'collection',
-        accountProfile: 'mobilya',
+        accountProfile: inferredProfile,
         publishFormat: 'three_post_grid',
         pieces
       });
     } else {
       pushEntity({
         ...base,
-        kind: 'independent',
-        accountProfile: 'mobilya',
+        kind: inferredProfile === 'kapak' ? 'door_model' : 'independent',
+        accountProfile: inferredProfile,
         publishFormat: 'single_reel',
         pieces: []
       });
@@ -370,7 +554,7 @@ export function buildCatalogEntities(products = [], extStore = {}, transformSett
   // Membran Kapak Modelleri → Ayrı "kapak" Instagram hesabı + tekli Reels formatı
   const doorModels = Array.isArray(extStore?.door_models) ? extStore.door_models : [];
   for (const d of doorModels) {
-    if (!d || !d.slug || d.is_visible === false) continue;
+    if (!d || !d.slug || !isEntityShowcaseVisible({ product: bySlug.get(d.slug), meta: d, webSetting: wsMap[d.slug] })) continue;
     const code = clean(d.code || d.title || d.slug);
     pushEntity({
       slug: d.slug,
@@ -406,8 +590,10 @@ export function entitySignature(entity, extra = '') {
     v: ENGINE_VERSION, k: entity.kind, t: entity.title, c: entity.category, q: entity.promoQuote,
     h: entity.heroUrl, s: entity.sourceImageUrl || '', d: entity.dimensions, f: entity.features,
     ad: entity.aiDetails || [], ah: entity.aiHashtags || [], af: entity.aiFocalPlan?.focusXNorm || null,
-    p: (entity.pieces || []).map(x => [x.title, x.dimensions, x.imageUrl, x.presentation]),
-    m: entity.prefs?.music_preference || entity.prefs?.music, mu: entity.prefs?.custom_music_url, cam: entity.prefs?.camera,
+    p: (entity.pieces || []).map(x => [x.title, x.dimensions, x.imageUrl, x.imageUrls?.length || 0, x.presentation]),
+    m: entity.prefs?.music_style || entity.prefs?.music_preference || entity.prefs?.music,
+    mu: entity.prefs?.custom_music_url,
+    cam: entity.prefs?.camera_style || entity.prefs?.camera,
     b: BRAND.name, w: BRAND.whatsapp, extra
   });
   return crypto.createHash('sha1').update(payload).digest('hex').slice(0, 16);
@@ -527,19 +713,47 @@ async function quoteSlide(entity, imgBuf) {
   return sharp(imgBuf).composite([{ input: overlay }]).jpeg({ quality: 92, chromaSubsampling: '4:4:4' }).toBuffer();
 }
 
-/** Parça / bağımsız ürün kartı: beyaz katalog zemini + fotoğraf + ad + detay. */
-async function pieceSlide(entity, piece, index, total, extraLines = []) {
+/** Parça / bağımsız ürün kartı: beyaz katalog zemini + fotoğraf (+ opsiyonel açı etiketi / makro detay kırpımı) + ad + detay. */
+async function pieceSlide(entity, piece, index, total, extraLines = [], { angleBadge = '', isMacroCrop = false, hideDimsIfEmpty = true } = {}) {
   const sharp = await getSharp();
   const W = CAROUSEL_W, H = CAROUSEL_H;
-  const imgBox = { w: 960, h: 860, top: 70 };
+  const imgBox = { w: 960, h: 860, top: angleBadge ? 92 : 70 };
   const src = await loadImage(piece.imageUrl);
-  const photo = await sharp(src).rotate().resize(imgBox.w, imgBox.h, { fit: 'contain', background: '#ffffff' }).flatten({ background: '#ffffff' }).toBuffer();
+  let pipeline = sharp(src).rotate();
+  if (isMacroCrop) {
+    const meta = await pipeline.metadata();
+    const mw = meta.width || 1080;
+    const mh = meta.height || 1350;
+    const cw = Math.max(200, Math.round(mw * 0.56));
+    const ch = Math.max(200, Math.round(mh * 0.50));
+    pipeline = pipeline.extract({
+      left: Math.max(0, Math.round((mw - cw) * 0.5)),
+      top: Math.max(0, Math.round((mh - ch) * 0.45)),
+      width: Math.min(cw, mw),
+      height: Math.min(ch, mh)
+    });
+  }
+  const photo = await pipeline
+    .resize(imgBox.w, imgBox.h, { fit: isMacroCrop ? 'cover' : 'contain', position: 'centre', background: '#ffffff' })
+    .flatten({ background: '#ffffff' })
+    .toBuffer();
+
   const title = piece.title;
-  const tSize = title.length > 26 ? 50 : 62;
-  const details = [...detailLines(piece.dimensions, 3), ...extraLines].slice(0, 4);
+  const tSize = title.length > 26 ? 48 : 60;
+  const dimLines = detailLines(piece.dimensions, 3);
+  const details = [...dimLines, ...extraLines].slice(0, 4);
+  if (!details.length && !hideDimsIfEmpty && Array.isArray(entity.features) && entity.features.length) {
+    details.push(entity.features[0]);
+  }
   let body = '';
+  if (angleBadge) {
+    const badgeW = Math.min(460, Math.max(250, angleBadge.length * 16 + 48));
+    body += `<rect x="60" y="34" width="${badgeW}" height="40" rx="20" fill="${BRAND.dark}" stroke="${BRAND.gold}" stroke-width="1.5"/>`;
+    body += textEl({ x: 60 + badgeW / 2, y: 60, text: angleBadge, size: 17, font: BODY_FONT, weight: 700, fill: BRAND.gold, anchor: 'middle', spacing: 3 });
+    body += textEl({ x: W - 60, y: 60, text: `${String(index).padStart(2, '0')} / ${String(total).padStart(2, '0')}`, size: 19, font: BODY_FONT, weight: 700, fill: '#64748b', anchor: 'end', spacing: 3 });
+  }
   body += textEl({ x: 60, y: 1015 + tSize, text: title, size: tSize, font: TITLE_FONT, weight: 700, fill: BRAND.dark });
-  let y = 1015 + tSize + 62;
+  let y = 1015 + tSize + 58;
   for (const d of details) {
     for (const ln of wrapText(d, 64, 2)) { body += textEl({ x: 62, y, text: ln, size: 28, fill: '#475569', weight: 600 }); y += 40; }
   }
@@ -946,8 +1160,8 @@ export function buildCampaignCaption({ campaign, entities = [], platform = 'inst
   }
 
   lines.push('', `📩 Fiyat, özel indirim ve sipariş detayları için DM veya WhatsApp: ${BRAND.whatsapp}`);
-  if (platform === 'facebook' || platform === 'youtube') lines.push(`🌐 ${BRAND.website}`);
-  return lines.join('\n');
+  if (platform === 'facebook' || platform === 'youtube') lines.push(`📱 Instagram: ${BRAND.instagram}`);
+  return sanitizeNovaSocialText(lines.join('\n'));
 }
 
 // ── 2) DİKEY VİDEO (FFMPEG) ──────────────────────────────────────────────────
@@ -1178,7 +1392,7 @@ export async function syncMusicLibraryToSupabase(supabase, log = () => {}) {
 }
 
 export async function resolveMusic(dir, prefs, log = () => {}, entitySlug = '') {
-  const rawPref = String(prefs?.music_preference || prefs?.music || '').trim();
+  const rawPref = String(prefs?.music_style || prefs?.music_preference || prefs?.music || '').trim();
   // 1. Kullanıcı Modül 8'den özel bir müzik URL bağlantısı tanımladıysa onu yükle
   if (rawPref === 'custom' && /^https:\/\//i.test(prefs?.custom_music_url || '')) {
     try {
@@ -1406,7 +1620,7 @@ export async function renderVerticalVideo(entity, { log = () => {}, workDir, int
     overlays.push({ ...l1, x: 72, y: 890, start: 1.4, dur: 0.6, effect: 'fade', rise: 18 });
     const l2 = await textPng(dir, 'o_l2', { lines: [`WhatsApp  ${BRAND.whatsapp}`], size: 54, weight: 700, fill: BRAND.gold });
     overlays.push({ ...l2, x: 72, y: 960, start: 1.9, dur: 0.6, effect: 'fade', rise: 18 });
-    const l3 = await textPng(dir, 'o_l3', { lines: [BRAND.website], size: 38, fill: '#cfc8bb', spacing: 2 });
+    const l3 = await textPng(dir, 'o_l3', { lines: [BRAND.instagram], size: 38, fill: '#cfc8bb', spacing: 2 });
     overlays.push({ ...l3, x: 72, y: 1060, start: 2.4, dur: 0.6, effect: 'fade', rise: 18 });
     const out = path.join(dir, 'scene_outro.mp4');
     await renderScene({ basePath: bg, motion: { type: 'zoom', z0: 1.0, z1: 1.06, ax0: 0.5, ax1: 0.5, ay: 0.5 }, overlays, duration: outroDur, out });
@@ -1446,12 +1660,14 @@ export async function renderVerticalVideo(entity, { log = () => {}, workDir, int
 
 // ── 3) METİN (CAPTION) ───────────────────────────────────────────────────────
 const CATEGORY_TAGS = {
-  'yatak': ['#yatakodası', '#yatakodasitakimi', '#yatakodasidekorasyonu', '#bedroomdesign'],
-  'yemek': ['#yemekodası', '#yemekodasitakimi', '#diningroom'],
-  'oturma': ['#oturmaodası', '#koltuktakimi', '#salondekorasyonu', '#livingroom'],
-  'genç': ['#gençodası', '#gencodasitakimi'],
-  'mutfak': ['#mutfakdolabı', '#mutfaktasarimi'],
+  'yatak': ['#yatakodası', '#yatakodasıtakımı', '#yatakodasıdekorasyonu', '#bedroomdesign'],
+  'dolap': ['#dolap', '#gardırop', '#raydolap', '#dolaptasarımı'],
+  'yemek': ['#yemekodası', '#yemekodasıtakımı', '#diningroom'],
+  'oturma': ['#oturmaodası', '#koltuktakımı', '#salondekorasyonu', '#livingroom'],
+  'genç': ['#gençodası', '#gençodasıtakımı'],
+  'mutfak': ['#mutfakdolabı', '#mutfaktasarımı'],
   'kahve': ['#kahveköşesi', '#kahvekosesi', '#coffeebar', '#coffeecorner'],
+  'kapak': ['#membrankapak', '#mutfakkapak'],
   'tv': ['#tvünitesi', '#salondekorasyonu']
 };
 function slugTag(s) {
@@ -1459,29 +1675,41 @@ function slugTag(s) {
 }
 export function buildHashtags(entity, platform, aiPlan = null) {
   const cat = String(entity.category || '').toLocaleLowerCase('tr-TR');
-  const brandTag = '#' + String(BRAND.name || 'novafurniture').toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const tags = [brandTag, '#novafurniture', '#thenovafurniture', '#globalkapakmobilya'];
-  if (entity.kind === 'collection') tags.push(slugTag(entity.title) + 'koleksiyonu');
-  else tags.push(slugTag(entity.title));
-
-  // Tek seferlik Modül 7 / Gemini Vision analizinden gelen bu koleksiyona özel hashtagleri öncelikle harmanla
-  const aiHashtagSources = [
-    ...(Array.isArray(aiPlan?.hashtags) ? aiPlan.hashtags : []),
-    ...(Array.isArray(entity?.aiHashtags) ? entity.aiHashtags : []),
-    ...(Array.isArray(entity?.aiFocalPlan?.hashtags) ? entity.aiFocalPlan.hashtags : [])
-  ];
-  for (const rawTag of aiHashtagSources) {
-    const t = String(rawTag || '').trim().toLocaleLowerCase('tr-TR');
-    const normalized = t ? (t.startsWith('#') ? t : `#${t}`) : '';
-    if (normalized.length > 2) tags.push(normalized);
+  const rawBrandSlug = String(BRAND.name || 'novafurniture').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const brandTag = (/globalkapak|globalmobilya/.test(rawBrandSlug) ? '#novafurniture' : `#${rawBrandSlug}`);
+  const baseTags = [brandTag, '#novafurniture', '#thenovafurniture'];
+  const rawTitleTag = slugTag(entity.title);
+  if (entity.kind === 'collection') {
+    baseTags.push(/koleksiyonu?$/i.test(rawTitleTag) ? rawTitleTag : `${rawTitleTag}koleksiyonu`);
+  } else {
+    baseTags.push(rawTitleTag);
   }
 
-  for (const [k, list] of Object.entries(CATEGORY_TAGS)) if (cat.includes(k)) tags.push(...list);
-  tags.push('#mobilya', '#evdekorasyonu', '#içmimari', '#dekorasyon', '#furniture', '#interiordesign', '#luxuryfurniture');
-  if (platform === 'youtube') tags.unshift('#Shorts');
-  if (platform === 'tiktok') tags.push('#fyp', '#keşfet');
-  const uniq = [...new Set(tags.filter(t => t.length > 2))];
-  const limit = platform === 'instagram' ? 15 : platform === 'facebook' ? 6 : platform === 'youtube' ? 10 : 8;
+  // Modül 7'de her koleksiyon için ayrı kaydedilen social_hashtags listesini EN ÖNCELİKLİ olarak koru (kesilmeden kalsın)
+  const aiHashtagSources = [
+    ...(Array.isArray(entity?.aiHashtags) ? entity.aiHashtags : []),
+    ...(Array.isArray(aiPlan?.hashtags) ? aiPlan.hashtags : []),
+    ...(Array.isArray(entity?.aiFocalPlan?.hashtags) ? entity.aiFocalPlan.hashtags : [])
+  ];
+  const customTags = [];
+  for (const rawTag of aiHashtagSources) {
+    let t = String(rawTag || '').trim().toLocaleLowerCase('tr-TR');
+    // Marka yazım hatası (#novafurnıture -> #novafurniture) normalize et
+    t = t.replace(/novafurnıture/g, 'novafurniture');
+    if (/global\s*kapak|globalkapak|globalmobilya/.test(t)) continue;
+    const normalized = t ? (t.startsWith('#') ? t : `#${t}`) : '';
+    if (normalized.length > 2) customTags.push(normalized);
+  }
+
+  const extraTags = [];
+  for (const [k, list] of Object.entries(CATEGORY_TAGS)) if (cat.includes(k)) extraTags.push(...list);
+  extraTags.push('#mobilya', '#evdekorasyonu', '#içmimari', '#dekorasyon', '#furniture', '#interiordesign', '#luxuryfurniture');
+
+  const combined = [...baseTags, ...customTags, ...extraTags];
+  if (platform === 'youtube') combined.unshift('#Shorts');
+  if (platform === 'tiktok') combined.push('#fyp', '#keşfet');
+  const uniq = [...new Set(combined.filter(t => t.length > 2 && !/global\s*kapak|globalkapak|globalmobilya/i.test(t)))];
+  const limit = platform === 'instagram' ? 18 : platform === 'facebook' ? 6 : platform === 'youtube' ? 10 : 8;
   return uniq.slice(0, limit).join(' ');
 }
 
@@ -1521,8 +1749,8 @@ export function buildCaption(entity, platform, format, intro = '') {
   }
   if (entity.colors?.length) lines.push('', `🎨 Renk seçenekleri: ${entity.colors.slice(0, 5).join(', ')}`);
   lines.push('', cta);
-  if (platform === 'facebook' || platform === 'youtube') lines.push(`🌐 ${BRAND.website}`);
-  return lines.join('\n').slice(0, platform === 'youtube' ? 4800 : 2100);
+  if (platform === 'facebook' || platform === 'youtube') lines.push(`📱 Instagram: ${BRAND.instagram}`);
+  return sanitizeNovaSocialText(lines.join('\n')).slice(0, platform === 'youtube' ? 4800 : 2100);
 }
 
 /** İsteğe bağlı: Modül 7'de üretilen tanıtım metni varsa Gemini çağrısı yapılmaz; yoksa cilalar. */
@@ -1662,18 +1890,25 @@ export async function resolveCollectionHeroFocalPlan(entity, heroBuf = null, {
   // 0. ÖNCELİKLE Modül 7'de kayıt sırasında tek seferlik Gemini analizinden kaydedilen planı kullan (ekstra Gemini çağrısı yapılmaz!)
   const preSavedPlan = entity?.aiFocalPlan;
   if (!forceRefresh && preSavedPlan && typeof preSavedPlan === 'object' && (preSavedPlan.leftCropPx !== undefined || Array.isArray(preSavedPlan.units))) {
-    const mergedDetails = (Array.isArray(entity.aiDetails) && entity.aiDetails.length)
+    const mergedDetails = ((Array.isArray(entity.aiDetails) && entity.aiDetails.length)
       ? entity.aiDetails.slice(0, 5)
-      : (Array.isArray(preSavedPlan.details) ? preSavedPlan.details : []);
-    const mergedHashtags = (Array.isArray(entity.aiHashtags) && entity.aiHashtags.length)
-      ? entity.aiHashtags
-      : (Array.isArray(preSavedPlan.hashtags) ? preSavedPlan.hashtags : []);
-    log(`[AI Odak] "${entity?.title || 'Koleksiyon'}" -> Modül 7 kayıtlı odak planı kullanılıyor (ek Gemini API çağrısı yok).`);
+      : (Array.isArray(preSavedPlan.details) ? preSavedPlan.details : (Array.isArray(entity.features) ? entity.features.slice(0, 5) : []))
+    ).map(x => clean(x)).filter(Boolean);
+    const mergedHashtags = [...new Set([
+      ...(Array.isArray(entity.aiHashtags) ? entity.aiHashtags : []),
+      ...(Array.isArray(preSavedPlan.hashtags) ? preSavedPlan.hashtags : [])
+    ])];
+    const hasSavedVideoCallouts = Array.isArray(preSavedPlan.videoCallouts) && preSavedPlan.videoCallouts.length === 3;
+    const mergedVideoCallouts = (hasSavedVideoCallouts
+      ? preSavedPlan.videoCallouts.map(vc => ({ title: clean(vc?.title), detail: clean(vc?.detail) }))
+      : synthesizeVideoCalloutsFromDetails(mergedDetails, 3));
+    log(`[AI Odak] "${entity?.title || 'Koleksiyon'}" -> Modül 7 kayıtlı odak planı kullanılıyor (detay=${mergedDetails.length}, videoCallout=${mergedVideoCallouts.length}, hashtag=${mergedHashtags.length}).`);
     return {
       ...preSavedPlan,
       details: mergedDetails,
       hashtags: mergedHashtags,
-      promoText: entity.promoQuote || preSavedPlan.promoText || '',
+      videoCallouts: mergedVideoCallouts,
+      promoText: clean(entity.promoQuote || preSavedPlan.promoText || ''),
       source: preSavedPlan.source || 'module7_saved',
       cached: true
     };
@@ -1683,12 +1918,12 @@ export async function resolveCollectionHeroFocalPlan(entity, heroBuf = null, {
   const buf = heroBuf || await loadImage(entity.heroUrl);
   const hashKey = computeHeroFocalHash(buf);
 
-  if (!forceRefresh && localFocalCache.has(hashKey)) {
+  if (!forceRefresh && localFocalCache.has(hashKey) && localFocalCache.get(hashKey)?.version === AI_FOCAL_VERSION) {
     return { ...localFocalCache.get(hashKey), cached: true };
   }
   if (!forceRefresh && !skipRemoteCache) {
     const remoteCache = await readFocalCache(supabase);
-    if (remoteCache[hashKey] && remoteCache[hashKey].leftCropPx !== undefined) {
+    if (remoteCache[hashKey] && remoteCache[hashKey].leftCropPx !== undefined && remoteCache[hashKey].version === AI_FOCAL_VERSION) {
       localFocalCache.set(hashKey, remoteCache[hashKey]);
       return { ...remoteCache[hashKey], cached: true };
     }
@@ -1760,13 +1995,12 @@ export async function resolveCollectionHeroFocalPlan(entity, heroBuf = null, {
 }
 
 async function uploadFile(supabase, objectPath, buffer, contentType) {
-  // Tüm sosyal medya video/görsel render çıktıları sıfır egress maliyetli Cloudflare R2 ('globalkapak-medya') üzerine yüklenir.
-  // Meta/TikTok/YouTube API'lerinin doğrudan R2 üzerinden yüksek hızda çekebilmesi için 7 günlük Presigned R2 URL döner.
+  // Tüm sosyal medya video/görsel render çıktıları kalıcı CDN URL'si (https://cdn.globalkapakmobilya.com/...) ile Cloudflare R2'ye yüklenir.
   const r2Up = await uploadBufferToR2(objectPath, buffer, contentType, {
-    preferPresignedUrl: true,
+    preferPresignedUrl: false,
     expiresInSec: 604800
   });
-  return r2Up.publicUrl;
+  return r2Up.permanentUrl || r2Up.publicUrl;
 }
 
 /**
@@ -2065,18 +2299,19 @@ export async function renderTriptychCovers(entity) {
 
 /**
  * POST 02 — PRODUCT BREAKDOWN (Instagram Carousel)
- * Slayt 1: Koleksiyon Genel Sunum & Parça Özeti (Boş GA thumbnail sayfası konulmaz!)
- * Slayt 2..N: Her bir alt ürünün kendi doğrulanmış fotoğrafı, türü/adı ve doğrulanmış ölçüleri
- * Son Slayt: Koleksiyon Genel Özellikleri & İletişim Kartı
+ * Slayt 1: Triptych orta kapak (İNCELEMEK İÇİN KAYDIRIN →)
+ * Slayt 2..N: Her alt ürün 3 sayfada sunulur -> (1) Önden, (2) Sağdan/Yandan Açı, (3) Tezgah/Detay Zoom
+ * Not: Instagram Carousel limiti 10 slayt olduğundan maks. 3 vitrin alt ürünü seçilir (1 + 3x3 = 10 slayt).
  */
 export async function renderCollectionPost02Breakdown(entity, triptych = null, focalPlan = null) {
   const sharp = await getSharp();
   const slides = [];
 
-  const pieces = (entity.pieces || []).filter(p => p.imageUrl && p.presentation !== 'video_only' && p.presentation !== 'hidden');
+  const allValidPieces = (entity.pieces || []).filter(p => p.imageUrl && p.presentation !== 'video_only' && p.presentation !== 'hidden');
+  const pieces = resolveShowcasePieces(entity, focalPlan, 3);
   const heroBuf = await loadImage(entity.heroUrl);
 
-  // Slayt 1: Dijital Koleksiyon Kataloğu Kapak Slaytı (Triptych Center Dilimi — Kesintisiz Altın Çerçeve ve Tipografi)
+  // Slayt 1: Dijital Koleksiyon Kataloğu Kapak Slaytı (Triptych Center Dilimi)
   {
     if (triptych && triptych.center4x5) {
       slides.push(triptych.center4x5);
@@ -2095,16 +2330,42 @@ export async function renderCollectionPost02Breakdown(entity, triptych = null, f
     }
   }
 
-  // Slayt 3..N: Alt Ürün Katalog Kartları (maksimum 7 parça slaytı -> toplam max 10 slayt)
-  const maxPieceSlides = Math.min(pieces.length, 7);
-  for (let i = 0; i < maxPieceSlides; i++) {
-    slides.push(await pieceSlide(entity, pieces[i], i + 1, maxPieceSlides));
+  const summaryFeatures = (Array.isArray(focalPlan?.details) && focalPlan.details.length >= 2)
+    ? focalPlan.details.slice(0, 5)
+    : ((Array.isArray(entity.aiDetails) && entity.aiDetails.length)
+        ? entity.aiDetails.slice(0, 5)
+        : (entity.features || []).slice(0, 5));
+
+  const perPieceSlides = pieces.length * 3;
+  const includeSummarySlide = (1 + perPieceSlides) < 10 && summaryFeatures.length > 0;
+  const plannedTotalSlides = Math.min(10, 1 + perPieceSlides + (includeSummarySlide ? 1 : 0));
+  const isCoffeeStyle = /kahve/i.test(`${entity.category} ${entity.title}`);
+
+  // Her alt ürün 3 slayt: (1) Önden Görsel, (2) Sağdan/Yandan Açı, (3) Tezgah/Detay Zoom
+  for (let i = 0; i < pieces.length && slides.length + 3 <= 10; i++) {
+    const pc = pieces[i];
+    const angles = resolvePieceThreeAngles(pc, entity.heroUrl);
+    const detailText = summaryFeatures[i % Math.max(1, summaryFeatures.length)] || '';
+    const extraDetail = detailText ? [detailText] : [];
+
+    slides.push(await pieceSlide(entity, { ...pc, imageUrl: angles.frontUrl }, slides.length + 1, plannedTotalSlides, [], {
+      angleBadge: 'ÖNDEN GÖRÜNÜM',
+      isMacroCrop: false,
+      hideDimsIfEmpty: false
+    }));
+    slides.push(await pieceSlide(entity, { ...pc, imageUrl: angles.sideUrl }, slides.length + 1, plannedTotalSlides, [], {
+      angleBadge: 'SAĞDAN AÇI GÖRÜNÜM',
+      isMacroCrop: false,
+      hideDimsIfEmpty: false
+    }));
+    slides.push(await pieceSlide(entity, { ...pc, imageUrl: angles.detailUrl }, slides.length + 1, plannedTotalSlides, extraDetail, {
+      angleBadge: isCoffeeStyle ? 'TEZGAH & DETAY ZOOM' : 'YAKIN DETAY ÇEKİMİ',
+      isMacroCrop: angles.detailIsMacroCrop,
+      hideDimsIfEmpty: true
+    }));
   }
 
-  // Son Slayt: Koleksiyon Görsel Detayları & Kalite Standartları (Gemini Vision görsel analizi öncelikli)
-  const summaryFeatures = (Array.isArray(focalPlan?.details) && focalPlan.details.length >= 3)
-    ? focalPlan.details.slice(0, 5)
-    : (entity.features || []).slice(0, 5);
+  // Boş yer kalırsa (ör. 1-2 parçalı koleksiyonlarda) Son Slayt: Mimari Detaylar özeti
   if (slides.length < 10 && summaryFeatures.length > 0) {
     const W = CAROUSEL_W, H = CAROUSEL_H;
     const baseImg = await sharp(heroBuf).rotate().resize(W, H, { fit: 'cover', position: 'centre' }).blur(18).modulate({ brightness: 0.35 }).toBuffer();
@@ -2124,8 +2385,11 @@ export async function renderCollectionPost02Breakdown(entity, triptych = null, f
       fy += 16;
     }
 
-    body += textEl({ x: W / 2, y: H - 120, text: `WhatsApp Sipariş & Bilgi: ${BRAND.whatsapp}`, size: 30, weight: 700, fill: BRAND.gold, anchor: 'middle', spacing: 3 });
-    body += textEl({ x: W / 2, y: H - 72, text: BRAND.website, size: 24, weight: 600, fill: '#cbd5e1', anchor: 'middle', spacing: 4 });
+    if (allValidPieces.length > pieces.length) {
+      body += textEl({ x: W / 2, y: H - 155, text: `Koleksiyonda ${allValidPieces.length} modül seçeneği mevcuttur.`, size: 23, weight: 600, fill: '#e2e8f0', anchor: 'middle' });
+    }
+    body += textEl({ x: W / 2, y: H - 115, text: `WhatsApp Sipariş & Bilgi: ${BRAND.whatsapp}`, size: 30, weight: 700, fill: BRAND.gold, anchor: 'middle', spacing: 3 });
+    body += textEl({ x: W / 2, y: H - 68, text: BRAND.instagram, size: 24, weight: 600, fill: '#cbd5e1', anchor: 'middle', spacing: 4 });
     const summarySlide = await sharp(baseImg).composite([{ input: svgDoc(W, H, body, SHADOW_DEF) }]).jpeg({ quality: 93, chromaSubsampling: '4:4:4' }).toBuffer();
     slides.push(summarySlide);
   }
@@ -2160,44 +2424,65 @@ function buildAnimatedCharsTspans(text, t, startTime, charInterval, charFadeDur 
   return out;
 }
 
-function parsePieceDimensionsForHud(dimStr, idx = 0) {
-  const s = String(dimStr || '').trim();
-  const findVal = (re, fb) => {
-    const m = s.match(re);
-    return m ? `${m[1]} cm` : fb;
-  };
-  const defaultEn = idx === 0 ? '80 cm' : (idx === 1 ? '120 cm' : '160 cm');
-  // "Genişlik / Yükseklik / Derinlik" formatı (örn: "230 / 200 / 52", "140 / 200 / 45")
-  const slashMatch = s.match(/(\d{2,3})\s*\/\s*(\d{2,3})\s*\/\s*(\d{2,3})/);
+function parsePieceDimensionsForHud(dimStr) {
+  const s = cleanDimensionString(dimStr);
+  if (!s) {
+    return { hasDimensions: false, boyVal: '', enVal: '', genVal: '' };
+  }
+  const slashMatch = s.match(/(\d+(?:[.,]\d+)?)\s*(?:\/|[x×*])\s*(\d+(?:[.,]\d+)?)\s*(?:\/|[x×*])\s*(\d+(?:[.,]\d+)?)/i);
   if (slashMatch) {
     return {
-      boyVal: `${slashMatch[2]} cm`,
+      hasDimensions: true,
       enVal: `${slashMatch[1]} cm`,
+      boyVal: `${slashMatch[2]} cm`,
       genVal: `${slashMatch[3]} cm`
     };
   }
-  const boyVal = findVal(/(?:yükseklik|boy|h)\s*[:=]?\s*(\d{2,3})/i, '200 cm');
-  const enVal = findVal(/(?:genişlik|en|w)\s*[:=]?\s*(\d{2,3})/i, defaultEn);
-  const genVal = findVal(/(?:derinlik|d)\s*[:=]?\s*(\d{2,3})/i, '45 cm');
-  return { boyVal, enVal, genVal };
+  const findVal = (re) => {
+    const m = s.match(re);
+    return m ? `${m[1]} cm` : '';
+  };
+  const boyVal = findVal(/(?:yükseklik|boy|h)\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i);
+  const enVal = findVal(/(?:genişlik|en|w)\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i);
+  const genVal = findVal(/(?:derinlik|d)\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i);
+  return {
+    hasDimensions: Boolean(boyVal || enVal || genVal),
+    boyVal: boyVal || '—',
+    enVal: enVal || '—',
+    genVal: genVal || '—'
+  };
 }
 
-function splitPromoTextIntoThreeParts(entity) {
-  const raw = clean(entity.promoQuote || entity.shortDescription || '');
-  const colLabel = /koleksiyon/i.test(entity.title || '') ? entity.title : `${entity.title} Koleksiyonu`;
-  if (!raw || /en asil halini deneyimlemeye/i.test(raw)) {
+function splitPromoTextIntoThreeParts(entity, focalPlan = null) {
+  let raw = clean(entity?.promoQuote || focalPlan?.promoText || entity?.shortDescription || '');
+  const colLabel = /koleksiyon/i.test(entity?.title || '') ? clean(entity.title) : `${clean(entity?.title || 'Koleksiyon')} Koleksiyonu`;
+  if (!raw) {
     return [
-      ['Yaşam alanınızda kahve keyfinin en asil halini', 'deneyimlemeye hazır mısınız?'],
-      ['Modern çizgileri sıcak aydınlatma detaylarıyla', `harmanlayan ${colLabel},`],
-      ['...titiz işçiliğiyle evinizin', 'en sevilen köşesi olmaya aday.']
+      wrapText(`${colLabel}, çağdaş mimari çizgileriyle yaşam alanınıza zarafet katar.`, 46, 3),
+      wrapText('Doğal doku ve özenli detayların kusursuz uyumunu keşfedin.', 46, 3),
+      wrapText('Titiz işçiliğiyle mekanınıza zamansız bir değer kazandırır.', 46, 3)
     ];
   }
+  if (raw.length > 260) {
+    raw = excerptQuote(raw, 255) || raw.slice(0, 255);
+  }
+  const sentences = splitSentences(raw);
   const words = raw.split(/\s+/).filter(Boolean);
   if (words.length < 9) {
     return [
-      wrapText(raw, 44, 2),
-      wrapText(`${colLabel}, modern çizgileri ve özenli detaylarıyla yaşam alanınıza zarafet katar.`, 44, 2),
-      wrapText('Titiz işçiliğiyle evinizin en sevilen köşesi olmaya aday.', 44, 2)
+      wrapText(raw, 46, 3),
+      wrapText(`${colLabel}, modern çizgileri ve özenli detaylarıyla yaşam alanınıza zarafet katar.`, 46, 3),
+      wrapText('Titiz işçiliğiyle mekanınıza zamansız bir değer kazandırır.', 46, 3)
+    ];
+  }
+  if (sentences.length >= 3) {
+    const s1 = sentences[0];
+    const s2 = sentences[1];
+    const s3 = sentences.slice(2).join(' ');
+    return [
+      wrapText(s1, 46, 3),
+      wrapText(s2, 46, 3),
+      wrapText(s3, 46, 3)
     ];
   }
   const third = Math.ceil(words.length / 3);
@@ -2205,43 +2490,66 @@ function splitPromoTextIntoThreeParts(entity) {
   const p2 = words.slice(third, third * 2).join(' ');
   const p3 = words.slice(third * 2).join(' ');
   return [
-    wrapText(p1, 44, 2),
-    wrapText(p2, 44, 2),
-    wrapText(p3.startsWith('...') ? p3 : `...${p3}`, 44, 2)
+    wrapText(p1, 46, 3),
+    wrapText(p2, 46, 3),
+    wrapText(p3, 46, 3)
   ];
 }
 
-function buildFeatureCalloutItems(entity, focalPlan = null) {
-  // Tek seferlik Gemini Vision görsel analizinden bu koleksiyona özel 3 callout geldiyse doğrudan kullan
-  if (Array.isArray(focalPlan?.videoCallouts) && focalPlan.videoCallouts.length === 3) {
-    return focalPlan.videoCallouts.map(c => ({
-      title: trUpper(clean(c.title)).slice(0, 28),
-      detail: clean(c.detail).slice(0, 40)
-    }));
-  }
-  const aiDetails = Array.isArray(focalPlan?.details) && focalPlan.details.length >= 3 ? focalPlan.details : [];
-  const feats = aiDetails.length ? aiDetails : (Array.isArray(entity.features) ? entity.features.filter(Boolean) : []);
-  const defaults = [
-    { title: 'SICAK LED AYDINLATMA', detail: 'Temperli Cam Vitrin & Entegre LED' },
-    { title: 'GENİŞ BARİSTA TEZGÂHI', detail: 'Kahve Makinesi & Ekipman Alanı' },
-    { title: '1. SINIF MDF GÖVDE', detail: 'Özel CNC Membran Kapak & Yüzey' }
-  ];
-  return [0, 1, 2].map(i => {
-    const f = clean(feats[i] || '');
-    if (!f || (!aiDetails.length && /bergamo/i.test(entity.slug || ''))) return defaults[i];
-    const parts = f.split(/[:–—-]/).map(x => x.trim()).filter(Boolean);
-    if (parts.length >= 2) {
-      return {
-        title: trUpper(parts[0]).slice(0, 28),
-        detail: parts.slice(1).join(' ').slice(0, 38)
-      };
+function buildFeatureCalloutItems(entity, focalPlan = null, pieceOffset = null, count = 3) {
+  const detailsList = [
+    ...(Array.isArray(focalPlan?.details) ? focalPlan.details : []),
+    ...(Array.isArray(entity?.aiDetails) ? entity.aiDetails : []),
+    ...(Array.isArray(entity?.features) ? entity.features : [])
+  ]
+    .map(x => clean(String(x || '').replace(/^[\s•✦▫️\-–—*\d.)]+/, '')))
+    .filter(Boolean);
+
+  const uniqDetails = [...new Set(detailsList)];
+  const synthesizedFromDetails = synthesizeVideoCalloutsFromDetails(uniqDetails, Math.max(count, 6));
+  const savedVideoCallouts = Array.isArray(focalPlan?.videoCallouts)
+    ? focalPlan.videoCallouts
+        .map(c => ({ title: trUpper(clean(c?.title)).slice(0, 26), detail: clean(c?.detail).slice(0, 36) }))
+        .filter(c => c.title.length >= 3 && c.detail.length >= 5)
+    : [];
+
+  // Eğer parça bazlı döndürme isteniyorsa (POST01): o koleksiyonun kendi özelliklerinden tekrarsız seçim yap
+  if (pieceOffset !== null && pieceOffset !== undefined) {
+    const pool = [];
+    const seenTitle = new Set();
+    for (const c of [...synthesizedFromDetails, ...savedVideoCallouts]) {
+      if (!seenTitle.has(c.title)) {
+        seenTitle.add(c.title);
+        pool.push(c);
+      }
     }
-    const w = f.split(/\s+/);
-    return {
-      title: trUpper(w.slice(0, 3).join(' ')).slice(0, 28),
-      detail: f.slice(0, 38)
-    };
-  });
+    if (pool.length >= 2) {
+      const i0 = pieceOffset % pool.length;
+      const i1 = (pieceOffset + 1) % pool.length;
+      return [pool[i0], pool[i1 === i0 && pool.length > 1 ? (i0 + 1) % pool.length : i1]];
+    }
+  }
+
+  if (savedVideoCallouts.length >= 3 && (pieceOffset === null || pieceOffset === undefined)) {
+    return savedVideoCallouts.slice(0, count);
+  }
+  if (synthesizedFromDetails.length >= 2) {
+    return synthesizedFromDetails.slice(0, Math.max(count, 3));
+  }
+
+  const cat = String(entity?.category || entity?.title || '').toLocaleLowerCase('tr-TR');
+  if (cat.includes('yatak') || cat.includes('dolap')) {
+    return [
+      { title: '1. SINIF MDF GÖVDE', detail: 'Özel CNC İşlemeli Membran Kapaklar' },
+      { title: 'FONKSİYONEL HACİM', detail: 'Geniş Askılık ve Çekmece Düzeni' },
+      { title: 'ZAMANSIZ TASARIM', detail: 'Mekana Ferahlık Katan Mimari Çizgi' }
+    ].slice(0, Math.max(count, 3));
+  }
+  return [
+    { title: 'ÖZEL TASARIM CEPHE', detail: '1. Sınıf MDF ve CNC İşlemeli Kapak' },
+    { title: 'FONKSİYONEL KULLANIM', detail: 'Ergonomik ve Geniş İç Depolama' },
+    { title: 'MİMARİ DETAYLAR', detail: 'Mekanla Bütünleşen Estetik Doku' }
+  ].slice(0, Math.max(count, 3));
 }
 
 async function renderLuxuryBlackLogoOutroScene(tempDir, entity, duration = 4.6) {
@@ -2263,7 +2571,7 @@ async function renderLuxuryBlackLogoOutroScene(tempDir, entity, duration = 4.6) 
     <text x="${VW / 2}" y="1020" text-anchor="middle" font-family="${BODY_FONT}" font-size="34" font-weight="700" letter-spacing="12" fill="#ffffff">${escXml(BRAND.name)}</text>
     <rect x="${VW / 2 - 110}" y="1058" width="220" height="2" fill="${BRAND.gold}" fill-opacity="0.75"/>
     <text x="${VW / 2}" y="1118" text-anchor="middle" font-family="${TITLE_FONT}" font-size="34" font-style="italic" letter-spacing="2" fill="#e2e8f0">${escXml(entity.title)}</text>
-    <text x="${VW / 2}" y="1180" text-anchor="middle" font-family="${BODY_FONT}" font-size="21" font-weight="600" letter-spacing="6" fill="${BRAND.gold}">${escXml(BRAND.website)}</text>
+    <text x="${VW / 2}" y="1180" text-anchor="middle" font-family="${BODY_FONT}" font-size="21" font-weight="600" letter-spacing="6" fill="${BRAND.gold}">${escXml(BRAND.instagram)}</text>
     <text x="${VW / 2}" y="1230" text-anchor="middle" font-family="${BODY_FONT}" font-size="20" font-weight="500" letter-spacing="4" fill="#94a3b8">WhatsApp: ${escXml(BRAND.whatsapp)}</text>
   </svg>`;
   const outroJpg = path.join(tempDir, 'outro_luxury_black.jpg');
@@ -2288,9 +2596,10 @@ async function stitchScenesAndMixMusic({ tempDir, scenes, entity, log, outFileNa
   let curLen = scenes[0].duration;
   for (let i = 1; i < scenes.length; i++) {
     const xf = scenes[i - 1].xfadeAfter || 0.9;
+    const xType = scenes[i - 1].xfadeType || 'fade';
     offset = curLen - xf;
     const nextV = `x${i}`;
-    fc += `[${lastV}][v${i}]xfade=transition=fade:duration=${xf.toFixed(3)}:offset=${offset.toFixed(3)}[${nextV}];`;
+    fc += `[${lastV}][v${i}]xfade=transition=${xType}:duration=${xf.toFixed(3)}:offset=${offset.toFixed(3)}[${nextV}];`;
     lastV = nextV;
     curLen = offset + scenes[i].duration;
   }
@@ -2352,9 +2661,44 @@ async function stitchScenesAndMixMusic({ tempDir, scenes, entity, log, outFileNa
 
 /**
  * POST 01 — "BER" REELS (Instagram Reels | Sol 1/3 Kapak | 3. Yayınlanan Gönderi)
- * Amaç: Koleksiyon parçalarının tek başına var olduklarını, ölçülerini (Boy/En/Genişlik çizgi animasyonu)
- * ve ürün üzerindeki nokta+çizgi özelliklerini hafif kamera yakınlaştırmasıyla tanıtmak.
+ * Amaç:
+ *  - Sahne 1: Ana oda fotoğrafında panoramik açılış + alt parça listesi
+ *  - Her alt ürün (maks. 3 vitrin modülü):
+ *      A) Önden görünüm: dinamik Boy/En/Genişlik çizgileri (ölçüsü varsa) + koleksiyona özel 2 nokta özellik
+ *      B) Geçiş efekti (smoothleft) -> Sağdan/yandan açı + kameranın yavaşça görsele yaklaşması (zoom in)
+ *      C) Geçiş efekti (fade) -> Tezgah/detay zoom görseli + kameranın sağdan sola yavaşça kayması (right-to-left pan)
+ *  - Kapanış: Logolu siyah final
  */
+async function buildPieceAngleLabelPng(outPath, pieceTitle, badgeText) {
+  const sharp = await getSharp();
+  const titleClean = trUpper(clean(pieceTitle));
+  const badgeClean = trUpper(clean(badgeText));
+  const badgeSize = fitFontSize(badgeClean, 490, 18, 13, 0.65, 4);
+  const badgeW = Math.min(580, Math.max(290, badgeClean.length * (badgeSize * 0.65 + 4) + 64));
+  const titleSize = fitFontSize(titleClean, VW - 140, 38, 22, 0.62, 2);
+  const svg = `<svg width="${VW}" height="${VH}" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="gBtm" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#000000" stop-opacity="0"/>
+        <stop offset="55%" stop-color="#000000" stop-opacity="0.48"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.82"/>
+      </linearGradient>
+      <filter id="shLbl" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#000000" flood-opacity="0.88"/>
+      </filter>
+    </defs>
+    <rect x="0" y="${VH - 460}" width="${VW}" height="460" fill="url(#gBtm)"/>
+    <g filter="url(#shLbl)">
+      <rect x="${(VW - badgeW) / 2}" y="${VH - 315}" width="${badgeW}" height="46" rx="23" fill="rgba(10,12,16,0.82)" stroke="${BRAND.gold}" stroke-width="1.5"/>
+      <text x="${VW / 2}" y="${VH - 285}" text-anchor="middle" font-family="${BODY_FONT}" font-size="${badgeSize}" font-weight="700" letter-spacing="4" fill="${BRAND.gold}">${escXml(badgeClean)}</text>
+      <text x="${VW / 2}" y="${VH - 210}" text-anchor="middle" font-family="${TITLE_FONT}" font-size="${titleSize}" font-weight="700" letter-spacing="2" fill="#ffffff">${escXml(titleClean)}</text>
+      <line x1="${VW / 2 - 90}" y1="${VH - 182}" x2="${VW / 2 + 90}" y2="${VH - 182}" stroke="${BRAND.gold}" stroke-width="2" stroke-opacity="0.8"/>
+    </g>
+  </svg>`;
+  await sharp(Buffer.from(svg)).png({ compressionLevel: 3 }).toFile(outPath);
+  return outPath;
+}
+
 export async function renderCollectionPost01Reveal(entity, triptych = null, { log = () => {}, supabase = null, focalPlan = null } = {}) {
   const sharp = await getSharp();
   const covers = triptych || await renderTriptychCovers(entity);
@@ -2387,10 +2731,10 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
   const brandBarPng = path.join(dir, 'brand_bar.png');
   await sharp(Buffer.from(topBrandSvg)).png().toFile(brandBarPng);
 
-  // Gerçek alt ürünler varsa birebir onları kullan; yalnızca ana görselde gerçekten yer alan ünitelere _cropUnit bağla
   const detectedUnits = Array.isArray(plan?.units) && plan.units.length ? plan.units : [];
-  const pieces = (entity.pieces && entity.pieces.length)
-    ? entity.pieces.slice(0, 4).map(pc => {
+  const rawShowcasePieces = resolveShowcasePieces(entity, plan, 3);
+  const pieces = rawShowcasePieces.length
+    ? rawShowcasePieces.map(pc => {
         const matchedUnit = detectedUnits.find(u =>
           (u.piece_slug && pc.slug && u.piece_slug === pc.slug) ||
           (u.piece_role && pc.role && u.piece_role === pc.role) ||
@@ -2399,34 +2743,35 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
         ) || null;
         return matchedUnit ? { ...pc, _cropUnit: matchedUnit } : pc;
       })
-    : (detectedUnits.length === 1
-        ? [{ title: entity.title, dimensions: entity.dimensions || 'Yükseklik: 200 cm | Genişlik: 160 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[0] }]
-        : detectedUnits.length === 2
-          ? [
-              { title: `${entity.title} — ${detectedUnits[0].label || '1. Modül'}`, dimensions: 'Yükseklik: 200 cm | Genişlik: 100 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[0] },
-              { title: `${entity.title} — ${detectedUnits[1].label || '2. Modül'}`, dimensions: 'Yükseklik: 200 cm | Genişlik: 140 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[1] }
-            ]
-          : [
-              { title: `${entity.title} — Küçük Boy Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 80 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[0] || null },
-              { title: `${entity.title} — Orta Boy Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 120 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[1] || null },
-              { title: `${entity.title} — Büyük Boy Modül`, dimensions: 'Yükseklik: 200 cm | Genişlik: 160 cm | Derinlik: 45 cm', imageUrl: entity.heroUrl, _cropUnit: detectedUnits[2] || null }
-            ]);
+    : detectedUnits.slice(0, 3).map((u, idx) => ({
+        title: u.label || `${entity.title} — ${idx + 1}. Modül`,
+        dimensions: entity.dimensions || '',
+        imageUrl: entity.heroUrl,
+        imageUrls: [entity.heroUrl],
+        _cropUnit: u
+      }));
 
   const scenes = [];
+  const isTwoPiecesOrLess = pieces.length <= 2;
+  const openingDur = isTwoPiecesOrLess ? 6.6 : 6.2;
+  const frontDur = isTwoPiecesOrLess ? 7.2 : 6.8;
+  const sideDur = isTwoPiecesOrLess ? 4.2 : 3.8;
+  const detailDur = isTwoPiecesOrLess ? 4.6 : 4.2;
+  const isCoffeeStyle = /kahve/i.test(`${entity.category} ${entity.title}`);
 
-  // ─── SAHNE 1 (7.6s): Genel Fotoğrafın Tamamını Soldan Sağa Gezen Geçiş (AI odak planına duyarlı) ───
+  // ─── SAHNE 1: Genel Oda Açılışı + Modül Listesi ───
   {
-    const duration = 7.6;
+    const duration = openingDur;
     const seqDir = path.join(dir, 'seq_s1_opening_list');
     fs.mkdirSync(seqDir, { recursive: true });
     const totalFrames = Math.round(duration * FPS);
-    const fadeOutStart = duration - 0.90;
-    const fadeOutDur = 0.75;
+    const fadeOutStart = duration - 0.85;
+    const fadeOutDur = 0.70;
 
-    const stepSec = pieces.length <= 2 ? 1.75 : 1.40;
+    const stepSec = pieces.length <= 2 ? 1.45 : 1.15;
     const pieceItems = pieces.map((p, idx) => ({
       name: clean(p.title),
-      tStart: 1.35 + idx * stepSec
+      tStart: 1.05 + idx * stepSec
     }));
 
     async function renderOpeningFrame(f) {
@@ -2435,16 +2780,18 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
       if (t > fadeOutStart) globalAlpha = 1.0 - smoothstepAnim((t - fadeOutStart) / fadeOutDur);
 
       let body = '';
-      const cardH = Math.max(360, 185 + pieceItems.length * 80);
-      const cardAlpha = smoothstepAnim((t - 0.20) / 0.55);
+      const cardH = Math.max(340, 185 + pieceItems.length * 80);
+      const cardAlpha = smoothstepAnim((t - 0.18) / 0.50);
       if (cardAlpha > 0.01) {
         body += `<rect x="74" y="1285" width="${VW - 148}" height="${cardH}" rx="20" fill="rgba(10, 12, 16, ${(0.76 * cardAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1.4" stroke-opacity="${(0.45 * cardAlpha).toFixed(3)}"/>`;
       }
 
-      const titleTspans = buildAnimatedCharsTspans(trUpper(entity.title), t, 0.35, 0.026, 0.20);
-      body += `<text x="${VW / 2}" y="1358" xml:space="preserve" text-anchor="middle" font-family="${TITLE_FONT}" font-size="44" font-weight="700" letter-spacing="3" fill="#ffffff">${titleTspans}</text>`;
+      const openTitle = trUpper(clean(entity.title));
+      const openTitleSize = fitFontSize(openTitle, VW - 200, 44, 28, 0.62, 3);
+      const titleTspans = buildAnimatedCharsTspans(openTitle, t, 0.28, 0.024, 0.18);
+      body += `<text x="${VW / 2}" y="1358" xml:space="preserve" text-anchor="middle" font-family="${TITLE_FONT}" font-size="${openTitleSize}" font-weight="700" letter-spacing="3" fill="#ffffff">${titleTspans}</text>`;
 
-      const lineP = smoothstepAnim((t - 0.45) / 0.60);
+      const lineP = smoothstepAnim((t - 0.38) / 0.55);
       if (lineP > 0.01) {
         const lw = (180 * lineP).toFixed(1);
         body += `<rect x="${(VW / 2 - lw / 2).toFixed(1)}" y="1384" width="${lw}" height="2" fill="${BRAND.gold}" fill-opacity="${(0.85 * lineP).toFixed(3)}"/>`;
@@ -2453,10 +2800,11 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
       let py = 1456;
       for (const item of pieceItems) {
         if (t >= item.tStart) {
-          const pAlpha = smoothstepAnim((t - item.tStart) / 0.30);
+          const pAlpha = smoothstepAnim((t - item.tStart) / 0.28);
+          const itemFontSize = fitFontSize(item.name, VW - 310, 33, 21, 0.60, 1);
           body += `<circle cx="170" cy="${py - 14}" r="5.5" fill="${BRAND.gold}" fill-opacity="${pAlpha.toFixed(3)}"/>`;
-          const nameTspans = buildAnimatedCharsTspans(item.name, t, item.tStart + 0.08, 0.028, 0.18);
-          body += `<text x="200" y="${py - 4}" xml:space="preserve" font-family="${TITLE_FONT}" font-size="33" font-weight="600" letter-spacing="1" fill="#f8fafc">${nameTspans}</text>`;
+          const nameTspans = buildAnimatedCharsTspans(item.name, t, item.tStart + 0.06, 0.024, 0.16);
+          body += `<text x="200" y="${py - 4}" xml:space="preserve" font-family="${TITLE_FONT}" font-size="${itemFontSize}" font-weight="600" letter-spacing="1" fill="#f8fafc">${nameTspans}</text>`;
         }
         py += 82;
       }
@@ -2486,7 +2834,7 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
     const openAx1 = Number(plan?.pan?.post01Opening?.ax1 ?? 1);
     const openAxCur = `(${openAx0}+(${(openAx1 - openAx0).toFixed(4)})*${e})`;
     const xExpr = `(iw-${cw})*${openAxCur}`;
-    const vChain = `[0:v]crop=w=${cw}:h=${ch}:x='${xExpr}':y='0':exact=1,scale=1080:1920:flags=lanczos,setsar=1,split[sharp][blurSrc];[blurSrc]gblur=sigma=14,fade=t=out:st=0.15:d=1.10:alpha=1[blurOv];[sharp][blurOv]overlay=0:0,format=yuv420p[bg0];[1:v]format=rgba[bb];[bg0][bb]overlay=0:0[bg1];[2:v]format=rgba[cd];[bg1][cd]overlay=0:0:shortest=1[vout]`;
+    const vChain = `[0:v]crop=w=${cw}:h=${ch}:x='${xExpr}':y='0':exact=1,scale=1080:1920:flags=lanczos,setsar=1,split[sharp][blurSrc];[blurSrc]gblur=sigma=14,fade=t=out:st=0.15:d=1.05:alpha=1[blurOv];[sharp][blurOv]overlay=0:0,format=yuv420p[bg0];[1:v]format=rgba[bb];[bg0][bb]overlay=0:0[bg1];[2:v]format=rgba[cd];[bg1][cd]overlay=0:0:shortest=1[vout]`;
 
     await runFfmpeg([
       '-loop', '1', '-framerate', String(FPS), '-t', duration.toFixed(3), '-i', masterRoomPath,
@@ -2497,296 +2845,400 @@ export async function renderCollectionPost01Reveal(entity, triptych = null, { lo
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-an',
       s1Out
     ], { label: 'ber_s1_opening' });
-    scenes.push({ path: s1Out, duration, xfadeAfter: 0.9 });
+    scenes.push({ path: s1Out, duration, xfadeAfter: 0.75, xfadeType: 'fade' });
   }
 
-  // ─── SAHNE 2..N (Her Biri 10.0s): Bağımsız Ürün Fotoğrafları + Hafif Yakınlaştırma + Animasyonlu Ölçü & Özellikler ───
-  const studioDir = path.join(path.dirname(resolveMusicLibraryDir()), 'studio');
-  const studioFiles = ['clean_p1_9x16.jpg', 'wide_p2_9x16.jpg', 'wide_p3_9x16.jpg'];
-  const isBergamo = /bergamo/i.test(entity.slug || entity.title || '');
-  const featCallouts = buildFeatureCalloutItems(entity, plan);
-
-  const layoutTemplates = [
-    {
-      zMax: 1.038,
-      boy: { x: 118, yBot: 1812, yTop: 365, badgeX: 136, badgeY: 840 },
-      en: { xLeft: 155, xRight: 918, y: 1852 },
-      genislik: { x1: 912, y1: 1122, x2: 830, y2: 1055, badgeX: 605, badgeY: 1168 },
-      callouts: [
-        { dotX: 660, dotY: 575, elbowX: 605, lineY: 510, endX: 205, boxX: 185, boxY: 458, boxW: 525, boxH: 102, textX: 208, titleY: 495, detailY: 540, tDot: 4.30, tLine: 4.55, lineDur: 0.55, tText: 4.90 },
-        { dotX: 670, dotY: 1475, elbowX: 615, lineY: 1410, endX: 205, boxX: 185, boxY: 1358, boxW: 535, boxH: 102, textX: 208, titleY: 1395, detailY: 1440, tDot: 6.30, tLine: 6.55, lineDur: 0.55, tText: 6.90 }
-      ]
-    },
-    {
-      zMax: 1.036,
-      boy: { x: 88, yBot: 1636, yTop: 410, badgeX: 108, badgeY: 845 },
-      en: { xLeft: 122, xRight: 958, y: 1682 },
-      genislik: { x1: 955, y1: 1072, x2: 882, y2: 1015, badgeX: 625, badgeY: 1120 },
-      callouts: [
-        { dotX: 245, dotY: 615, elbowX: 305, lineY: 550, endX: 870, boxX: 350, boxY: 498, boxW: 545, boxH: 102, textX: 374, titleY: 535, detailY: 580, tDot: 4.30, tLine: 4.55, lineDur: 0.55, tText: 4.90 },
-        { dotX: 705, dotY: 1380, elbowX: 650, lineY: 1315, endX: 250, boxX: 230, boxY: 1262, boxW: 545, boxH: 102, textX: 254, titleY: 1300, detailY: 1345, tDot: 6.30, tLine: 6.55, lineDur: 0.55, tText: 6.90 }
-      ]
-    },
-    {
-      zMax: 1.032,
-      boy: { x: 56, yBot: 1588, yTop: 492, badgeX: 76, badgeY: 855 },
-      en: { xLeft: 88, xRight: 992, y: 1638 },
-      genislik: { x1: 765, y1: 1105, x2: 712, y2: 1055, badgeX: 485, badgeY: 1150 },
-      callouts: [
-        { dotX: 865, dotY: 675, elbowX: 805, lineY: 610, endX: 295, boxX: 275, boxY: 558, boxW: 555, boxH: 102, textX: 298, titleY: 595, detailY: 640, tDot: 4.30, tLine: 4.55, lineDur: 0.55, tText: 4.90 },
-        { dotX: 605, dotY: 1355, elbowX: 550, lineY: 1290, endX: 225, boxX: 205, boxY: 1238, boxW: 550, boxH: 102, textX: 228, titleY: 1275, detailY: 1320, tDot: 6.30, tLine: 6.55, lineDur: 0.55, tText: 6.90 }
-      ]
-    }
-  ];
-
+  // ─── HER PARÇA İÇİN 3 AŞAMALI SUNUM: (A) ÖNDEN + BOYUT + NOKTA ÖZELLİK -> (B) SAĞDAN AÇI YAKLAŞMA -> (C) TEZGAH/DETAY SAĞDAN SOLA PAN ───
   for (let idx = 0; idx < pieces.length; idx++) {
     const piece = pieces[idx];
-    const tpl = layoutTemplates[Math.min(idx, layoutTemplates.length - 1)];
-    const dims = parsePieceDimensionsForHud(piece.dimensions, idx);
-    const duration = 10.0;
-    const sceneName = `s_piece_${idx + 1}`;
-    const pBase4k = path.join(dir, `${sceneName}_4k.jpg`);
+    const angles = resolvePieceThreeAngles(piece, entity.heroUrl);
+    const dims = parsePieceDimensionsForHud(piece.dimensions);
+    const pieceCallouts = buildFeatureCalloutItems(entity, plan, idx * 2, 2);
 
-    const prebuiltStudioPath = path.join(studioDir, studioFiles[idx] || '');
-    if (isBergamo && studioFiles[idx] && fs.existsSync(prebuiltStudioPath)) {
-      await sharp(prebuiltStudioPath)
-        .resize(2160, 3840, { kernel: sharp.kernel.lanczos3 })
-        .jpeg({ quality: 96 })
-        .toFile(pBase4k);
-    } else if (piece._cropUnit && (!piece.imageUrl || piece.imageUrl === entity.heroUrl)) {
-      // Parça fotoğrafı ayrı yüklenmediyse AI Vision'ın tespit ettiği ünite kutusunu doğrudan master odadan kırp
-      const u = piece._cropUnit;
-      const cropW = 1206;
-      const unitLeft = Math.max(0, Math.min(3840 - cropW, Math.round(u.cx * 3840 - cropW / 2)));
-      await sharp(masterRoomPath)
-        .extract({ left: unitLeft, top: 0, width: cropW, height: 2144 })
-        .resize(2160, 3840, { kernel: sharp.kernel.lanczos3 })
-        .jpeg({ quality: 96, chromaSubsampling: '4:4:4' })
-        .toFile(pBase4k);
-    } else {
-      const pBuf = await loadImage(piece.imageUrl || entity.heroUrl);
-      const isWide = idx >= 2 || /160|180|200|büyük/i.test(`${piece.title} ${piece.dimensions}`);
-      const targetW = isWide ? 1820 : (idx === 1 ? 1740 : 1620);
-      const bg4k = await sharp(pBuf)
-        .rotate()
-        .resize(2160, 3840, { fit: 'cover' })
-        .blur(48)
-        .modulate({ brightness: 0.52, saturation: 0.88 })
-        .toBuffer();
-      const fg4k = await sharp(pBuf)
-        .rotate()
-        .resize(targetW, 2520, { fit: 'inside', withoutEnlargement: false, kernel: sharp.kernel.lanczos3 })
-        .toBuffer();
-      await sharp(bg4k)
-        .composite([{ input: fg4k, gravity: 'center' }])
-        .jpeg({ quality: 96 })
-        .toFile(pBase4k);
-    }
+    // ── A) ÖNDEN GÖRSEL + BOYUTLAR + KOLEKSİYONA ÖZEL NOKTA ÖZELLİKLER ──
+    {
+      const sceneName = `p${idx + 1}_front`;
+      const pFront4k = path.join(dir, `${sceneName}_4k.jpg`);
+      let boxL = 110, boxR = 970, boxT = 400, boxB = 1560;
 
-    const c0 = idx === 1
-      ? { title: 'BOY CAM VİTRİN ÜNİTESİ', detail: 'Entegre Sıcak LED & Cam Raflar' }
-      : (idx >= 2 ? { title: 'ÇİFT KULE VİTRİN MİMARİSİ', detail: 'Simetrik Cam Vitrin & Amber LED' } : featCallouts[0]);
-    const c1 = idx === 1
-      ? { title: '1. SINIF MDF & DEPOLAMA', detail: 'Özel CNC Membran Kapak & Çekmece' }
-      : (idx >= 2 ? { title: 'MAKSİMUM HACİM & MDF GÖVDE', detail: 'Özel CNC Membran Kapak & Barista Alanı' } : featCallouts[2]);
+      if (piece._cropUnit && (!angles.frontUrl || angles.frontUrl === entity.heroUrl)) {
+        const u = piece._cropUnit;
+        const cropW = 1206;
+        const unitLeft = Math.max(0, Math.min(3840 - cropW, Math.round(u.cx * 3840 - cropW / 2)));
+        await sharp(masterRoomPath)
+          .extract({ left: unitLeft, top: 0, width: cropW, height: 2144 })
+          .resize(2160, 3840, { kernel: sharp.kernel.lanczos3 })
+          .jpeg({ quality: 96, chromaSubsampling: '4:4:4' })
+          .toFile(pFront4k);
+        const uL = ((u.x1 - unitLeft / 3840) / (cropW / 3840)) * 1080;
+        const uR = ((u.x2 - unitLeft / 3840) / (cropW / 3840)) * 1080;
+        boxL = Math.max(95, Math.min(340, Math.round(uL)));
+        boxR = Math.min(985, Math.max(740, Math.round(uR)));
+        boxT = Math.max(380, Math.min(620, Math.round(u.y1 * 1920)));
+        boxB = Math.min(1680, Math.max(1280, Math.round(u.y2 * 1920)));
+      } else {
+        const fBuf = await loadImage(angles.frontUrl || entity.heroUrl);
+        const bg4k = await sharp(fBuf)
+          .rotate()
+          .resize(2160, 3840, { fit: 'cover', position: 'centre' })
+          .blur(46)
+          .modulate({ brightness: 0.48, saturation: 0.88 })
+          .toBuffer();
+        const fgBuf = await sharp(fBuf)
+          .rotate()
+          .resize(1860, 2320, { fit: 'inside', withoutEnlargement: false, kernel: sharp.kernel.lanczos3 })
+          .toBuffer();
+        const fgMeta = await sharp(fgBuf).metadata();
+        const fgW = fgMeta.width || 1760;
+        const fgH = fgMeta.height || 2200;
+        const topPx = Math.round((3840 - fgH) / 2) + 20;
+        const leftPx = Math.round((2160 - fgW) / 2);
+        await sharp(bg4k)
+          .composite([{ input: fgBuf, top: topPx, left: leftPx }])
+          .jpeg({ quality: 96, chromaSubsampling: '4:4:4' })
+          .toFile(pFront4k);
 
-    const cfg = {
-      productTitle: trUpper(clean(piece.title)),
-      boy: { ...tpl.boy, val: dims.boyVal },
-      en: { ...tpl.en, val: dims.enVal },
-      genislik: { ...tpl.genislik, val: dims.genVal },
-      callouts: [
-        { ...tpl.callouts[0], ...(isBergamo ? c0 : featCallouts[0]) },
-        { ...tpl.callouts[1], ...(isBergamo ? c1 : featCallouts[2]) }
-      ]
-    };
-
-    const seqDir = path.join(dir, `seq_${sceneName}`);
-    fs.mkdirSync(seqDir, { recursive: true });
-    const totalFrames = Math.round(duration * FPS);
-    const fadeOutStart = duration - 0.85;
-    const fadeOutDur = 0.70;
-    const zMax = tpl.zMax;
-
-    async function renderHudFrame(f) {
-      const t = f / FPS;
-      let globalAlpha = 1.0;
-      if (t > fadeOutStart) globalAlpha = 1.0 - smoothstepAnim((t - fadeOutStart) / fadeOutDur);
-
-      const eZoom = 0.5 - 0.5 * Math.cos((Math.PI * f) / totalFrames);
-      const curZ = (1.0 + (zMax - 1.0) * eZoom).toFixed(5);
-
-      let headerBody = '';
-      const hdrAlpha = smoothstepAnim((t - 0.15) / 0.45);
-      if (hdrAlpha > 0.01) {
-        headerBody += `<rect x="84" y="258" width="${VW - 168}" height="78" rx="14" fill="rgba(10, 12, 16, ${(0.78 * hdrAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1.3" stroke-opacity="${(0.55 * hdrAlpha).toFixed(3)}"/>`;
-        const prodTspans = buildAnimatedCharsTspans(cfg.productTitle, t, 0.28, 0.025, 0.18);
-        headerBody += `<text x="${VW / 2}" y="309" xml:space="preserve" text-anchor="middle" font-family="${TITLE_FONT}" font-size="33" font-weight="700" letter-spacing="2" fill="#ffffff" filter="url(#sh)">${prodTspans}</text>`;
+        boxL = Math.max(85, Math.round(leftPx / 2));
+        boxR = Math.min(995, Math.round((leftPx + fgW) / 2));
+        boxT = Math.max(375, Math.round(topPx / 2));
+        boxB = Math.min(1700, Math.round((topPx + fgH) / 2));
       }
 
-      let trackedBody = '';
-      const { boy, en, genislik, callouts } = cfg;
+      const boxW = Math.max(260, boxR - boxL);
+      const boxH = Math.max(480, boxB - boxT);
+      const boyX = Math.max(44, Math.min(72, boxL - 26));
+      const enY = Math.min(1800, boxB + 44);
+      const boyBadgeX = boyX + 18;
+      const boyBadgeY = Math.round(Math.max(660, Math.min(1080, boxT + boxH * 0.48)));
+      const genX1 = Math.min(972, boxR - 18);
+      const genY1 = Math.round(Math.max(640, Math.min(1060, boxT + boxH * 0.47)));
+      const genBadgeW = 258;
+      const genBadgeX = Math.min(990 - genBadgeW, Math.max(540, genX1 - genBadgeW + 12));
+      const genBadgeY = genY1 + 16;
+      const midBottom = Math.max(boyBadgeY + 26, genBadgeY + 50);
 
-      // 1. Boy Ölçü Çizgisi (Aşağıdan Yukarıya)
-      const tBoyStart = 0.95, boyLineDur = 0.80;
-      if (t >= tBoyStart) {
-        const pBoy = smoothstepAnim((t - tBoyStart) / boyLineDur);
-        const curYTop = (boy.yBot + (boy.yTop - boy.yBot) * pBoy).toFixed(1);
-        trackedBody += `<g filter="url(#sh)">`;
-        trackedBody += `<line x1="${boy.x - 14}" y1="${boy.yBot}" x2="${boy.x + 14}" y2="${boy.yBot}" stroke="${BRAND.gold}" stroke-width="2.4"/>`;
-        trackedBody += `<polygon points="${boy.x},${boy.yBot - 2} ${boy.x - 7},${boy.yBot - 18} ${boy.x + 7},${boy.yBot - 18}" fill="${BRAND.gold}"/>`;
-        trackedBody += `<line x1="${boy.x}" y1="${boy.yBot}" x2="${boy.x}" y2="${curYTop}" stroke="${BRAND.gold}" stroke-width="2.4"/>`;
-        if (pBoy > 0.92) {
-          const topTickOp = ((pBoy - 0.92) / 0.08).toFixed(2);
-          trackedBody += `<line x1="${boy.x - 14}" y1="${boy.yTop}" x2="${boy.x + 14}" y2="${boy.yTop}" stroke="${BRAND.gold}" stroke-width="2.4" stroke-opacity="${topTickOp}"/>`;
-          trackedBody += `<polygon points="${boy.x},${boy.yTop + 2} ${boy.x - 7},${boy.yTop + 18} ${boy.x + 7},${boy.yTop + 18}" fill="${BRAND.gold}" fill-opacity="${topTickOp}"/>`;
-        }
-        const tBoyText = tBoyStart + 0.30;
-        if (t >= tBoyText) {
-          const bAlpha = smoothstepAnim((t - tBoyText) / 0.35);
-          trackedBody += `<rect x="${boy.badgeX}" y="${boy.badgeY - 38}" width="236" height="54" rx="12" fill="rgba(10, 12, 16, ${(0.86 * bAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1.4" stroke-opacity="${bAlpha.toFixed(3)}"/>`;
-          const lblTspans = buildAnimatedCharsTspans('Boy : ', t, tBoyText + 0.05, 0.028, 0.16, BRAND.gold);
-          const valTspans = buildAnimatedCharsTspans(boy.val, t, tBoyText + 0.22, 0.030, 0.16, '#ffffff');
-          trackedBody += `<text x="${boy.badgeX + 118}" y="${boy.badgeY - 3}" xml:space="preserve" text-anchor="middle" font-family="${BODY_FONT}" font-size="23" font-weight="700" letter-spacing="2" fill="#ffffff">${lblTspans}${valTspans}</text>`;
-        }
-        trackedBody += `</g>`;
-      }
+      // Callout 0 (Üst): Boy etiketinden ve dikey ölçü çizgisinden tamamen ayrı
+      const dot0X = Math.round(boxL + boxW * 0.68);
+      const c0BoxX = Math.max(96, boyX + 34);
+      const c0MaxLineY = Math.min(boyBadgeY - 94, genY1 - 110);
+      const c0LineY = Math.round(Math.max(445, Math.min(c0MaxLineY, boxT + boxH * 0.21)));
+      const dot0Y = Math.round(Math.max(485, Math.min(c0LineY + 58, boxT + boxH * 0.27)));
+      const c0BoxW = Math.round(Math.max(410, Math.min(525, dot0X - c0BoxX - 58)));
+      const c0ElbowX = Math.max(c0BoxX + c0BoxW + 20, dot0X - 48);
+      const c0EndX = c0BoxX + 20;
 
-      // 2. En Ölçü Çizgisi (Soldan Sağa)
-      const tEnStart = 2.15, enLineDur = 0.75;
-      if (t >= tEnStart) {
-        const pEn = smoothstepAnim((t - tEnStart) / enLineDur);
-        const curXRight = (en.xLeft + (en.xRight - en.xLeft) * pEn).toFixed(1);
-        trackedBody += `<g filter="url(#sh)">`;
-        trackedBody += `<line x1="${en.xLeft}" y1="${en.y - 14}" x2="${en.xLeft}" y2="${en.y + 14}" stroke="${BRAND.gold}" stroke-width="2.4"/>`;
-        trackedBody += `<polygon points="${en.xLeft + 2},${en.y} ${en.xLeft + 18},${en.y - 7} ${en.xLeft + 18},${en.y + 7}" fill="${BRAND.gold}"/>`;
-        trackedBody += `<line x1="${en.xLeft}" y1="${en.y}" x2="${curXRight}" y2="${en.y}" stroke="${BRAND.gold}" stroke-width="2.4"/>`;
-        if (pEn > 0.92) {
-          const rTickOp = ((pEn - 0.92) / 0.08).toFixed(2);
-          trackedBody += `<line x1="${en.xRight}" y1="${en.y - 14}" x2="${en.xRight}" y2="${en.y + 14}" stroke="${BRAND.gold}" stroke-width="2.4" stroke-opacity="${rTickOp}"/>`;
-          trackedBody += `<polygon points="${en.xRight - 2},${en.y} ${en.xRight - 18},${en.y - 7} ${en.xRight - 18},${en.y + 7}" fill="${BRAND.gold}" fill-opacity="${rTickOp}"/>`;
-        }
-        const tEnText = tEnStart + 0.28;
-        if (t >= tEnText) {
-          const eAlpha = smoothstepAnim((t - tEnText) / 0.35);
-          const cx = (en.xLeft + en.xRight) / 2;
-          trackedBody += `<rect x="${cx - 118}" y="${en.y - 27}" width="236" height="54" rx="12" fill="rgba(10, 12, 16, ${(0.88 * eAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1.4" stroke-opacity="${eAlpha.toFixed(3)}"/>`;
-          const lblTspans = buildAnimatedCharsTspans('En : ', t, tEnText + 0.05, 0.028, 0.16, BRAND.gold);
-          const valTspans = buildAnimatedCharsTspans(en.val, t, tEnText + 0.20, 0.030, 0.16, '#ffffff');
-          trackedBody += `<text x="${cx}" y="${en.y + 8}" xml:space="preserve" text-anchor="middle" font-family="${BODY_FONT}" font-size="23" font-weight="700" letter-spacing="2" fill="#ffffff">${lblTspans}${valTspans}</text>`;
-        }
-        trackedBody += `</g>`;
-      }
+      // Callout 1 (Alt): Derinlik & Boy etiketlerinin altında, En çubuğunun üstünde
+      const dot1X = Math.round(boxL + boxW * 0.30);
+      const c1MinLineY = midBottom + 88;
+      const c1MaxLineY = Math.max(c1MinLineY + 10, enY - 98);
+      const c1LineY = Math.round(Math.max(c1MinLineY, Math.min(c1MaxLineY, boxT + boxH * 0.76)));
+      const dot1Y = Math.round(Math.max(c1LineY - 18, Math.min(enY - 56, c1LineY + 46)));
+      const c1RightEdge = 1006;
+      const c1BoxW = Math.round(Math.max(430, Math.min(565, c1RightEdge - dot1X - 66)));
+      const c1BoxX = c1RightEdge - c1BoxW;
+      const c1ElbowX = Math.min(c1BoxX - 20, dot1X + 54);
+      const c1EndX = c1RightEdge - 20;
 
-      // 3. Genişlik Ölçü Çizgisi (Perspektif Açısıyla)
-      const tGenStart = 3.30, genLineDur = 0.55;
-      if (t >= tGenStart) {
-        const pGen = smoothstepAnim((t - tGenStart) / genLineDur);
-        const curX2 = (genislik.x1 + (genislik.x2 - genislik.x1) * pGen).toFixed(1);
-        const curY2 = (genislik.y1 + (genislik.y2 - genislik.y1) * pGen).toFixed(1);
-        trackedBody += `<g filter="url(#sh)">`;
-        trackedBody += `<line x1="${genislik.x1}" y1="${genislik.y1}" x2="${curX2}" y2="${curY2}" stroke="${BRAND.gold}" stroke-width="2.6"/>`;
-        trackedBody += `<circle cx="${genislik.x1}" cy="${genislik.y1}" r="5" fill="${BRAND.gold}"/>`;
-        if (pGen > 0.90) trackedBody += `<circle cx="${genislik.x2}" cy="${genislik.y2}" r="5" fill="${BRAND.gold}"/>`;
-        const tGenText = tGenStart + 0.22;
-        if (t >= tGenText) {
-          const gAlpha = smoothstepAnim((t - tGenText) / 0.35);
-          trackedBody += `<rect x="${genislik.badgeX}" y="${genislik.badgeY - 38}" width="286" height="54" rx="12" fill="rgba(10, 12, 16, ${(0.86 * gAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1.4" stroke-opacity="${gAlpha.toFixed(3)}"/>`;
-          const lblTspans = buildAnimatedCharsTspans('Genişlik : ', t, tGenText + 0.05, 0.025, 0.16, BRAND.gold);
-          const valTspans = buildAnimatedCharsTspans(genislik.val, t, tGenText + 0.28, 0.028, 0.16, '#ffffff');
-          trackedBody += `<text x="${genislik.badgeX + 143}" y="${genislik.badgeY - 3}" xml:space="preserve" text-anchor="middle" font-family="${BODY_FONT}" font-size="22" font-weight="700" letter-spacing="2" fill="#ffffff">${lblTspans}${valTspans}</text>`;
+      const dotStart0 = dims.hasDimensions ? 3.55 : 1.15;
+      const dotStart1 = dims.hasDimensions ? 4.85 : 3.25;
+
+      const callouts = [
+        {
+          dotX: dot0X, dotY: dot0Y,
+          elbowX: c0ElbowX, lineY: c0LineY, endX: c0EndX,
+          boxX: c0BoxX, boxY: c0LineY - 52, boxW: c0BoxW, boxH: 102,
+          textX: c0BoxX + 24, titleY: c0LineY - 15, detailY: c0LineY + 31,
+          tDot: dotStart0, tLine: dotStart0 + 0.22, lineDur: 0.45, tText: dotStart0 + 0.50,
+          ...pieceCallouts[0]
+        },
+        {
+          dotX: dot1X, dotY: dot1Y,
+          elbowX: c1ElbowX, lineY: c1LineY, endX: c1EndX,
+          boxX: c1BoxX, boxY: c1LineY - 52, boxW: c1BoxW, boxH: 102,
+          textX: c1BoxX + 24, titleY: c1LineY - 15, detailY: c1LineY + 31,
+          tDot: dotStart1, tLine: dotStart1 + 0.22, lineDur: 0.45, tText: dotStart1 + 0.50,
+          ...(pieceCallouts[1] || pieceCallouts[0])
         }
-        trackedBody += `</g>`;
-      }
+      ];
 
-      // 4. Ürün Üzerinde Nokta + Uzayan Çizgi + Harf Harf Özellik Callout'ları
-      for (const c of callouts) {
-        if (t < c.tDot) continue;
-        const dotProg = smoothstepAnim((t - c.tDot) / 0.32);
-        const pulse = 1.0 + 0.14 * Math.sin(Math.max(0, t - c.tDot) * 5.5);
-        const outerR = (15 * dotProg * pulse).toFixed(2);
-        const innerR = (6.5 * dotProg).toFixed(2);
+      const seqDir = path.join(dir, `seq_${sceneName}`);
+      fs.mkdirSync(seqDir, { recursive: true });
+      const totalFrames = Math.round(frontDur * FPS);
+      const fadeOutStart = frontDur - 0.70;
+      const fadeOutDur = 0.55;
+      const zMax = 1.036;
+      const productTitle = trUpper(clean(piece.title));
+      const hdrSize = fitFontSize(productTitle, VW - 220, 33, 21, 0.64, 2);
 
-        const lineProg = smoothstepAnim((t - c.tLine) / c.lineDur);
-        let polyStr = '';
-        if (lineProg > 0.01) {
-          const seg1P = Math.min(1, lineProg / 0.28);
-          const curElbowX = (c.dotX + (c.elbowX - c.dotX) * seg1P).toFixed(1);
-          const curElbowY = (c.dotY + (c.lineY - c.dotY) * seg1P).toFixed(1);
-          if (lineProg <= 0.28) {
-            polyStr = `${c.dotX},${c.dotY} ${curElbowX},${curElbowY}`;
-          } else {
-            const seg2P = (lineProg - 0.28) / 0.72;
-            const curEndX = (c.elbowX + (c.endX - c.elbowX) * seg2P).toFixed(1);
-            polyStr = `${c.dotX},${c.dotY} ${c.elbowX},${c.lineY} ${curEndX},${c.lineY}`;
+      async function renderHudFrame(f) {
+        const t = f / FPS;
+        let globalAlpha = 1.0;
+        if (t > fadeOutStart) globalAlpha = 1.0 - smoothstepAnim((t - fadeOutStart) / fadeOutDur);
+
+        const eZoom = 0.5 - 0.5 * Math.cos((Math.PI * f) / totalFrames);
+        const curZ = (1.0 + (zMax - 1.0) * eZoom).toFixed(5);
+
+        let headerBody = '';
+        const hdrAlpha = smoothstepAnim((t - 0.12) / 0.40);
+        if (hdrAlpha > 0.01) {
+          headerBody += `<rect x="84" y="258" width="${VW - 168}" height="78" rx="14" fill="rgba(10, 12, 16, ${(0.78 * hdrAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1.3" stroke-opacity="${(0.55 * hdrAlpha).toFixed(3)}"/>`;
+          const prodTspans = buildAnimatedCharsTspans(productTitle, t, 0.22, 0.022, 0.16);
+          headerBody += `<text x="${VW / 2}" y="${297 + Math.round(hdrSize * 0.36)}" xml:space="preserve" text-anchor="middle" font-family="${TITLE_FONT}" font-size="${hdrSize}" font-weight="700" letter-spacing="2" fill="#ffffff" filter="url(#sh)">${prodTspans}</text>`;
+        }
+
+        let trackedBody = '';
+        if (dims.hasDimensions) {
+          // 1. Boy Ölçü Çizgisi
+          const tBoyStart = 0.65, boyLineDur = 0.70;
+          if (t >= tBoyStart) {
+            const pBoy = smoothstepAnim((t - tBoyStart) / boyLineDur);
+            const curYTop = (boxB + (boxT - boxB) * pBoy).toFixed(1);
+            trackedBody += `<g filter="url(#sh)">`;
+            trackedBody += `<line x1="${boyX - 12}" y1="${boxB}" x2="${boyX + 12}" y2="${boxB}" stroke="${BRAND.gold}" stroke-width="2.4"/>`;
+            trackedBody += `<polygon points="${boyX},${boxB - 2} ${boyX - 6},${boxB - 16} ${boyX + 6},${boxB - 16}" fill="${BRAND.gold}"/>`;
+            trackedBody += `<line x1="${boyX}" y1="${boxB}" x2="${boyX}" y2="${curYTop}" stroke="${BRAND.gold}" stroke-width="2.4"/>`;
+            if (pBoy > 0.90) {
+              const topTickOp = ((pBoy - 0.90) / 0.10).toFixed(2);
+              trackedBody += `<line x1="${boyX - 12}" y1="${boxT}" x2="${boyX + 12}" y2="${boxT}" stroke="${BRAND.gold}" stroke-width="2.4" stroke-opacity="${topTickOp}"/>`;
+              trackedBody += `<polygon points="${boyX},${boxT + 2} ${boyX - 6},${boxT + 16} ${boyX + 6},${boxT + 16}" fill="${BRAND.gold}" fill-opacity="${topTickOp}"/>`;
+            }
+            const tBoyText = tBoyStart + 0.25;
+            if (t >= tBoyText) {
+              const bAlpha = smoothstepAnim((t - tBoyText) / 0.30);
+              trackedBody += `<rect x="${boyBadgeX}" y="${boyBadgeY - 26}" width="212" height="52" rx="12" fill="rgba(10, 12, 16, ${(0.88 * bAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1.4" stroke-opacity="${bAlpha.toFixed(3)}"/>`;
+              const lblTspans = buildAnimatedCharsTspans('Boy : ', t, tBoyText + 0.04, 0.025, 0.14, BRAND.gold);
+              const valTspans = buildAnimatedCharsTspans(dims.boyVal, t, tBoyText + 0.18, 0.026, 0.14, '#ffffff');
+              trackedBody += `<text x="${boyBadgeX + 106}" y="${boyBadgeY + 8}" xml:space="preserve" text-anchor="middle" font-family="${BODY_FONT}" font-size="22" font-weight="700" letter-spacing="1.5" fill="#ffffff">${lblTspans}${valTspans}</text>`;
+            }
+            trackedBody += `</g>`;
+          }
+
+          // 2. En Ölçü Çizgisi
+          const tEnStart = 1.60, enLineDur = 0.65;
+          if (t >= tEnStart) {
+            const pEn = smoothstepAnim((t - tEnStart) / enLineDur);
+            const curXRight = (boxL + (boxR - boxL) * pEn).toFixed(1);
+            trackedBody += `<g filter="url(#sh)">`;
+            trackedBody += `<line x1="${boxL}" y1="${enY - 12}" x2="${boxL}" y2="${enY + 12}" stroke="${BRAND.gold}" stroke-width="2.4"/>`;
+            trackedBody += `<polygon points="${boxL + 2},${enY} ${boxL + 16},${enY - 6} ${boxL + 16},${enY + 6}" fill="${BRAND.gold}"/>`;
+            trackedBody += `<line x1="${boxL}" y1="${enY}" x2="${curXRight}" y2="${enY}" stroke="${BRAND.gold}" stroke-width="2.4"/>`;
+            if (pEn > 0.90) {
+              const rTickOp = ((pEn - 0.90) / 0.10).toFixed(2);
+              trackedBody += `<line x1="${boxR}" y1="${enY - 12}" x2="${boxR}" y2="${enY + 12}" stroke="${BRAND.gold}" stroke-width="2.4" stroke-opacity="${rTickOp}"/>`;
+              trackedBody += `<polygon points="${boxR - 2},${enY} ${boxR - 16},${enY - 6} ${boxR - 16},${enY + 6}" fill="${BRAND.gold}" fill-opacity="${rTickOp}"/>`;
+            }
+            const tEnText = tEnStart + 0.22;
+            if (t >= tEnText) {
+              const eAlpha = smoothstepAnim((t - tEnText) / 0.30);
+              const cx = (boxL + boxR) / 2;
+              trackedBody += `<rect x="${cx - 112}" y="${enY - 26}" width="224" height="52" rx="12" fill="rgba(10, 12, 16, ${(0.88 * eAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1.4" stroke-opacity="${eAlpha.toFixed(3)}"/>`;
+              const lblTspans = buildAnimatedCharsTspans('En : ', t, tEnText + 0.04, 0.025, 0.14, BRAND.gold);
+              const valTspans = buildAnimatedCharsTspans(dims.enVal, t, tEnText + 0.16, 0.026, 0.14, '#ffffff');
+              trackedBody += `<text x="${cx}" y="${enY + 8}" xml:space="preserve" text-anchor="middle" font-family="${BODY_FONT}" font-size="22" font-weight="700" letter-spacing="1.5" fill="#ffffff">${lblTspans}${valTspans}</text>`;
+            }
+            trackedBody += `</g>`;
+          }
+
+          // 3. Derinlik Çizgisi (Sağ orta bölümde — alt/üst callout kartlarından tamamen bağımsız konumda)
+          const tGenStart = 2.50, genLineDur = 0.50;
+          if (t >= tGenStart) {
+            const pGen = smoothstepAnim((t - tGenStart) / genLineDur);
+            const genX2 = genX1 - 60, genY2 = genY1 - 46;
+            const curX2 = (genX1 + (genX2 - genX1) * pGen).toFixed(1);
+            const curY2 = (genY1 + (genY2 - genY1) * pGen).toFixed(1);
+            trackedBody += `<g filter="url(#sh)">`;
+            trackedBody += `<line x1="${genX1}" y1="${genY1}" x2="${curX2}" y2="${curY2}" stroke="${BRAND.gold}" stroke-width="2.5"/>`;
+            trackedBody += `<circle cx="${genX1}" cy="${genY1}" r="5" fill="${BRAND.gold}"/>`;
+            if (pGen > 0.88) trackedBody += `<circle cx="${genX2}" cy="${genY2}" r="5" fill="${BRAND.gold}"/>`;
+            const tGenText = tGenStart + 0.18;
+            if (t >= tGenText) {
+              const gAlpha = smoothstepAnim((t - tGenText) / 0.30);
+              trackedBody += `<rect x="${genBadgeX}" y="${genBadgeY}" width="${genBadgeW}" height="50" rx="12" fill="rgba(10, 12, 16, ${(0.88 * gAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1.4" stroke-opacity="${gAlpha.toFixed(3)}"/>`;
+              const lblTspans = buildAnimatedCharsTspans('Derinlik : ', t, tGenText + 0.04, 0.022, 0.14, BRAND.gold);
+              const valTspans = buildAnimatedCharsTspans(dims.genVal, t, tGenText + 0.22, 0.025, 0.14, '#ffffff');
+              trackedBody += `<text x="${genBadgeX + genBadgeW / 2}" y="${genBadgeY + 33}" xml:space="preserve" text-anchor="middle" font-family="${BODY_FONT}" font-size="21" font-weight="700" letter-spacing="1.5" fill="#ffffff">${lblTspans}${valTspans}</text>`;
+            }
+            trackedBody += `</g>`;
           }
         }
 
-        const boxAlpha = smoothstepAnim((t - c.tLine) / 0.45);
-        if (boxAlpha > 0.01) {
-          trackedBody += `<rect x="${c.boxX}" y="${c.boxY}" width="${c.boxW}" height="${c.boxH}" rx="14" fill="rgba(10, 12, 16, ${(0.76 * boxAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1" stroke-opacity="${(0.40 * boxAlpha).toFixed(3)}"/>`;
-        }
-        if (polyStr) {
-          trackedBody += `<polyline points="${polyStr}" fill="none" stroke="${BRAND.gold}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#sh)"/>`;
-        }
-        trackedBody += `<circle cx="${c.dotX}" cy="${c.dotY}" r="${outerR}" fill="${BRAND.gold}" fill-opacity="${(0.30 * dotProg).toFixed(3)}" stroke="${BRAND.gold}" stroke-width="2" stroke-opacity="${(0.95 * dotProg).toFixed(3)}" filter="url(#glow)"/>`;
-        trackedBody += `<circle cx="${c.dotX}" cy="${c.dotY}" r="${innerR}" fill="#ffffff" stroke="${BRAND.gold}" stroke-width="2.5"/>`;
+        // 4. Koleksiyona Özel Nokta + Çizgi Özellik Callout'ları
+        for (const c of callouts) {
+          if (t < c.tDot) continue;
+          const dotProg = smoothstepAnim((t - c.tDot) / 0.28);
+          const pulse = 1.0 + 0.14 * Math.sin(Math.max(0, t - c.tDot) * 5.5);
+          const outerR = (15 * dotProg * pulse).toFixed(2);
+          const innerR = (6.5 * dotProg).toFixed(2);
 
-        if (t >= c.tText) {
-          const titleTspans = buildAnimatedCharsTspans(c.title, t, c.tText, 0.025, 0.16);
-          const detailStart = c.tText + Array.from(c.title).length * 0.020;
-          const detailTspans = buildAnimatedCharsTspans(c.detail, t, detailStart, 0.024, 0.18);
-          trackedBody += `<text x="${c.textX}" y="${c.titleY}" xml:space="preserve" font-family="${BODY_FONT}" font-size="19" font-weight="700" letter-spacing="3.5" fill="${BRAND.gold}" filter="url(#sh)">${titleTspans}</text>`;
-          trackedBody += `<text x="${c.textX}" y="${c.detailY}" xml:space="preserve" font-family="${TITLE_FONT}" font-size="25" font-style="italic" font-weight="500" fill="#ffffff" filter="url(#sh)">${detailTspans}</text>`;
+          const lineProg = smoothstepAnim((t - c.tLine) / c.lineDur);
+          let polyStr = '';
+          if (lineProg > 0.01) {
+            const seg1P = Math.min(1, lineProg / 0.28);
+            const curElbowX = (c.dotX + (c.elbowX - c.dotX) * seg1P).toFixed(1);
+            const curElbowY = (c.dotY + (c.lineY - c.dotY) * seg1P).toFixed(1);
+            if (lineProg <= 0.28) {
+              polyStr = `${c.dotX},${c.dotY} ${curElbowX},${curElbowY}`;
+            } else {
+              const seg2P = (lineProg - 0.28) / 0.72;
+              const curEndX = (c.elbowX + (c.endX - c.elbowX) * seg2P).toFixed(1);
+              polyStr = `${c.dotX},${c.dotY} ${c.elbowX},${c.lineY} ${curEndX},${c.lineY}`;
+            }
+          }
+
+          const boxAlpha = smoothstepAnim((t - c.tLine) / 0.38);
+          if (boxAlpha > 0.01) {
+            trackedBody += `<rect x="${c.boxX}" y="${c.boxY}" width="${c.boxW}" height="${c.boxH}" rx="14" fill="rgba(10, 12, 16, ${(0.80 * boxAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1" stroke-opacity="${(0.45 * boxAlpha).toFixed(3)}"/>`;
+          }
+          if (polyStr) {
+            trackedBody += `<polyline points="${polyStr}" fill="none" stroke="${BRAND.gold}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#sh)"/>`;
+          }
+          trackedBody += `<circle cx="${c.dotX}" cy="${c.dotY}" r="${outerR}" fill="${BRAND.gold}" fill-opacity="${(0.30 * dotProg).toFixed(3)}" stroke="${BRAND.gold}" stroke-width="2" stroke-opacity="${(0.95 * dotProg).toFixed(3)}" filter="url(#glow)"/>`;
+          trackedBody += `<circle cx="${c.dotX}" cy="${c.dotY}" r="${innerR}" fill="#ffffff" stroke="${BRAND.gold}" stroke-width="2.5"/>`;
+
+          if (t >= c.tText) {
+            const cTitleSize = fitFontSize(c.title, c.boxW - 46, 19, 13, 0.65, 3.2);
+            const cDetailSize = fitFontSize(c.detail, c.boxW - 46, 24, 15, 0.56, 0);
+            const titleTspans = buildAnimatedCharsTspans(c.title, t, c.tText, 0.022, 0.14);
+            const detailStart = c.tText + Array.from(c.title).length * 0.018;
+            const detailTspans = buildAnimatedCharsTspans(c.detail, t, detailStart, 0.020, 0.16);
+            trackedBody += `<text x="${c.textX}" y="${c.titleY}" xml:space="preserve" font-family="${BODY_FONT}" font-size="${cTitleSize}" font-weight="700" letter-spacing="3.2" fill="${BRAND.gold}" filter="url(#sh)">${titleTspans}</text>`;
+            trackedBody += `<text x="${c.textX}" y="${c.detailY}" xml:space="preserve" font-family="${TITLE_FONT}" font-size="${cDetailSize}" font-style="italic" font-weight="500" fill="#ffffff" filter="url(#sh)">${detailTspans}</text>`;
+          }
         }
+
+        const svg = `<svg width="${VW}" height="${VH}" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#000000" flood-opacity="0.9"/>
+            </filter>
+            <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+              <feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="${BRAND.gold}" flood-opacity="0.95"/>
+            </filter>
+          </defs>
+          <g opacity="${globalAlpha.toFixed(3)}">
+            <g transform="translate(540, 960) scale(${curZ}) translate(-540, -960)">
+              ${trackedBody}
+            </g>
+            ${headerBody}
+          </g>
+        </svg>`;
+        await sharp(Buffer.from(svg)).png({ compressionLevel: 2 }).toFile(path.join(seqDir, `f_${String(f).padStart(4, '0')}.png`));
       }
 
-      const svg = `<svg width="${VW}" height="${VH}" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
-            <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#000000" flood-opacity="0.9"/>
-          </filter>
-          <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
-            <feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="${BRAND.gold}" flood-opacity="0.95"/>
-          </filter>
-        </defs>
-        <g opacity="${globalAlpha.toFixed(3)}">
-          <g transform="translate(540, 960) scale(${curZ}) translate(-540, -960)">
-            ${trackedBody}
-          </g>
-          ${headerBody}
-        </g>
-      </svg>`;
-      await sharp(Buffer.from(svg)).png({ compressionLevel: 2 }).toFile(path.join(seqDir, `f_${String(f).padStart(4, '0')}.png`));
+      const BATCH = 16;
+      for (let i = 0; i < totalFrames; i += BATCH) {
+        const jobs = [];
+        for (let j = i; j < Math.min(totalFrames, i + BATCH); j++) jobs.push(renderHudFrame(j));
+        await Promise.all(jobs);
+      }
+
+      const pFrontOut = path.join(dir, `${sceneName}.mp4`);
+      const frames = Math.round(frontDur * FPS);
+      const e = `(0.5-0.5*cos(PI*on/${frames}))`;
+      const zExpr = `1.00+${(zMax - 1.0).toFixed(4)}*${e}`;
+      const vChain = `[0:v]zoompan=z='${zExpr}':x='(iw-iw/zoom)*0.5':y='(ih-ih/zoom)*0.5':d=${frames}:s=2160x3840:fps=${FPS},scale=1080:1920:flags=lanczos,setsar=1,format=yuv420p[bg0];[1:v]format=rgba[bb];[bg0][bb]overlay=0:0[bg1];[2:v]format=rgba[hud];[bg1][hud]overlay=0:0:shortest=1,format=yuv420p[vout]`;
+
+      await runFfmpeg([
+        '-i', pFront4k,
+        '-loop', '1', '-framerate', String(FPS), '-t', frontDur.toFixed(3), '-i', brandBarPng,
+        '-framerate', String(FPS), '-i', path.join(seqDir, 'f_%04d.png'),
+        '-filter_complex', vChain,
+        '-map', '[vout]', '-t', frontDur.toFixed(3), '-r', String(FPS),
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-an',
+        pFrontOut
+      ], { label: `ber_${sceneName}` });
+      scenes.push({ path: pFrontOut, duration: frontDur, xfadeAfter: 0.60, xfadeType: 'smoothleft' });
     }
 
-    const BATCH = 16;
-    for (let i = 0; i < totalFrames; i += BATCH) {
-      const jobs = [];
-      for (let j = i; j < Math.min(totalFrames, i + BATCH); j++) jobs.push(renderHudFrame(j));
-      await Promise.all(jobs);
+    // ── B) GEÇİŞ EFEKTİYLE SAĞDAN/YANDAN AÇI + KAMERA GÖRSELE YAVAŞÇA YAKLAŞSIN (ZOOM IN) ──
+    {
+      const sceneName = `p${idx + 1}_side`;
+      const pSide4k = path.join(dir, `${sceneName}_4k.jpg`);
+      const sideBuf = await loadImage(angles.sideUrl || angles.frontUrl || entity.heroUrl);
+      await sharp(sideBuf)
+        .rotate()
+        .resize(2160, 3840, { fit: 'cover', position: 'centre', kernel: sharp.kernel.lanczos3 })
+        .modulate({ brightness: 1.02, saturation: 1.03 })
+        .jpeg({ quality: 96, chromaSubsampling: '4:4:4' })
+        .toFile(pSide4k);
+
+      const labelPng = await buildPieceAngleLabelPng(
+        path.join(dir, `${sceneName}_lbl.png`),
+        piece.title,
+        'SAĞDAN AÇI PERSPEKTİF'
+      );
+      const pSideOut = path.join(dir, `${sceneName}.mp4`);
+      const frames = Math.round(sideDur * FPS);
+      const N = Math.max(1, frames - 1);
+      const e = `(0.5-0.5*cos(PI*on/${N}))`;
+      const zExpr = `1.00+0.12*${e}`;
+      const fadeOutSt = Math.max(0.5, sideDur - 0.55).toFixed(2);
+      const vChain = `[0:v]zoompan=z='${zExpr}':x='(iw-iw/zoom)*0.5':y='(ih-ih/zoom)*0.48':d=${frames}:s=2160x3840:fps=${FPS},scale=1080:1920:flags=lanczos,setsar=1,format=yuv420p[bg0];[1:v]format=rgba[bb];[bg0][bb]overlay=0:0[bg1];[2:v]format=rgba,fade=t=in:st=0.20:d=0.45:alpha=1,fade=t=out:st=${fadeOutSt}:d=0.45:alpha=1[lbl];[bg1][lbl]overlay=0:0:shortest=1,format=yuv420p[vout]`;
+
+      await runFfmpeg([
+        '-i', pSide4k,
+        '-loop', '1', '-framerate', String(FPS), '-t', sideDur.toFixed(3), '-i', brandBarPng,
+        '-loop', '1', '-framerate', String(FPS), '-t', sideDur.toFixed(3), '-i', labelPng,
+        '-filter_complex', vChain,
+        '-map', '[vout]', '-t', sideDur.toFixed(3), '-r', String(FPS),
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-an',
+        pSideOut
+      ], { label: `ber_${sceneName}` });
+      scenes.push({ path: pSideOut, duration: sideDur, xfadeAfter: 0.60, xfadeType: 'smoothleft' });
     }
 
-    const pOut = path.join(dir, `${sceneName}.mp4`);
-    const frames = Math.round(duration * FPS);
-    const e = `(0.5-0.5*cos(PI*on/${frames}))`;
-    const zExpr = `1.00+${(zMax - 1.0).toFixed(4)}*${e}`;
-    const vChain = `[0:v]zoompan=z='${zExpr}':x='(iw-iw/zoom)*0.5':y='(ih-ih/zoom)*0.5':d=${frames}:s=2160x3840:fps=${FPS},scale=1080:1920:flags=lanczos,setsar=1,format=yuv420p[bg0];[1:v]format=rgba[bb];[bg0][bb]overlay=0:0[bg1];[2:v]format=rgba[hud];[bg1][hud]overlay=0:0:shortest=1,format=yuv420p[vout]`;
+    // ── C) GEÇİŞ EFEKTİYLE TEZGAH/DETAY ZOOM + KAMERA SAĞDAN SOLA YAVAŞÇA HAREKET ETSİN ──
+    {
+      const sceneName = `p${idx + 1}_detail`;
+      const pDetail4k = path.join(dir, `${sceneName}_4k.jpg`);
+      const detailBuf = await loadImage(angles.detailUrl || angles.frontUrl || entity.heroUrl);
+      let dPipe = sharp(detailBuf).rotate();
+      if (angles.detailIsMacroCrop) {
+        const dMeta = await dPipe.metadata();
+        const dw = dMeta.width || 1080;
+        const dh = dMeta.height || 1350;
+        const cw = Math.max(240, Math.round(dw * 0.72));
+        const ch = Math.max(240, Math.round(dh * 0.68));
+        dPipe = dPipe.extract({
+          left: Math.max(0, Math.round((dw - cw) * 0.5)),
+          top: Math.max(0, Math.round((dh - ch) * 0.42)),
+          width: Math.min(cw, dw),
+          height: Math.min(ch, dh)
+        });
+      }
+      // Sağdan sola yatay hareket için tuval genişliği 2880px tutulur (2880 -> 2160 crop kayışı = 720px yumuşak pan)
+      await dPipe
+        .resize(2880, 3840, { fit: 'cover', position: 'centre', kernel: sharp.kernel.lanczos3 })
+        .modulate({ brightness: 1.02, saturation: 1.04 })
+        .jpeg({ quality: 96, chromaSubsampling: '4:4:4' })
+        .toFile(pDetail4k);
 
-    await runFfmpeg([
-      '-i', pBase4k,
-      '-loop', '1', '-framerate', String(FPS), '-t', duration.toFixed(3), '-i', brandBarPng,
-      '-framerate', String(FPS), '-i', path.join(seqDir, 'f_%04d.png'),
-      '-filter_complex', vChain,
-      '-map', '[vout]', '-t', duration.toFixed(3), '-r', String(FPS),
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-an',
-      pOut
-    ], { label: `ber_${sceneName}` });
-    scenes.push({ path: pOut, duration, xfadeAfter: 0.9 });
+      const labelPng = await buildPieceAngleLabelPng(
+        path.join(dir, `${sceneName}_lbl.png`),
+        piece.title,
+        isCoffeeStyle ? 'TEZGAH & DETAY ZOOM' : 'YAKIN DETAY ÇEKİMİ'
+      );
+      const pDetailOut = path.join(dir, `${sceneName}.mp4`);
+      const easeRtoL = `(1-(0.5-0.5*cos(PI*min(t/${detailDur.toFixed(3)},1))))`;
+      const xPanExpr = `(iw-2160)*${easeRtoL}`;
+      const fadeOutSt = Math.max(0.5, detailDur - 0.55).toFixed(2);
+      const vChain = `[0:v]crop=w=2160:h=3840:x='${xPanExpr}':y='0':exact=1,scale=1080:1920:flags=lanczos,setsar=1,format=yuv420p[bg0];[1:v]format=rgba[bb];[bg0][bb]overlay=0:0[bg1];[2:v]format=rgba,fade=t=in:st=0.20:d=0.45:alpha=1,fade=t=out:st=${fadeOutSt}:d=0.45:alpha=1[lbl];[bg1][lbl]overlay=0:0:shortest=1,format=yuv420p[vout]`;
+
+      await runFfmpeg([
+        '-loop', '1', '-framerate', String(FPS), '-t', detailDur.toFixed(3), '-i', pDetail4k,
+        '-loop', '1', '-framerate', String(FPS), '-t', detailDur.toFixed(3), '-i', brandBarPng,
+        '-loop', '1', '-framerate', String(FPS), '-t', detailDur.toFixed(3), '-i', labelPng,
+        '-filter_complex', vChain,
+        '-map', '[vout]', '-t', detailDur.toFixed(3), '-r', String(FPS),
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-an',
+        pDetailOut
+      ], { label: `ber_${sceneName}` });
+      scenes.push({ path: pDetailOut, duration: detailDur, xfadeAfter: 0.65, xfadeType: 'fade' });
+    }
   }
 
-  // ─── SON SAHNE (4.6s): Siyah Arka Planlı Logolu Kapanış ───
-  scenes.push(await renderLuxuryBlackLogoOutroScene(dir, entity, 4.6));
+  // ─── SON SAHNE (4.2s): Siyah Arka Planlı Logolu Kapanış ───
+  scenes.push(await renderLuxuryBlackLogoOutroScene(dir, entity, 4.2));
 
   const { finalPath, totalDur, music } = await stitchScenesAndMixMusic({
     tempDir: dir,
@@ -2901,39 +3353,42 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       cursorTime += Array.from(seg.text).length * seg.charInterval + 0.14;
     }
 
-    const cardH = 380;
+    const cardH = 420;
     async function renderSingleFrame(f) {
       const t = f / FPS;
       let globalAlpha = 1.0;
       if (t > fadeOutStart) globalAlpha = 1.0 - smoothstepAnim((t - fadeOutStart) / fadeOutDur);
 
-      let y = 56;
+      let y = 52;
       let body = '';
       for (const seg of segments) {
         if (seg.type === 'eyebrow') {
           const tspans = buildAnimatedCharsTspans(seg.text, t, seg.startTime, seg.charInterval, charFadeDur);
           body += `<text x="${VW / 2}" y="${y}" xml:space="preserve" text-anchor="middle" font-family="${BODY_FONT}" font-size="21" font-weight="700" letter-spacing="6" fill="${BRAND.gold}">${tspans}</text>`;
-          y += 48;
+          y += 46;
         } else if (seg.type === 'title') {
+          const tFontSize = fitFontSize(seg.text, 940, 48, 28, 0.62, 3);
           const tspans = buildAnimatedCharsTspans(seg.text, t, seg.startTime, seg.charInterval, charFadeDur + 0.04);
-          body += `<text x="${VW / 2}" y="${y}" xml:space="preserve" text-anchor="middle" font-family="${TITLE_FONT}" font-size="48" font-weight="700" letter-spacing="3" fill="#ffffff">${tspans}</text>`;
-          y += 24;
+          body += `<text x="${VW / 2}" y="${y}" xml:space="preserve" text-anchor="middle" font-family="${TITLE_FONT}" font-size="${tFontSize}" font-weight="700" letter-spacing="3" fill="#ffffff">${tspans}</text>`;
+          y += 22;
           const titleDur = Array.from(seg.text).length * seg.charInterval;
           const smoothLine = smoothstepAnim((t - seg.startTime) / Math.max(0.4, titleDur));
           const lineW = (120 * smoothLine).toFixed(1);
           if (smoothLine > 0.01) {
             body += `<rect x="${(VW / 2 - lineW / 2).toFixed(1)}" y="${y}" width="${lineW}" height="2" fill="${BRAND.gold}" fill-opacity="${(0.85 * smoothLine).toFixed(3)}"/>`;
           }
-          y += 46;
+          y += 42;
         } else if (seg.type === 'line') {
+          const lFontSize = fitFontSize(seg.text, 960, 34, 24, 0.56, 0.5);
           const tspans = buildAnimatedCharsTspans(seg.text, t, seg.startTime, seg.charInterval, charFadeDur + 0.04);
-          body += `<text x="${VW / 2}" y="${y}" xml:space="preserve" text-anchor="middle" font-family="${TITLE_FONT}" font-size="35" font-style="italic" font-weight="500" letter-spacing="0.5" fill="#f8fafc">${tspans}</text>`;
-          y += 50;
+          body += `<text x="${VW / 2}" y="${y}" xml:space="preserve" text-anchor="middle" font-family="${TITLE_FONT}" font-size="${lFontSize}" font-style="italic" font-weight="500" letter-spacing="0.5" fill="#f8fafc">${tspans}</text>`;
+          y += 46;
         } else if (seg.type === 'footer') {
           y += 8;
+          const fFontSize = fitFontSize(seg.text, 940, 19, 14, 0.62, 4);
           const tspans = buildAnimatedCharsTspans(seg.text, t, seg.startTime, seg.charInterval, charFadeDur);
-          body += `<text x="${VW / 2}" y="${y}" xml:space="preserve" text-anchor="middle" font-family="${BODY_FONT}" font-size="19" font-weight="600" letter-spacing="4" fill="${BRAND.gold}">${tspans}</text>`;
-          y += 32;
+          body += `<text x="${VW / 2}" y="${y}" xml:space="preserve" text-anchor="middle" font-family="${BODY_FONT}" font-size="${fFontSize}" font-weight="600" letter-spacing="4" fill="${BRAND.gold}">${tspans}</text>`;
+          y += 30;
         }
       }
 
@@ -2957,7 +3412,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
     return { pattern: path.join(seqDir, 'f_%04d.png'), h: cardH };
   }
 
-  async function renderProductCalloutsSequence(duration, dynamicCallouts = null) {
+  async function renderProductCalloutsSequence(duration, dynamicCallouts = null, { zoomStart = 1.0, zoomEnd = 1.0, zoomCenterY = 0.5 } = {}) {
     const seqDir = path.join(dir, 'seq_s4_callouts');
     fs.mkdirSync(seqDir, { recursive: true });
     const totalFrames = Math.round(duration * FPS);
@@ -2969,7 +3424,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       {
         dotX: 680, dotY: 610, elbowX: 625, lineY: 538, endX: 78,
         boxX: 58, boxY: 485, boxW: 548, boxH: 104,
-        textX: 84, titleY: 523, detailY: 570,
+        textX: 82, titleY: 523, detailY: 570,
         tDot: 0.45, tLine: 0.70, lineDur: 0.55, tText: 1.05
       },
       {
@@ -2981,27 +3436,52 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       {
         dotX: 690, dotY: 1430, elbowX: 635, lineY: 1362, endX: 78,
         boxX: 58, boxY: 1310, boxW: 565, boxH: 104,
-        textX: 84, titleY: 1348, detailY: 1395,
+        textX: 82, titleY: 1348, detailY: 1395,
         tDot: 5.65, tLine: 5.90, lineDur: 0.55, tText: 6.25
       }
     ];
     const sourceCallouts = (Array.isArray(dynamicCallouts) && dynamicCallouts.length === 3) ? dynamicCallouts : defaultCallouts;
-    const callouts = sourceCallouts.map((c, idx) => ({
-      ...defaultCallouts[idx],
-      ...c,
-      title: featItems[idx].title,
-      detail: featItems[idx].detail
-    }));
+    const cyPx = Math.round(VH * zoomCenterY);
+    const callouts = sourceCallouts.map((c, idx) => {
+      const merged = {
+        ...defaultCallouts[idx],
+        ...c,
+        title: featItems[idx].title,
+        detail: featItems[idx].detail
+      };
+      const isLeftBox = Number(merged.boxX) < 260;
+      const safeBoxX = isLeftBox ? Number(merged.boxX) : Math.max(410, Number(merged.boxX));
+      const safeBoxW = isLeftBox
+        ? Math.min(570, Math.max(460, Number(merged.boxW)))
+        : Math.min(1022 - safeBoxX, Math.max(460, Number(merged.boxW)));
+      return {
+        ...merged,
+        boxX: safeBoxX,
+        boxW: safeBoxW,
+        textX: safeBoxX + 24,
+        endX: isLeftBox ? safeBoxX + 20 : safeBoxX + safeBoxW - 20,
+        isLeftBox
+      };
+    });
 
     async function renderSingleFrame(f) {
       const t = f / FPS;
       let globalAlpha = 1.0;
       if (t > fadeOutStart) globalAlpha = 1.0 - smoothstepAnim((t - fadeOutStart) / fadeOutDur);
 
+      const eZoom = 0.5 - 0.5 * Math.cos((Math.PI * f) / totalFrames);
+      const curZ = zoomStart + (zoomEnd - zoomStart) * eZoom;
+
       let body = '';
       for (const c of callouts) {
         if (t < c.tDot) continue;
-        const dotProg = smoothstepAnim((t - c.tDot) / 0.32);
+        const dotXCur = Number((540 + (c.dotX - 540) * curZ).toFixed(1));
+        const dotYCur = Number((cyPx + (c.dotY - cyPx) * curZ).toFixed(1));
+        const elbowXCur = c.isLeftBox
+          ? Number(Math.max(c.boxX + c.boxW + 18, dotXCur - 52).toFixed(1))
+          : Number(Math.min(c.boxX - 18, dotXCur + 54).toFixed(1));
+
+        const dotProg = smoothstepAnim((t - c.tDot) / 0.28);
         const pulse = 1.0 + 0.14 * Math.sin(Math.max(0, t - c.tDot) * 5.5);
         const outerR = (15 * dotProg * pulse).toFixed(2);
         const innerR = (6.5 * dotProg).toFixed(2);
@@ -3010,33 +3490,35 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
         let polyStr = '';
         if (lineProg > 0.01) {
           const seg1P = Math.min(1, lineProg / 0.28);
-          const curElbowX = (c.dotX + (c.elbowX - c.dotX) * seg1P).toFixed(1);
-          const curElbowY = (c.dotY + (c.lineY - c.dotY) * seg1P).toFixed(1);
+          const curElbowX = (dotXCur + (elbowXCur - dotXCur) * seg1P).toFixed(1);
+          const curElbowY = (dotYCur + (c.lineY - dotYCur) * seg1P).toFixed(1);
           if (lineProg <= 0.28) {
-            polyStr = `${c.dotX},${c.dotY} ${curElbowX},${curElbowY}`;
+            polyStr = `${dotXCur},${dotYCur} ${curElbowX},${curElbowY}`;
           } else {
             const seg2P = (lineProg - 0.28) / 0.72;
-            const curEndX = (c.elbowX + (c.endX - c.elbowX) * seg2P).toFixed(1);
-            polyStr = `${c.dotX},${c.dotY} ${c.elbowX},${c.lineY} ${curEndX},${c.lineY}`;
+            const curEndX = (elbowXCur + (c.endX - elbowXCur) * seg2P).toFixed(1);
+            polyStr = `${dotXCur},${dotYCur} ${elbowXCur},${c.lineY} ${curEndX},${c.lineY}`;
           }
         }
 
         const boxAlpha = smoothstepAnim((t - c.tLine) / 0.45);
         if (boxAlpha > 0.01) {
-          body += `<rect x="${c.boxX}" y="${c.boxY}" width="${c.boxW}" height="${c.boxH}" rx="14" fill="rgba(10, 12, 16, ${(0.72 * boxAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1" stroke-opacity="${(0.35 * boxAlpha).toFixed(3)}"/>`;
+          body += `<rect x="${c.boxX}" y="${c.boxY}" width="${c.boxW}" height="${c.boxH}" rx="14" fill="rgba(10, 12, 16, ${(0.76 * boxAlpha).toFixed(3)})" stroke="${BRAND.gold}" stroke-width="1" stroke-opacity="${(0.38 * boxAlpha).toFixed(3)}"/>`;
         }
         if (polyStr) {
           body += `<polyline points="${polyStr}" fill="none" stroke="${BRAND.gold}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" filter="url(#sh)"/>`;
         }
-        body += `<circle cx="${c.dotX}" cy="${c.dotY}" r="${outerR}" fill="${BRAND.gold}" fill-opacity="${(0.30 * dotProg).toFixed(3)}" stroke="${BRAND.gold}" stroke-width="2" stroke-opacity="${(0.95 * dotProg).toFixed(3)}" filter="url(#glow)"/>`;
-        body += `<circle cx="${c.dotX}" cy="${c.dotY}" r="${innerR}" fill="#ffffff" stroke="${BRAND.gold}" stroke-width="2.5"/>`;
+        body += `<circle cx="${dotXCur}" cy="${dotYCur}" r="${outerR}" fill="${BRAND.gold}" fill-opacity="${(0.30 * dotProg).toFixed(3)}" stroke="${BRAND.gold}" stroke-width="2" stroke-opacity="${(0.95 * dotProg).toFixed(3)}" filter="url(#glow)"/>`;
+        body += `<circle cx="${dotXCur}" cy="${dotYCur}" r="${innerR}" fill="#ffffff" stroke="${BRAND.gold}" stroke-width="2.5"/>`;
 
         if (t >= c.tText) {
+          const cTitleSize = fitFontSize(c.title, c.boxW - 48, 20, 14, 0.65, 3.2);
+          const cDetailSize = fitFontSize(c.detail, c.boxW - 48, 25, 16, 0.56, 0);
           const titleTspans = buildAnimatedCharsTspans(c.title, t, c.tText, 0.026, 0.16);
           const detailStart = c.tText + Array.from(c.title).length * 0.022;
           const detailTspans = buildAnimatedCharsTspans(c.detail, t, detailStart, 0.025, 0.18);
-          body += `<text x="${c.textX}" y="${c.titleY}" xml:space="preserve" font-family="${BODY_FONT}" font-size="20" font-weight="700" letter-spacing="3.5" fill="${BRAND.gold}" filter="url(#sh)">${titleTspans}</text>`;
-          body += `<text x="${c.textX}" y="${c.detailY}" xml:space="preserve" font-family="${TITLE_FONT}" font-size="26" font-style="italic" font-weight="500" fill="#ffffff" filter="url(#sh)">${detailTspans}</text>`;
+          body += `<text x="${c.textX}" y="${c.titleY}" xml:space="preserve" font-family="${BODY_FONT}" font-size="${cTitleSize}" font-weight="700" letter-spacing="3.2" fill="${BRAND.gold}" filter="url(#sh)">${titleTspans}</text>`;
+          body += `<text x="${c.textX}" y="${c.detailY}" xml:space="preserve" font-family="${TITLE_FONT}" font-size="${cDetailSize}" font-style="italic" font-weight="500" fill="#ffffff" filter="url(#sh)">${detailTspans}</text>`;
         }
       }
 
@@ -3137,7 +3619,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
     return { path: outPath, duration };
   }
 
-  const [part1Lines, part2Lines, part3Lines] = splitPromoTextIntoThreeParts(entity);
+  const [part1Lines, part2Lines, part3Lines] = splitPromoTextIntoThreeParts(entity, plan);
   const scenes = [];
 
   // Sahne 1 (7.0s): Sinematik Bulanık Odak Açılışı + Soldan Sağa Pan + Tanıtım Metni 1. Parça
@@ -3155,7 +3637,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       ay0: 0.50, ay1: 0.50,
       rackFocusOpen: true,
       cardSeq: seq1,
-      cardY: 1385
+      cardY: 1365
     })),
     xfadeAfter: 1.0
   });
@@ -3174,7 +3656,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       ax0: panS2.ax0, ax1: panS2.ax1,
       ay0: 0.50, ay1: 0.50,
       cardSeq: seq2,
-      cardY: 1450
+      cardY: 1425
     })),
     xfadeAfter: 1.0
   });
@@ -3193,13 +3675,17 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       z1: 1.00,
       centerY: focalCenterY,
       cardSeq: seq3,
-      cardY: 1450
+      cardY: 1425
     })),
     xfadeAfter: 0.45
   });
 
-  // Sahne 4 (9.5s): AI Odak Ünitesine Tekrar Hafif Yakınlaşma (z: 1.00 -> 1.10) + Ürün Üzerinde 3 Animasyonlu Nokta & Çizgi & Özellik
-  const seq4Callouts = await renderProductCalloutsSequence(9.5, plan?.callouts || null);
+  // Sahne 4 (9.5s): AI Odak Ünitesine Tekrar Hafif Yakınlaşma (z: 1.00 -> 1.10) + Ürün Üzerinde Zoom ile Eşzamanlı 3 Animasyonlu Nokta & Özellik
+  const seq4Callouts = await renderProductCalloutsSequence(9.5, plan?.callouts || null, {
+    zoomStart: 1.00,
+    zoomEnd: 1.10,
+    zoomCenterY: focalCenterY
+  });
   scenes.push({
     ...(await renderCenterZoomScene({
       name: 's4_animated_product_callouts',
@@ -3218,7 +3704,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
     eyebrow: trUpper(entity.title),
     title: BRAND.name,
     lines: ['Yaşam alanınıza değer katan zamansız koleksiyonlar.'],
-    footer: `${BRAND.website}  •  ${BRAND.whatsapp}`,
+    footer: `${BRAND.instagram}  •  ${BRAND.whatsapp}`,
     writeStart: 0.65,
     writeEnd: 6.35,
     maxCharInterval: 0.085,
@@ -3232,7 +3718,7 @@ export async function renderCollectionPost03DesignStory(entity, triptych = null,
       ax0: panS5.ax0, ax1: panS5.ax1,
       ay0: 0.50, ay1: 0.50,
       cardSeq: seq5,
-      cardY: 1370
+      cardY: 1345
     })),
     xfadeAfter: 1.0
   });
@@ -3301,7 +3787,7 @@ export function buildCollectionPostCaption(entity, postIndex = 1, platform = 'in
   }
 
   if (postIndex === 2) {
-    // POST 02 — ÜRÜN DETAYLARI & ÖLÇÜLER
+    // POST 02 — ÜRÜN DETAYLARI & ÖLÇÜLER (Vitrin modülleri)
     const lines = [
       `📐 ${name}`,
       ''
@@ -3309,11 +3795,15 @@ export function buildCollectionPostCaption(entity, postIndex = 1, platform = 'in
     if (story) {
       lines.push(story, '');
     }
-    if (entity.pieces && entity.pieces.length) {
-      lines.push(`${entity.title} ölçü ve modül bilgileri:`, '');
-      for (const p of entity.pieces) {
-        const d = detailLines(p.dimensions, 1)[0] || p.dimensions || '';
+    const showcase = resolveShowcasePieces(entity, focalPlan, 6);
+    if (showcase.length) {
+      lines.push(`${entity.title} modül bilgileri:`, '');
+      for (const p of showcase) {
+        const d = detailLines(p.dimensions, 1)[0] || cleanDimensionString(p.dimensions);
         lines.push(`▫️ ${p.title}${d ? ' — ' + d : ''}`);
+      }
+      if ((entity.pieces || []).length > showcase.length) {
+        lines.push(`▫️ Ayrıca seride toplam ${(entity.pieces || []).length} modül/renk seçeneği mevcuttur.`);
       }
     }
     if (visualDetails.length) {
@@ -3323,7 +3813,7 @@ export function buildCollectionPostCaption(entity, postIndex = 1, platform = 'in
       }
     }
     lines.push('', cta);
-    return lines.join('\n');
+    return lines.join('\n').slice(0, 2100);
   }
 
   // POST 03 — KOLEKSİYON TANITIMI (Üstte koleksiyonun kendi tanıtım yazısı + hemen altında görsele özel 4-5 AI detayı)
@@ -3353,8 +3843,8 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
   await syncMusicLibraryToSupabase(supabase, log);
 
   // Önbellek anahtarı ön-eki `${slug}:three_post_v3:` korunur (cron & publisher tam uyumlu);
-  // imza sürümü tek-çağrılık AI Vision (odak + görsele özel detaylar + hashtag) için v5 olarak yükseltilir.
-  const sig = entitySignature(entity, 'three_post_campaign_v5_ai_singlecall');
+  // imza sürümü vitrin filtresi + Nova telefon/kimlik kilidi için v7 olarak güncellenir.
+  const sig = entitySignature(entity, 'three_post_campaign_v8_hud_dots_fixed');
   const cacheKey = `${entity.slug}:three_post_v3:${sig}`;
   const cache = await readCache(supabase);
   if (cache[cacheKey] && cache[cacheKey].post01 && cache[cacheKey].post02 && cache[cacheKey].post03) {
@@ -3476,9 +3966,11 @@ export async function produceCollectionThreePostCampaign({ supabase, entity, log
 }
 
 export default {
-  ENGINE_VERSION, BRAND, buildCatalogEntities, entitySignature, renderCarousel, renderVerticalVideo,
+  ENGINE_VERSION, BRAND, NOVA_SOCIAL_PHONE, NOVA_SOCIAL_WHATSAPP_URL, sanitizeNovaSocialText, isEntityShowcaseVisible,
+  buildCatalogEntities, entitySignature, renderCarousel, renderVerticalVideo,
   buildCaption, buildHashtags, polishIntroWithGemini, produceMedia, prepareFormatPayload,
-  wrapText, excerptQuote, detailLines, splitSentences,
+  wrapText, excerptQuote, detailLines, splitSentences, cleanDimensionString,
+  resolvePieceThreeAngles, resolveShowcasePieces,
   CAMPAIGN_THEMES, resolveCampaignTheme, campaignCoverSlide, campaignBridgeSlide, renderCampaignCarousel, buildCampaignCaption,
   splitCollectionNameIntoThree, renderTriptychCovers, renderCollectionPost01Reveal, renderCollectionPost02Breakdown,
   renderCollectionPost03DesignStory, buildCollectionPostCaption, produceCollectionThreePostCampaign,

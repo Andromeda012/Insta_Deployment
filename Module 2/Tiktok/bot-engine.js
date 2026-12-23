@@ -28,10 +28,10 @@ const BRAND_CONTEXT = {
     companyName: 'Nova Furniture',
     officialTikTok: '@thenovafurniture',
     factoryAddress: 'Yüzyıl Mah. Mehmet Akif Cad. 1995 Sok. No:11 Bağcılar / İstanbul',
-    phone: '0 (505) 015 1035',
-    whatsappUrl: 'https://wa.me/905050151035',
-    email: 'info@globalkapakmobilya.com',
-    website: 'https://wa.me/905050151035',
+    phone: '0 505 152 05 94',
+    whatsappUrl: 'https://wa.me/905051520594',
+    email: '',
+    website: 'https://wa.me/905051520594',
     deliverySla: '5 İş Gününde Hızlı Sevkiyat',
     warranty: '5 Yıl Fabrika Garantisi',
     specs: '18mm 1. Sınıf MDF + 0.35mm İthal PVC Membran Vakum Pres + Hassas CNC İşleme'
@@ -45,7 +45,7 @@ const STAGE_1_RULES = [
         id: 'delivery_time',
         name: 'Teslimat & Üretim Süresi',
         keywords: ['kaç gün', 'kac gun', 'teslim süresi', 'teslimat', 'ne zaman çıkar', 'üretim süresi', 'kargo', 'sevkiyat', 'kaç günde'],
-        reply: '🚚 Siparişleriniz Bağcılar / İstanbul fabrikamızda özel ölçü CNC kesim ve vakum pres hattımızda hazırlanarak **5 iş günü içinde** sevkiyata çıkarılmaktadır. 81 ile güvenli ambalajlı gönderim yapıyoruz. 📦\n\n📲 Hızlı sipariş: https://wa.me/905050151035'
+        reply: '🚚 Siparişleriniz Bağcılar / İstanbul fabrikamızda özel ölçü CNC kesim ve vakum pres hattımızda hazırlanarak **5 iş günü içinde** sevkiyata çıkarılmaktadır. 81 ile güvenli ambalajlı gönderim yapıyoruz. 📦\n\n📲 Hızlı sipariş: https://wa.me/905051520594'
     },
     {
         id: 'warranty_quality',
@@ -63,7 +63,7 @@ const STAGE_1_RULES = [
         id: 'color_catalog',
         name: 'Renk Kartelası & Katalog',
         keywords: ['renk', 'kartela', 'katalog', 'modeller', 'mat antrasit', 'kaşmir', 'ahşap desen', 'beyaz', 'renkleri nasıl'],
-        reply: '🎨 50+ mat, ipek mat, parlak (high gloss) ve doğal ahşap dokulu membran renk kartelamızı ve tüm CNC kapak modellerimizi web kataloğumuzda inceleyebilirsiniz:\n🌐 https://wa.me/905050151035\n📲 PDF Kartela için WhatsApp: 0 (505) 015 1035'
+        reply: '🎨 50+ mat, ipek mat, parlak (high gloss) ve doğal ahşap dokulu membran renk kartelamızı incelemek ve PDF kartela almak için WhatsApp: 0 505 152 05 94 (https://wa.me/905051520594)'
     }
 ];
 
@@ -125,14 +125,14 @@ function classifyTikTokIntent(messageText = '') {
 async function generateGeminiTikTokReply({ userMessage, username = 'Takipçimiz', channel = 'COMMENT', products = [], geminiApiKey }) {
     geminiApiKey = geminiApiKey || DEFAULT_GEMINI_KEY;
     const catalogSummary = (products || []).slice(0, 12).map((p, i) => {
-        const sku = p.sku || `GKM-${101 + i}`;
+        const sku = p.sku || `NV-${101 + i}`;
         const title = p.title || 'CNC Membran Kapak';
         const cat = p.kategori || 'Membran Kapak';
         const colors = Array.isArray(p.renkler) ? p.renkler.join(', ') : (p.renkler || 'Mat Antrasit, Kaşmir, İpek Beyaz, Doğal Meşe');
         return `- [${sku}] ${title} (${cat}) | Renkler: ${colors}`;
     }).join('\n');
 
-    const fallbackReply = `Merhaba @${username} 👋 Nova Furniture fabrikamızda tüm kapaklarımız 18mm 1. sınıf MDF üzerine 0.35mm ithal PVC membran vakum pres ve CNC işleme ile üretilmektedir. Buhar ve neme tam dayanıklıdır, 5 yıl garantilidir ve 5 iş gününde teslim edilir. 🛠️ Özel ölçü ve fiyat teklifi için WhatsApp hattımızdan bize ulaşabilirsiniz: https://wa.me/905050151035 (0505 015 10 35)`;
+    const fallbackReply = `Merhaba @${username} 👋 Nova Furniture fabrikamızda tüm kapaklarımız 18mm 1. sınıf MDF üzerine 0.35mm ithal PVC membran vakum pres ve CNC işleme ile üretilmektedir. Buhar ve neme tam dayanıklıdır, 5 yıl garantilidir ve 5 iş gününde teslim edilir. 🛠️ Özel ölçü ve fiyat teklifi için WhatsApp hattımızdan bize ulaşabilirsiniz: https://wa.me/905051520594 (0 505 152 05 94)`;
 
     if (!geminiApiKey) {
         return {
@@ -149,12 +149,11 @@ Görevin: TikTok yorum veya DM üzerinden gelen teknik soruları samimi, enerjik
 - Teslimat: 5 iş gününde fabrikadan hızlı sevkiyat (81 ile kargo/ambar).
 - Garanti: Soyulma ve kabarmaya karşı 5 yıl fabrika garantisi.
 - Fabrika Adresi: Yüzyıl Mah. Mehmet Akif Cad. 1995 Sok. No:11 Bağcılar / İstanbul.
-- İletişim & WhatsApp: 0 (505) 015 1035 | https://wa.me/905050151035
-- Web Katalog: https://wa.me/905050151035
-- KESİNLİKLE rastgele TL/m² fiyat uydurma; fiyat sorulursa ölçüye ve modele göre değiştiğini belirtip WhatsApp hattına yönlendir.
+- İletişim & WhatsApp: 0 505 152 05 94 | https://wa.me/905051520594
+- KESİNLİKLE 'Global Kapak' veya web sitesi linki verme; fiyat sorulursa ölçüye ve modele göre değiştiğini belirtip WhatsApp hattına yönlendir.
 
 CANLI ÜRÜN KATALOĞU:
-${catalogSummary || '- GKM-101 Klasik CNC Membran Kapak\n- GKM-204 Country Çerçeveli Kapak\n- GKM-309 Modern Çıtalı Kapak'}`;
+${catalogSummary || '- NV-101 Klasik CNC Membran Kapak\n- NV-204 Country Çerçeveli Kapak\n- NV-309 Modern Çıtalı Kapak'}`;
 
     try {
         const url = `${GEMINI_API_BASE}/${DEFAULT_GEMINI_MODEL}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
@@ -305,7 +304,7 @@ const TIKTOK_FORMATS = {
  */
 function generateAutonomousTikTokDraft({ format = 'TIKTOK_ASMR_CNC', product = {}, customHook = '' }) {
     const fmt = TIKTOK_FORMATS[format] || TIKTOK_FORMATS.TIKTOK_ASMR_CNC;
-    const sku = product.sku || 'GKM-104';
+    const sku = product.sku || 'NV-104';
     const title = product.title || 'Royal CNC Membran Kapak';
     const category = product.kategori || 'CNC Membran Kapak';
     const colors = Array.isArray(product.renkler) && product.renkler.length > 0
@@ -335,21 +334,21 @@ function generateAutonomousTikTokDraft({ format = 'TIKTOK_ASMR_CNC', product = {
             `💎 Uygulanan Model: ${title} (${sku} - ${category})\n` +
             `📐 Milimetrik CNC kesim ve menteşe yeri hazırlığı\n` +
             `🚚 5 İş Gününde Teslimat | 🛡️ 5 Yıl Garanti\n` +
-            `📲 Ölçünüzü WhatsApp'tan gönderin, anında fiyatlandıralım: 0505 015 10 35\n\n` +
+            `📲 Ölçünüzü WhatsApp'tan gönderin, anında fiyatlandıralım: 0 505 152 05 94\n\n` +
             `#keşfet #öncesonra #mutfakdönüşümü #mutfakyenileme #kapakdeğişimi #membrankapak #thenovafurniture #fyp`;
     } else {
         caption = `Mutfak imalatçıları, marangoz atölyeleri ve iç mimarlar için Bağcılar fabrikamızdan doğrudan toptan kapak üretimi! 🏭📦\n\n` +
             `🔸 Seri: ${title} (${sku})\n` +
             `🔸 Kapasite: Yüksek hassasiyetli CNC & Vakum Pres Hattı\n` +
             `🔸 Sevkiyat: 5 İş Gününde Türkiye Geneli Ambar & Kargo\n` +
-            `📲 B2B Bayilik & Toptan Fiyat Listesi: 0 (505) 015 1035\n\n` +
+            `📲 B2B Bayilik & Toptan Fiyat Listesi: 0 505 152 05 94\n\n` +
             `#keşfet #marangoz #mutfakimalatı #toptanmobilya #b2bmobilya #cncmembran #bağcılar #thenovafurniture #fyp`;
     }
 
     const pinnedComment = `📌 FABRİKA DOĞRUDAN SİPARİŞ & ÖLÇÜ HATTI:\n` +
         `📐 ${title} (${sku}) modelimiz için özel ölçü fiyat teklifi ve renk kartelası istemek için WhatsApp hattımıza tıklayın:\n` +
-        `👉 https://wa.me/905050151035 (0505 015 10 35)\n` +
-        `🌐 Dijital Katalog: https://wa.me/905050151035`;
+        `👉 https://wa.me/905051520594 (0 505 152 05 94)\n` +
+        `📱 @thenovafurniture`;
 
     return {
         format: fmt.id,

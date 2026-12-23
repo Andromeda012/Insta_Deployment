@@ -22,6 +22,7 @@ import {
 } from '../Module 2/Instagram/bot-engine.js';
 import GeminiBananaEngine from '../Module 2/gemini-banana-engine.js';
 import {
+  fetchShowcaseVisibilityState,
   pickNextUnpublishedCatalogItem,
   markCatalogItemPublished,
   getNormalizedPostingSlots,
@@ -40,6 +41,18 @@ import { captureSentryException } from './_lib/observability.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://vrfujrpsjzqjthaqdalx.supabase.co').replace(/\/+$/, '');
 const DEFAULT_MEDIA_FALLBACK = 'https://cdn.globalkapakmobilya.com/products/bahar-portmanto-ymz9.png';
+
+function sanitizeNovaSocialText(str = '') {
+  return String(str || '')
+    .replace(/https?:\/\/(?:www\.)?(?:globalkapakmobilya\.com|globalmobilyaweb\.vercel\.app)[^\s)>\]]*/gi, '@thenovafurniture')
+    .replace(/https?:\/\/wa\.me\/905050151035/gi, 'https://wa.me/905051520594')
+    .replace(/(?:\+?90|0)\s*\(?505\)?\s*015\s*10\s*35/g, '0 505 152 05 94')
+    .replace(/905050151035/g, '905051520594')
+    .replace(/\bglobal\s+kapak(?:\s+ve)?(?:\s+mobilya)?\b/gi, 'NOVA FURNITURE')
+    .replace(/#globalkapak[a-zçğıöşü0-9_]*/gi, '')
+    .replace(/\s{3,}/g, '  ')
+    .trim();
+}
 
 function getSupabaseKey() {
   return (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
@@ -157,10 +170,12 @@ async function publishInstagramQueueTask(task, { igUserId, igAccessToken }) {
       throw err;
     }
     media_url = resolved.post.mediaUrlWithCover || resolved.post.mediaUrl || resolved.post.videoUrl;
-    if (!caption) caption = resolved.post.caption;
-    if (!hashtags) hashtags = resolved.post.hashtags;
+    caption = resolved.post.caption || caption;
+    hashtags = resolved.post.hashtags || hashtags;
   }
 
+  caption = sanitizeNovaSocialText(caption || '');
+  hashtags = sanitizeNovaSocialText(hashtags || '').replace(/\s{2,}/g, ' ').trim();
   const fullCaption = [caption, hashtags].filter(Boolean).join('\n\n');
   const isCarousel = String(content_type || '').toUpperCase() === 'CAROUSEL' ||
     (typeof media_url === 'string' && media_url.trim().startsWith('['));
@@ -317,22 +332,52 @@ export default async function handler(req, res) {
 
     // ── ADIM 1: ZAMANI GELMİŞ KUYRUK GÖREVİNİ DOĞRUDAN INSTAGRAM'A YAYINLA ──
     const dueRes = await sbRequest(
-      `/rest/v1/social_publish_queue?platform=eq.instagram&status=eq.pending&scheduled_for=lte.${encodeURIComponent(nowIso)}&order=scheduled_for.asc&limit=10`
+      `/rest/v1/social_publish_queue?platform=eq.instagram&status=eq.pending&scheduled_for=lte.${encodeURIComponent(nowIso)}&order=scheduled_for.asc&limit=20`
     );
-    const dueCandidates = dueRes.ok && Array.isArray(dueRes.data) ? dueRes.data : [];
-    const dueTask = dueCandidates.find(t => resolveInstagramAccountProfile(t) === accountProfile) || null;
+    const dueCandidates = (dueRes.ok && Array.isArray(dueRes.data) ? dueRes.data : [])
+      .filter(t => resolveInstagramAccountProfile(t) === accountProfile);
 
-    if (dueTask) {
-      if (!igUserId || !igAccessToken) {
-        return res.status(200).json({
-          ok: true,
-          queued_task_waiting: dueTask.id,
-          warning: 'META_IG_USER_ID veya META_IG_ACCESS_TOKEN eksik; görev bekliyor.'
-        });
+    if (dueCandidates.length > 0 && (!igUserId || !igAccessToken)) {
+      return res.status(200).json({
+        ok: true,
+        queued_task_waiting: dueCandidates[0].id,
+        warning: 'META_IG_USER_ID veya META_IG_ACCESS_TOKEN eksik; görev bekliyor.'
+      });
+    }
+
+    const visibilityState = dueCandidates.length > 0
+      ? await fetchShowcaseVisibilityState().catch(() => null)
+      : null;
+    const hiddenSlugs = visibilityState?.hiddenSlugs || new Set();
+    const seenDeferredGridSlugs = new Set();
+    const seenHiddenSlugsCancelled = new Set();
+    let deferredRenderInfo = null;
+
+    for (const dueTask of dueCandidates) {
+      const targetSlug = (typeof dueTask.media_url === 'string' && dueTask.media_url.startsWith('auto_render_3post:'))
+        ? dueTask.media_url.split(':')[1]
+        : dueTask.product_slug;
+
+      if (targetSlug && hiddenSlugs.has(targetSlug)) {
+        if (!seenHiddenSlugsCancelled.has(targetSlug)) {
+          seenHiddenSlugsCancelled.add(targetSlug);
+          await sbRequest(`/rest/v1/social_publish_queue?platform=eq.instagram&product_slug=eq.${encodeURIComponent(targetSlug)}&status=eq.pending`, {
+            method: 'PATCH',
+            headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({
+              status: 'cancelled',
+              error_message: 'Ürün/koleksiyon vitrinden kaldırıldığı için yayın iptal edildi.',
+              updated_at: new Date().toISOString()
+            })
+          }).catch(() => {});
+        }
+        continue;
       }
 
       // ── 3'LÜ GRID KOLEKSİYON: ÜÇ GÖNDERİYİ AYNI ANDA (POST03 → POST02 → POST01) YAYINLA ──
       if (isInstagramGridTask(dueTask) && dueTask.product_slug) {
+        if (seenDeferredGridSlugs.has(dueTask.product_slug)) continue;
+
         const gridRes = await sbRequest(
           `/rest/v1/social_publish_queue?platform=eq.instagram&product_slug=eq.${encodeURIComponent(dueTask.product_slug)}&status=eq.pending&scheduled_for=lte.${encodeURIComponent(nowIso)}&limit=6`
         );
@@ -346,6 +391,7 @@ export default async function handler(req, res) {
         if (byPostKey.size === 3) {
           const orderedRows = ['post03', 'post02', 'post01'].map(k => byPostKey.get(k));
           const resolvedPosts = [];
+          let gridNeedsRender = false;
           for (const r of orderedRows) {
             const pk = resolveGridPostKey(r);
             let mUrl = r.media_url;
@@ -354,20 +400,29 @@ export default async function handler(req, res) {
             if (typeof mUrl === 'string' && mUrl.startsWith('auto_render_3post:')) {
               const cached = await resolveCached3PostMedia(dueTask.product_slug, pk);
               if (!cached?.post) {
+                seenDeferredGridSlugs.add(dueTask.product_slug);
                 await enqueueRenderRequest(dueTask.product_slug, 'due_grid_waiting_render');
-                return res.status(200).json({
-                  ok: true,
-                  deferred_for_render: true,
-                  product_slug: dueTask.product_slug,
-                  message: `3'lü grid render çıktısı bekleniyor (${dueTask.product_slug}:${pk}).`
-                });
+                if (!deferredRenderInfo) {
+                  deferredRenderInfo = {
+                    product_slug: dueTask.product_slug,
+                    message: `3'lü grid render çıktısı bekleniyor (${dueTask.product_slug}:${pk}).`
+                  };
+                }
+                gridNeedsRender = true;
+                break;
               }
               mUrl = cached.post.mediaUrlWithCover || cached.post.mediaUrl || cached.post.videoUrl;
-              if (!cap) cap = cached.post.caption;
-              if (!tags) tags = cached.post.hashtags;
+              cap = sanitizeNovaSocialText(cached.post.caption || cap || '');
+              tags = sanitizeNovaSocialText(cached.post.hashtags || tags || '').replace(/\s{2,}/g, ' ').trim();
+            } else {
+              cap = sanitizeNovaSocialText(cap || '');
+              tags = sanitizeNovaSocialText(tags || '').replace(/\s{2,}/g, ' ').trim();
             }
             resolvedPosts.push({ key: pk, row: r, contentType: r.content_type, mediaUrl: mUrl, caption: cap, hashtags: tags });
           }
+
+          // Hazır olmayan grid sıradaki Story veya hazır gönderileri bloke etmesin
+          if (gridNeedsRender) continue;
 
           const lockIds = orderedRows.map(r => r.id).join(',');
           const lockAll = await sbRequest(`/rest/v1/social_publish_queue?id=in.(${lockIds})&status=eq.pending`, {
@@ -405,6 +460,8 @@ export default async function handler(req, res) {
                 body: JSON.stringify({
                   status: 'published',
                   media_url: item.mediaUrl,
+                  caption: item.caption || item.row.caption || null,
+                  hashtags: item.hashtags || item.row.hashtags || null,
                   platform_post_id: String(rOut.postId),
                   platform_response: rOut.raw || {},
                   published_at: rOut.publishedAt || doneIso,
@@ -474,7 +531,7 @@ export default async function handler(req, res) {
         body: JSON.stringify({ status: 'processing', updated_at: nowIso })
       });
       if (!lockRes.ok || !Array.isArray(lockRes.data) || lockRes.data.length === 0) {
-        return res.status(200).json({ ok: true, skipped: true, reason: 'TASK_ALREADY_CLAIMED', task_id: dueTask.id });
+        continue;
       }
 
       try {
@@ -560,13 +617,14 @@ export default async function handler(req, res) {
               updated_at: new Date().toISOString()
             })
           }).catch(() => {});
-          return res.status(200).json({
-            ok: true,
-            deferred_for_render: true,
-            task_id: dueTask.id,
-            product_slug: dueTask.product_slug,
-            message: pubErr.message
-          });
+          if (!deferredRenderInfo) {
+            deferredRenderInfo = {
+              task_id: dueTask.id,
+              product_slug: dueTask.product_slug,
+              message: pubErr.message
+            };
+          }
+          continue;
         }
         await sbRequest(`/rest/v1/social_publish_queue?id=eq.${dueTask.id}`, {
           method: 'PATCH',
@@ -580,6 +638,14 @@ export default async function handler(req, res) {
         await captureSentryException(pubErr, { tags: { module: 'instagram-cron', product_slug: dueTask.product_slug } }).catch(() => {});
         return res.status(500).json({ ok: false, error: pubErr.message, task_id: dueTask.id });
       }
+    }
+
+    if (deferredRenderInfo) {
+      return res.status(200).json({
+        ok: true,
+        deferred_for_render: true,
+        ...deferredRenderInfo
+      });
     }
 
     // ── ADIM 2: GELECEK SAATE PLANLANMIŞ ANA AKIŞ GÖREVİ VARSA YENİ EKLEME (STORY HARİÇ) ───
@@ -669,7 +735,7 @@ export default async function handler(req, res) {
           contentType: 'REELS',
           slotLabel: `${t0}_IG_GRID_POST01`,
           post: c.post01 || null,
-          fallbackCaption: `🏡 ${baseTitle} — Özel Ölçü & Koleksiyon Sunumu.\n\nGlobal Kapak Mobilya | İstanbul`
+          fallbackCaption: `🏡 ${baseTitle} — Özel Ölçü & Koleksiyon Sunumu.\n\n📩 WhatsApp: 0 505 152 05 94 | @thenovafurniture`
         }
       ];
 
@@ -683,8 +749,8 @@ export default async function handler(req, res) {
         slot_label: td.slotLabel,
         product_slug: pickedSlug,
         media_url: (td.post && (td.post.mediaUrlWithCover || td.post.mediaUrl || td.post.videoUrl)) || `auto_render_3post:${pickedSlug}:${td.postKey}`,
-        caption: (td.post && td.post.caption) || td.fallbackCaption,
-        hashtags: (td.post && td.post.hashtags) || '#novafurniture #thenovafurniture #minimalistmobilya #globalkapakmobilya',
+        caption: sanitizeNovaSocialText((td.post && td.post.caption) || td.fallbackCaption),
+        hashtags: sanitizeNovaSocialText((td.post && td.post.hashtags) || '#novafurniture #thenovafurniture #minimalistmobilya #icmimari').replace(/\s{2,}/g, ' ').trim(),
         target_link: null,
         status: 'pending',
         idempotency_key: `instagram_${pickedSlug}_3grid_${td.postKey}_${targetDateStr}`.toLowerCase(),

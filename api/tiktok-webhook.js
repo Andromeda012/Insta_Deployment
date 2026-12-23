@@ -45,7 +45,7 @@ export default async function handler(req, res) {
         }
         return res.status(200).json({
             status: 'active',
-            webhook: 'Global Kapak Mobilya — TikTok 3-Stage Hybrid Comment & Business DM Webhook'
+            webhook: 'Nova Furniture — TikTok 3-Stage Hybrid Comment & Business DM Webhook'
         });
     }
 
