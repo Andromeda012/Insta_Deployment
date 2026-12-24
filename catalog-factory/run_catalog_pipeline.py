@@ -246,6 +246,7 @@ def main() -> int:
     )
     from scripts.build_catalog import (
         build_series_catalog_pdf,
+        load_active_layout,
         render_page1_preview_only,
         render_page1_textless_for_comfy,
     )
@@ -380,8 +381,9 @@ def main() -> int:
                     build_kitchen_precomposite(meta, series_out)
                 print("[Atlandı] Blender parça render'ları zaten mevcut.")
 
-        # 1.5 Sayfa 1 Stüdyo Kompozisyonu — Saf Blender Cycles (~315 DPI) + Deterministik 3B Sayfa & Nazik Cam İçi Gölge
+        # 1.5 Sayfa 1 Stüdyo Kompozisyonu — Saf Blender Cycles (~301 DPI / 27×26 cm) + Sağ-Üst Işığa Uyumlu Sol-Alt 3B Duvar Gölgesi
         # (ComfyUI Sayfa 1 ışıklandırması varsayılan olarak kapalıdır; tüm parçalar Blender'dan %100 özdeş çıkar)
+        active_bg_hex = str(load_active_layout(meta).get("background_color") or "#F5F4F0")
         if not args.only_pdf:
             if args.force or not page1_lit_png.exists():
                 if page1_comfy_relight:
@@ -396,9 +398,9 @@ def main() -> int:
                             prefer_lit_pieces=False,
                             target_px=print_target_px,
                         )
-                        apply_page1_3d_studio_shadows(raw_m, raw_a, page1_lit_png)
+                        apply_page1_3d_studio_shadows(raw_m, raw_a, page1_lit_png, bg_hex=active_bg_hex)
                 else:
-                    print(f"\n[Sayfa 1 — Saf Blender Cycles + 315 DPI 3B Gölge] ComfyUI olmadan doğrudan {print_target_px}px baskı katmanı hazırlanıyor...")
+                    print(f"\n[Sayfa 1 — Saf Blender Cycles + 27×26 cm 3B Duvar Gölgesi] ComfyUI olmadan doğrudan {print_target_px}px baskı katmanı hazırlanıyor...")
                     try:
                         raw_m, raw_a = render_page1_textless_for_comfy(
                             series_json,
@@ -406,7 +408,7 @@ def main() -> int:
                             prefer_lit_pieces=False,
                             target_px=print_target_px,
                         )
-                        apply_page1_3d_studio_shadows(raw_m, raw_a, page1_lit_png)
+                        apply_page1_3d_studio_shadows(raw_m, raw_a, page1_lit_png, bg_hex=active_bg_hex)
                         if not page1_comfy_upscale:
                             page1_print_png.unlink(missing_ok=True)
                     except Exception as s_exc:
@@ -528,7 +530,7 @@ def main() -> int:
         flat_pdf_dir.mkdir(parents=True, exist_ok=True)
         if pdf_path.exists():
             safe_code = re.sub(r'[\\/:*?"<>|,\s]+', "-", str(meta.get("model_code") or "")).strip("-")
-            flat_name = f"{meta['series_slug']}.pdf" if tpl_type in {"B1", "B2", "B3", "C2", "D1"} else f"{safe_code}_{meta['series_slug']}.pdf"
+            flat_name = f"{meta['series_slug']}.pdf" if tpl_type in {"B1", "B2", "B3", "C2", "D1", "E1"} else f"{safe_code}_{meta['series_slug']}.pdf"
             shutil.copyfile(pdf_path, flat_pdf_dir / flat_name)
 
         series_pdfs.append(pdf_path)

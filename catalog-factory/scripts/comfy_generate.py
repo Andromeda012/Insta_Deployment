@@ -1129,12 +1129,35 @@ def _detect_enclosed_glass_holes(alpha_img: Image.Image) -> np.ndarray:
     return hole_mask[..., None]
 
 
+def _shift_alpha_no_wrap(alpha_img: Image.Image, dx: float, dy: float) -> Image.Image:
+    """Alpha kanalını kenarlardan sarma (wrap-around) yapmadan tam piksel kaydırır."""
+    w, h = alpha_img.size
+    canvas = Image.new("L", (w, h), 0)
+    canvas.paste(alpha_img, (int(round(dx)), int(round(dy))))
+    return canvas
+
+
+def _parse_hex_rgb_float(bg_hex: str | None, fallback: tuple[float, float, float] = (245.0, 244.0, 240.0)) -> np.ndarray:
+    hx = str(bg_hex or "").strip().lstrip("#")
+    if len(hx) == 6:
+        try:
+            return np.array(
+                [[[float(int(hx[0:2], 16)), float(int(hx[2:4], 16)), float(int(hx[4:6], 16))]]],
+                dtype=np.float32,
+            )
+        except Exception:
+            pass
+    return np.array([[[fallback[0], fallback[1], fallback[2]]]], dtype=np.float32)
+
+
 def apply_page1_3d_studio_shadows(
     raw_models_path: Path,
     alpha_mask_path: Path,
     out_lit_path: Path,
+    bg_hex: str = "#F5F4F0",
 ) -> Path:
-    """Yazısız Sayfa 1'e 3 katmanlı fiziksel 3B arka düşme gölgesi ve camlı kapak iç çerçeve gölgesi ekler."""
+    """Yazısız Sayfa 1'e sağ-üst stüdyo ışığına uyumlu sol-alt yönlü 4 katmanlı mimari 3B duvar gölgesi
+    ve camlı kapak iç çerçeve gölgesi ekler (ışık alan üst/sağ kenarlarda sıfır koyu hale)."""
     alpha_rgba_pil = Image.open(alpha_mask_path).convert("RGBA")
     raw_pil = Image.open(raw_models_path).convert("RGB")
     if alpha_rgba_pil.size != raw_pil.size:
@@ -1149,72 +1172,86 @@ def apply_page1_3d_studio_shadows(
     px_unit = max(1.0, w / 1000.0)
     hole_mask = _detect_enclosed_glass_holes(alpha_img)
     outer_mask = 1.0 - hole_mask
-    # Saf nötr stüdyo gölge tonu (maviye kaçmayan temiz kağıt gölgesi)
-    shadow_tone = np.array([[[28.0, 30.0, 34.0]]], dtype=np.float32)
+    paper_rgb = _parse_hex_rgb_float(bg_hex, fallback=(245.0, 244.0, 240.0))
+    # Sıcak mimari kağıt üzerinde doğal nötr stüdyo gölge tonu
+    shadow_tone = np.array([[[34.0, 32.0, 28.0]]], dtype=np.float32)
 
-    # 1. Dış Sayfa (#FFFFFF) — 3 Katmanlı Fiziksel 3B Stüdyo Gölgesi
-    ao_edge = (np.asarray(alpha_img.filter(ImageFilter.GaussianBlur(radius=2.0 * px_unit)), dtype=np.float32) / 255.0) * 0.045
+    # 1. Dış Sayfa (#F5F4F0) — Sağ-Üst Ana Işığa Uyumlu Sol-Alt (-X, +Y) Yönlü 3B Duvar Düşme Gölgesi
+    # (Merkezli AO yok: üst ve sağ ışık alan kenarlar %100 temiz kalır, kapak duvardan gerçek 3B ayrışır)
+    t0_micro = (
+        np.asarray(
+            _shift_alpha_no_wrap(alpha_img, -1.3 * px_unit, 1.4 * px_unit).filter(
+                ImageFilter.GaussianBlur(radius=1.4 * px_unit)
+            ),
+            dtype=np.float32,
+        )
+        / 255.0
+    ) * 0.155
     t1_contact = (
         np.asarray(
-            ImageChops.offset(alpha_img, int(round(2.0 * px_unit)), int(round(2.8 * px_unit))).filter(
-                ImageFilter.GaussianBlur(radius=2.4 * px_unit)
+            _shift_alpha_no_wrap(alpha_img, -4.2 * px_unit, 4.6 * px_unit).filter(
+                ImageFilter.GaussianBlur(radius=3.5 * px_unit)
             ),
             dtype=np.float32,
         )
         / 255.0
-    ) * 0.22
+    ) * 0.215
     t2_mid = (
         np.asarray(
-            ImageChops.offset(alpha_img, int(round(7.5 * px_unit)), int(round(10.0 * px_unit))).filter(
-                ImageFilter.GaussianBlur(radius=9.0 * px_unit)
+            _shift_alpha_no_wrap(alpha_img, -11.2 * px_unit, 12.2 * px_unit).filter(
+                ImageFilter.GaussianBlur(radius=10.2 * px_unit)
             ),
             dtype=np.float32,
         )
         / 255.0
-    ) * 0.145
+    ) * 0.165
     t3_penumbra = (
         np.asarray(
-            ImageChops.offset(alpha_img, int(round(14.0 * px_unit)), int(round(18.5 * px_unit))).filter(
-                ImageFilter.GaussianBlur(radius=20.0 * px_unit)
+            _shift_alpha_no_wrap(alpha_img, -20.5 * px_unit, 22.5 * px_unit).filter(
+                ImageFilter.GaussianBlur(radius=21.5 * px_unit)
             ),
             dtype=np.float32,
         )
         / 255.0
-    ) * 0.075
+    ) * 0.085
 
     outer_sh = np.clip(
-        1.0 - (1.0 - ao_edge) * (1.0 - t1_contact) * (1.0 - t2_mid) * (1.0 - t3_penumbra),
+        1.0 - (1.0 - t0_micro) * (1.0 - t1_contact) * (1.0 - t2_mid) * (1.0 - t3_penumbra),
         0.0,
-        0.32,
+        0.38,
     )[..., None]
-    outer_sh = np.where(outer_sh < 0.004, 0.0, outer_sh)
-    outer_bg = 255.0 * (1.0 - outer_sh) + shadow_tone * outer_sh
+    outer_sh = np.where(outer_sh < 0.003, 0.0, outer_sh)
+    outer_bg = paper_rgb * (1.0 - outer_sh) + shadow_tone * outer_sh
 
-    # 2. Camlı Kapak Boşluk İçi — Saf Beyaz Kağıt Zemin + Yalnızca Çok Hafif Nötr 18mm İç Çerçeve Düşme Gölgesi
-    # (Yapay mavi cam tonu ve diyagonal parlama şeridi kaldırıldı)
+    # 2. Camlı Kapak Boşluk İçi — Sıcak Kağıt Zemini + Sol-Alta Düşen 18mm İç Çerçeve Gölgesi + Hafif Nötr Cam Yansıması
     if np.any(hole_mask > 0.01):
         in_tight = (
             np.asarray(
-                ImageChops.offset(alpha_img, int(round(2.0 * px_unit)), int(round(2.8 * px_unit))).filter(
-                    ImageFilter.GaussianBlur(radius=2.4 * px_unit)
+                _shift_alpha_no_wrap(alpha_img, -2.5 * px_unit, 2.8 * px_unit).filter(
+                    ImageFilter.GaussianBlur(radius=2.3 * px_unit)
                 ),
                 dtype=np.float32,
             )
             / 255.0
-        ) * 0.15
+        ) * 0.165
         in_depth = (
             np.asarray(
-                ImageChops.offset(alpha_img, int(round(6.0 * px_unit)), int(round(8.2 * px_unit))).filter(
+                _shift_alpha_no_wrap(alpha_img, -7.2 * px_unit, 8.0 * px_unit).filter(
                     ImageFilter.GaussianBlur(radius=7.5 * px_unit)
                 ),
                 dtype=np.float32,
             )
             / 255.0
-        ) * 0.08
-        in_ao = (np.asarray(alpha_img.filter(ImageFilter.GaussianBlur(radius=3.8 * px_unit)), dtype=np.float32) / 255.0) * 0.035
-        hole_sh = np.clip(1.0 - (1.0 - in_tight) * (1.0 - in_depth) * (1.0 - in_ao), 0.0, 0.21)[..., None]
-        hole_sh = np.where(hole_sh < 0.004, 0.0, hole_sh)
-        hole_bg = 255.0 * (1.0 - hole_sh) + shadow_tone * hole_sh
+        ) * 0.095
+        hole_sh = np.clip(1.0 - (1.0 - in_tight) * (1.0 - in_depth), 0.0, 0.24)[..., None]
+        hole_sh = np.where(hole_sh < 0.003, 0.0, hole_sh)
+        # Mavi ton olmadan çok hafif (%3.2) diyagonal şeffaf cam yansıma bandı
+        xs_lin = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+        ys_lin = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+        diag = xs_lin * 0.58 + ys_lin * 0.42
+        glass_sheen = (np.exp(-((diag - 0.46) ** 2) / 0.018) * 0.034)[..., None]
+        glass_base = paper_rgb * (1.0 - glass_sheen) + 255.0 * glass_sheen
+        hole_bg = glass_base * (1.0 - hole_sh) + shadow_tone * hole_sh
         bg_final = outer_bg * outer_mask + hole_bg * hole_mask
     else:
         bg_final = outer_bg

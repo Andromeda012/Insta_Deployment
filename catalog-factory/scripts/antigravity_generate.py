@@ -676,7 +676,7 @@ def build_antigravity_scene_prompt(
             f"Re-verify before finalizing: zero split tall doors and zero off-catalog door/drawer proportions anywhere in the image."
         )
         scene_goal = (
-            f"Generate ONE brand-new 1:1 square ultra-photorealistic {room_hero_desc} COMPLETELY FROM SCRATCH. "
+            f"Generate ONE brand-new 27:26 near-square horizontal catalog page (270x260 mm) ultra-photorealistic {room_hero_desc} COMPLETELY FROM SCRATCH. "
             f"{camera_rule} {island_rule} {atmosphere_rule} "
             f"Base architectural mood: {mood_desc} "
             f"{custom_dir_rule} "
@@ -684,7 +684,7 @@ def build_antigravity_scene_prompt(
             f"{fidelity_law} "
             f"{glazed_rule} {tall_rule} {drawer_rule} Handles: {handle_desc}."
         )
-        aspect_hint = "exact 1:1 square aspect ratio (>=1024x1024)"
+        aspect_hint = "27:26 near-square slightly wider horizontal catalog format (270x260 mm, >=1024px)"
 
     target_fwd = str(out_kitchen_path.resolve()).replace("\\", "/")
     visualizer_role = "luxury bedroom & wardrobe catalog hero photograph" if is_bedroom else "luxury kitchen catalog hero photograph"

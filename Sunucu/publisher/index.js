@@ -50,8 +50,11 @@ import {
   NOVA_SOCIAL_PHONE,
   NOVA_SOCIAL_WHATSAPP_URL,
   buildCatalogEntities,
+  buildCollectionPostCaption,
+  buildHashtags,
   isEntityShowcaseVisible,
   produceCollectionThreePostCampaign,
+  resolveFfmpegBinary,
   sanitizeNovaSocialText
 } from './collection-format-engine.js';
 import {
@@ -118,10 +121,11 @@ async function heartbeatLockExtension(taskId, extraSeconds = 120) {
 }
 
 // ── YOUTUBE SHORTS VİDEO HAZIRLAMA YARDIMCISI (MP4 DOĞRULAMA & PNG->MP4) ─────
-const DEFAULT_YT_MP4_FALLBACK = 'https://cdn.globalkapakmobilya.com/instagram/reels-1793379608273-qhjj.mp4';
-
 async function prepareYouTubeVideoBuffer(mediaUrl, taskId) {
-  const cleanUrl = String(mediaUrl || '').trim();
+  const rawUrl = String(mediaUrl || '').split('#')[0].trim();
+  const cleanUrl = rawUrl.startsWith('/r2/')
+    ? `https://cdn.globalkapakmobilya.com/${rawUrl.slice(4)}`
+    : rawUrl;
   const isDirectVideo = /\.(mp4|mov)(\?.*)?$/i.test(cleanUrl);
 
   if (isDirectVideo) {
@@ -130,9 +134,11 @@ async function prepareYouTubeVideoBuffer(mediaUrl, taskId) {
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length > 1000) return { buffer: buf, source: 'direct_video_url' };
     }
+    throw new Error(`YouTube MP4 video indirilemedi (${cleanUrl || 'boş URL'} -> HTTP ${res.status})`);
   }
 
-  // Görsel URL (1080x1920 Story/Shorts PNG) ise ffmpeg ile 10 sn 9:16 H.264 MP4 videoya dönüştür
+  // Görsel URL (1080x1920 Story/Shorts PNG) ise ffmpeg-static/ffmpeg ile 10 sn 9:16 H.264 MP4 videoya dönüştür
+  let conversionError = null;
   if (cleanUrl && /^https?:\/\//i.test(cleanUrl)) {
     const tmpDir = os.tmpdir();
     const imgPath = path.join(tmpDir, `yt_in_${taskId}_${Date.now()}.png`);
@@ -142,7 +148,8 @@ async function prepareYouTubeVideoBuffer(mediaUrl, taskId) {
       if (imgRes.ok) {
         const imgBuf = Buffer.from(await imgRes.arrayBuffer());
         fs.writeFileSync(imgPath, imgBuf);
-        execFileSync('ffmpeg', [
+        const ffmpegBin = resolveFfmpegBinary();
+        execFileSync(ffmpegBin, [
           '-y',
           '-loop', '1',
           '-i', imgPath,
@@ -158,7 +165,7 @@ async function prepareYouTubeVideoBuffer(mediaUrl, taskId) {
           '-shortest',
           '-movflags', '+faststart',
           mp4Path
-        ], { stdio: 'ignore', timeout: 30000 });
+        ], { stdio: 'ignore', timeout: 45000 });
 
         if (fs.existsSync(mp4Path)) {
           const outBuf = fs.readFileSync(mp4Path);
@@ -166,25 +173,27 @@ async function prepareYouTubeVideoBuffer(mediaUrl, taskId) {
             return { buffer: outBuf, source: 'ffmpeg_rendered_from_story_png' };
           }
         }
+      } else {
+        conversionError = `HTTP ${imgRes.status}`;
       }
-    } catch (_) {
-      // ffmpeg mevcut değilse veya dönüştürme başarısızsa doğrulanmış MP4 fallback'e geç
+    } catch (err) {
+      conversionError = err.message;
     } finally {
       try { if (fs.existsSync(imgPath)) fs.unlinkSync(imgPath); } catch (_) {}
       try { if (fs.existsSync(mp4Path)) fs.unlinkSync(mp4Path); } catch (_) {}
     }
   }
 
-  const fallbackUrl = process.env.YOUTUBE_DEFAULT_MP4_URL || DEFAULT_YT_MP4_FALLBACK;
-  const fbRes = await fetch(fallbackUrl);
-  if (!fbRes.ok) {
-    throw new Error(`YouTube video kaynağı indirilemedi (HTTP ${fbRes.status})`);
+  const explicitEnvFallback = String(process.env.YOUTUBE_DEFAULT_MP4_URL || '').trim();
+  if (explicitEnvFallback) {
+    const fbRes = await fetch(explicitEnvFallback);
+    if (fbRes.ok) {
+      const fbBuf = Buffer.from(await fbRes.arrayBuffer());
+      if (fbBuf.length > 1000) return { buffer: fbBuf, source: 'env_fallback_mp4' };
+    }
   }
-  const fbBuf = Buffer.from(await fbRes.arrayBuffer());
-  if (fbBuf.length < 1000) {
-    throw new Error('YouTube video dosyası geçersiz veya boş.');
-  }
-  return { buffer: fbBuf, source: 'verified_mp4_fallback' };
+
+  throw new Error(`YouTube video kaynağı hazırlanamadı (URL: ${cleanUrl || 'yok'}${conversionError ? ` | Detay: ${sanitize(conversionError)}` : ''}). Eski ürün yedek videosu devre dışı.`);
 }
 
 async function loadVisibleShowcaseEntities() {
@@ -254,9 +263,17 @@ async function executePublish(task) {
     if (!entity) throw new Error(`Vitrindeki katalogda "${targetSlug}" koleksiyonu bulunamadı.`);
     const campaign = await produceCollectionThreePostCampaign({ supabase, entity, log: console.log });
     const chosenPost = campaign[postKey] || campaign.post02;
-    media_url = chosenPost.mediaUrlWithCover || chosenPost.mediaUrl || chosenPost.videoUrl;
-    if (chosenPost.caption) caption = chosenPost.caption;
-    if (chosenPost.hashtags) hashtags = chosenPost.hashtags;
+    const platLower = String(platform || '').toLowerCase();
+    media_url = (platLower === 'youtube' || platLower === 'facebook')
+      ? (chosenPost.videoUrl || chosenPost.mediaUrl || chosenPost.mediaUrlWithCover)
+      : (chosenPost.mediaUrlWithCover || chosenPost.mediaUrl || chosenPost.videoUrl);
+    if (chosenPost.postIndex) {
+      caption = buildCollectionPostCaption(entity, chosenPost.postIndex, platLower, campaign.focalPlan || entity.aiFocalPlan || null);
+      hashtags = buildHashtags(entity, platLower, campaign.focalPlan || entity.aiFocalPlan || null);
+    } else {
+      if (chosenPost.caption) caption = chosenPost.caption;
+      if (chosenPost.hashtags) hashtags = chosenPost.hashtags;
+    }
   }
 
   caption = sanitizeNovaSocialText(caption || '');
@@ -526,10 +543,11 @@ async function executePublish(task) {
         throw new Error('Meta Facebook ortam değişkenleri (META_PAGE_ID, META_PAGE_ACCESS_TOKEN) eksik!');
       }
 
+      const cleanFbMediaUrl = String(media_url || '').split('#cover=')[0].trim();
       const isStory = content_type === 'FB_STORIES' || content_type === 'STORIES';
       if (isStory) {
         const upParams = new URLSearchParams({
-          url: media_url,
+          url: cleanFbMediaUrl,
           published: 'false',
           access_token: pageAccessToken
         });
@@ -561,7 +579,6 @@ async function executePublish(task) {
         return { status: 'published', platformPostId: stData.post_id || upData.id, rawResponse: stData };
       }
 
-      const cleanFbMediaUrl = String(media_url || '').split('#cover=')[0].trim();
       if (content_type === 'FB_REELS' || content_type === 'VIDEO_REELS' || content_type === 'REELS' || /\.(mp4|mov)(\?.*)?$/i.test(cleanFbMediaUrl)) {
         const vidParams = new URLSearchParams({
           file_url: cleanFbMediaUrl,
@@ -625,7 +642,7 @@ async function executePublish(task) {
 
       // Standart Tekil Fotoğraf Gönderisi
       const photoParams = new URLSearchParams({
-        url: media_url,
+        url: cleanFbMediaUrl,
         message: fullCaption,
         access_token: pageAccessToken
       });

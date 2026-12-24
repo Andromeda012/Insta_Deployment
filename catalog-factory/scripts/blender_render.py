@@ -1279,9 +1279,10 @@ def _build_studio_hdri_world(scene: bpy.types.Scene) -> None:
 
         # Çift Bölgeli Stüdyo HDRI Kubbesi:
         # - Ön yarıküre kontrollü ve sade (0.36) -> mat CNC kabartma gölgelerini soldurmaz, net 3B derinlik bırakır
+        # - Sağ-üst hafif yansıtıcı panel -> sağ-üst ana ışık yönüyle uyumlu doğal mat yüzey geçişi
         # - Arka yarıküre (+Y) parlak beyaz yansıtıcı (+0.95) -> ön yüzü hiç soldurmadan yalnızca camlı kapakların 18mm iç duvarlarını aydınlatır!
         acc = (0.36, 0.36, 0.36)
-        acc = add_studio_panel(acc, (0.55, -0.75, -0.35), 0.10, 0.92, (1.0, 1.0, 1.0), 0.16)
+        acc = add_studio_panel(acc, (0.62, -0.72, 0.35), 0.10, 0.92, (1.0, 1.0, 1.0), 0.16)
         acc = add_studio_panel(acc, (0.0, 1.0, 0.0), 0.0, 0.85, (1.0, 1.0, 1.0), 0.95)
 
         bg_light = wnt.nodes.new("ShaderNodeBackground")
@@ -1321,28 +1322,35 @@ def _configure_color_management(scene: bpy.types.Scene, look_name: str = "None",
 def _ensure_scale_invariant_studio_rig() -> None:
     """Ölçekten tamamen bağımsız (sıfır mesafe düşümlü) geniş açılı stüdyo softbox ışık rigi kurar.
     200mm çekmece, 600mm standart/camlı ve 1800mm boy kapak her milimetrede %100 özdeş ışık ve kontrast alır."""
-    # Eski AREA ışıkları kalmışsa temizle
-    for old_name in ("Area_Key_Grazing_UpperLeft", "Area_Rim_Grazing_Right", "Area_Fill_BottomRight"):
+    # Eski ışık objeleri kalmışsa temizle
+    for old_name in (
+        "Area_Key_Grazing_UpperLeft",
+        "Area_Rim_Grazing_Right",
+        "Area_Fill_BottomRight",
+        "Studio_Softbox_Key_UpperLeft",
+        "Studio_Softbox_Fill_LowerRight",
+    ):
         old_obj = bpy.data.objects.get(old_name)
         if old_obj is not None:
             bpy.data.objects.remove(old_obj, do_unlink=True)
 
     origin = Vector((0.0, 0.0, 0.0))
     specs = (
-        # 1. Güçlü & Net Yönlü Mat Kabartma Ana Softbox'ı (Sol-Üst ~65° açı, 13° net-yumuşak gölge penumbrası, nötr 5500K beyaz)
-        # Mat Soft Touch yüzeyde plastik parlama yaratmadan tüm CNC kademelerini ve ince çiçek/kıvrım oymalarını belirgin 3B oyar
+        # 1. Güçlü & Net Yönlü Mat Kabartma Ana Softbox'ı (Sağ-Üst ~65° açı, 11.8° net-yumuşak gölge penumbrası, nötr 5500K beyaz)
+        # Referans katalog estetiğine birebir uyumlu: sağ-üstten gelen yönlü stüdyo ışığı CNC kademelerini net 3B oyar,
+        # kapak gölgesini doğal olarak sol-alta düşürür ve mat Soft Touch dokuyu parlamadan korur.
         (
-            "Studio_Softbox_Key_UpperLeft",
-            Vector((-0.80, -0.46, 0.58)),
-            6.80,
-            13.0,
+            "Studio_Softbox_Key_UpperRight",
+            Vector((0.80, -0.46, 0.58)),
+            6.85,
+            11.8,
             (1.0, 1.0, 1.0),
         ),
-        # 2. Kontrollü Karşı Dolgu (Sağ-Alt-Ön, 55° geniş yayılım -> gölgeyi soldurmadan renkli tutar, cam iç duvarını destekler)
+        # 2. Kontrollü Karşı Dolgu (Sol-Alt-Ön, 55° geniş yayılım -> gölgeyi soldurmadan renkli tutar, cam iç duvarını destekler)
         (
-            "Studio_Softbox_Fill_LowerRight",
-            Vector((0.78, -0.50, -0.58)),
-            0.75,
+            "Studio_Softbox_Fill_LowerLeft",
+            Vector((-0.78, -0.50, -0.58)),
+            0.72,
             55.0,
             (1.0, 1.0, 1.0),
         ),
@@ -1515,7 +1523,9 @@ def prepare_and_render_variation_items(
     _clear_lights_and_cameras()
     _setup_studio_lights_and_world(scene, samples=samples, transparent_bg=True)
 
-    lens_val = max(50.0, min(200.0, float(lens_mm or 135.0)))
+    tpl_code_upper = str(meta.get("template_type") or "").strip().upper()
+    is_angled_e1 = tpl_code_upper in {"E", "E1"}
+    lens_val = 85.0 if is_angled_e1 else max(50.0, min(200.0, float(lens_mm or 135.0)))
     cam_data = bpy.data.cameras.new("PieceTelephotoCam")
     cam_data.type = "PERSP"
     cam_data.lens = lens_val
@@ -1549,15 +1559,28 @@ def prepare_and_render_variation_items(
         bmin, bmax = world_bounds(obj)
         bw = max(0.02, float(bmax.x - bmin.x))
         bh = max(0.02, float(bmax.z - bmin.z))
+        bd = max(0.014, float(bmax.y - bmin.y))
         cx = float(bmin.x + bmax.x) * 0.5
+        cy = float(bmin.y + bmax.y) * 0.5
         cz = float(bmin.z + bmax.z) * 0.5
         front_y = float(bmin.y)
 
-        # Sıkı temiz kenar payı (%1.2) -> yan ölçü çizgileri doğrudan kapağa hizalanır
-        pad_x = bw * 0.012
-        pad_z = bh * 0.012
-        view_w = bw + 2.0 * pad_x
-        view_h = bh + 2.0 * pad_z
+        if is_angled_e1:
+            # Şablon E1 (15'li Standart Kapak): Hafif sağdan (~18.5°) 3B showroom perspektif açısı
+            yaw_rad = math.radians(18.5)
+            pitch_rad = math.radians(1.8)
+            bw_proj = bw * math.cos(yaw_rad) + bd * math.sin(yaw_rad)
+            bh_proj = bh * math.cos(pitch_rad) + bd * math.sin(pitch_rad)
+            pad_x = bw_proj * 0.065
+            pad_z = bh_proj * 0.055
+            view_w = bw_proj + 2.0 * pad_x
+            view_h = bh_proj + 2.0 * pad_z
+        else:
+            # Sıkı temiz kenar payı (%1.2) -> yan ölçü çizgileri doğrudan kapağa hizalanır
+            pad_x = bw * 0.012
+            pad_z = bh * 0.012
+            view_w = bw + 2.0 * pad_x
+            view_h = bh + 2.0 * pad_z
 
         if view_w >= view_h:
             res_w = max_px_val
@@ -1575,10 +1598,21 @@ def prepare_and_render_variation_items(
             sensor_h_eff = 36.0
             sensor_w_eff = 36.0 * (res_w / res_h)
 
-        # 135mm uzun telefoto kamera mesafesi: perspektif taşmasını en aza indirip camlı iç duvarı zarif 3B gösterir
-        cam_dist = max(view_w * (lens_val / sensor_w_eff), view_h * (lens_val / sensor_h_eff)) * 1.004
-        cam_obj.location = (cx, front_y - cam_dist, cz)
-        cam_obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
+        if is_angled_e1:
+            cam_dist = max(view_w * (lens_val / sensor_w_eff), view_h * (lens_val / sensor_h_eff)) * 1.035
+            target_pt = Vector((cx, cy, cz))
+            cam_loc = Vector((
+                cx + cam_dist * math.sin(yaw_rad) * math.cos(pitch_rad),
+                cy - cam_dist * math.cos(yaw_rad) * math.cos(pitch_rad),
+                cz + cam_dist * math.sin(pitch_rad),
+            ))
+            cam_obj.location = cam_loc
+            cam_obj.rotation_euler = (target_pt - cam_loc).to_track_quat("-Z", "Y").to_euler()
+        else:
+            # 135mm uzun telefoto kamera mesafesi: perspektif taşmasını en aza indirip camlı iç duvarı zarif 3B gösterir
+            cam_dist = max(view_w * (lens_val / sensor_w_eff), view_h * (lens_val / sensor_h_eff)) * 1.004
+            cam_obj.location = (cx, front_y - cam_dist, cz)
+            cam_obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
 
         scene.render.resolution_x = res_w
         scene.render.resolution_y = res_h

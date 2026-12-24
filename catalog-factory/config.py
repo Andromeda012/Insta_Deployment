@@ -15,14 +15,16 @@ ASSETS_DIR = BASE_DIR / "assets"
 LOGO_PATH = ASSETS_DIR / "logo.png"
 
 MERGED_PDF_NAME = "Global_Kapak_Katalog_2026.pdf"
-BRAND_NAME = "GLOBAL KAPAK ve MOBİLYA"
-FOOTER_DISCLAIMER = "Bütün modellerimize lake ve membran uygulanmaktadır."
+BRAND_NAME = "GLOBAL KAPAK VE MOBİLYA"
+FOOTER_DISCLAIMER = "Tüm modellerimize lake ve membran uygulanabilmektedir."
 
-# Kare katalog formatı (210mm x 210mm = 1:1 Baskı & Dijital Standart)
+# Katalog baskı & dijital formatı (27 cm genişlik × 26 cm yükseklik = 270×260 mm, 27:26 oran)
 CATALOG_PAGE_MM = {
-    "width": 210.0,
-    "height": 210.0,
-    "px_at_96dpi": 794,
+    "width": 270.0,
+    "height": 260.0,
+    "px_w_at_96dpi": 1020,
+    "px_h_at_96dpi": 983,
+    "px_at_96dpi": 1020,
 }
 
 # Varsayılan katalog görsel kimliği (klasörde meta.json yoksa otomatik kullanılır)
@@ -46,8 +48,8 @@ VARIATION_SPECS = {
         "width_mm": 400.0,
         "height_mm": 600.0,
         "depth_mm": 18.0,
-        "tr_label": "Kapak",
-        "en_label": "Cover",
+        "tr_label": "Standart Kapak",
+        "en_label": "Standard Door",
         "room_slot_role": "standart_kapak",
         "is_glazed": False,
     },
@@ -55,8 +57,8 @@ VARIATION_SPECS = {
         "width_mm": 400.0,
         "height_mm": 600.0,
         "depth_mm": 18.0,
-        "tr_label": "Kapak",
-        "en_label": "Cover",
+        "tr_label": "Standart Kapak",
+        "en_label": "Standard Door",
         "room_slot_role": "standart_kapak",
         "is_glazed": False,
     },
@@ -65,7 +67,7 @@ VARIATION_SPECS = {
         "height_mm": 1800.0,
         "depth_mm": 18.0,
         "tr_label": "Boy Kapak",
-        "en_label": "Full Size Cover",
+        "en_label": "Full-Size Door",
         "room_slot_role": "boy_kapak",
         "is_glazed": False,
     },
@@ -74,7 +76,7 @@ VARIATION_SPECS = {
         "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "Camlı Kapak",
-        "en_label": "Glazed Cover",
+        "en_label": "Glazed Door",
         "room_slot_role": "camli_kapak",
         "is_glazed": True,
     },
@@ -83,7 +85,7 @@ VARIATION_SPECS = {
         "height_mm": 600.0,
         "depth_mm": 18.0,
         "tr_label": "Camlı Kapak",
-        "en_label": "Glazed Cover",
+        "en_label": "Glazed Door",
         "room_slot_role": "camli_kapak",
         "is_glazed": True,
     },
@@ -91,8 +93,8 @@ VARIATION_SPECS = {
         "width_mm": 400.0,
         "height_mm": 600.0,
         "depth_mm": 18.0,
-        "tr_label": "4 Kare Cam",
-        "en_label": "4-Pane Glazed",
+        "tr_label": "Camlı Kapak",
+        "en_label": "Glazed Door",
         "room_slot_role": "camli_kapak",
         "is_glazed": True,
     },
@@ -100,8 +102,8 @@ VARIATION_SPECS = {
         "width_mm": 400.0,
         "height_mm": 600.0,
         "depth_mm": 18.0,
-        "tr_label": "6 Kare Cam",
-        "en_label": "6-Pane Glazed",
+        "tr_label": "Camlı Kapak",
+        "en_label": "Glazed Door",
         "room_slot_role": "camli_kapak",
         "is_glazed": True,
     },
@@ -109,8 +111,8 @@ VARIATION_SPECS = {
         "width_mm": 400.0,
         "height_mm": 600.0,
         "depth_mm": 18.0,
-        "tr_label": "8 Kare Cam",
-        "en_label": "8-Pane Glazed",
+        "tr_label": "Camlı Kapak",
+        "en_label": "Glazed Door",
         "room_slot_role": "camli_kapak",
         "is_glazed": True,
     },
@@ -137,7 +139,7 @@ VARIATION_SPECS = {
         "height_mm": 200.0,
         "depth_mm": 18.0,
         "tr_label": "Çekmece",
-        "en_label": "Drawer",
+        "en_label": "Drawer Front",
         "room_slot_role": "cekmece",
         "is_glazed": False,
     },
@@ -146,7 +148,7 @@ VARIATION_SPECS = {
         "height_mm": 200.0,
         "depth_mm": 18.0,
         "tr_label": "Dar Çekmece",
-        "en_label": "Drawer",
+        "en_label": "Drawer Front",
         "room_slot_role": "cekmece",
         "is_glazed": False,
     },
@@ -188,8 +190,8 @@ VARIATION_SPECS = {
     },
 }
 
-TEMPLATE_TYPES = ("A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "D1", "D2")
-TEMPLATE_TYPE_ALIASES = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}
+TEMPLATE_TYPES = ("A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "D1", "D2", "E1")
+TEMPLATE_TYPE_ALIASES = {"A": "A1", "B": "B1", "C": "C1", "D": "D1", "E": "E1"}
 TEMPLATE_A_FAMILY = {"A", "A1", "A2", "A3"}
 TEMPLATE_SHOWROOM_SCENES = {"A1", "A2", "C1"}
 SERIES_NAME_OPTIONS = ("Standart Seri", "Country Seri", "Tarama Seri", "Özel Seri")
@@ -347,8 +349,8 @@ COMFY_PRINT_ENHANCE_CONFIG = {
     "relight_cfg": float(os.environ.get("COMFY_RELIGHT_CFG", "2.2")),
     "kitchen_refine_denoise": float(os.environ.get("COMFY_KITCHEN_REFINE_DENOISE", "0.14")),
     "kitchen_refine_steps": int(os.environ.get("COMFY_KITCHEN_REFINE_STEPS", "12")),
-    # 210x210 mm kare katalog için 2600x2600 px = ~314.5 DPI (300-325 DPI baskı standardı)
-    "print_target_px": int(os.environ.get("COMFY_PRINT_TARGET_PX", "2600")),
+    # 270x260 mm katalog için 3200x3081 px = ~301 DPI (300-325 DPI baskı standardı)
+    "print_target_px": int(os.environ.get("COMFY_PRINT_TARGET_PX", "3200")),
     "pdf_kitchen_jpeg_quality": int(os.environ.get("CATALOG_PDF_KITCHEN_JPEG_Q", "95")),
     "pdf_page1_jpeg_quality": int(os.environ.get("CATALOG_PDF_PAGE1_JPEG_Q", "0")),
     "upscale_model_candidates": [

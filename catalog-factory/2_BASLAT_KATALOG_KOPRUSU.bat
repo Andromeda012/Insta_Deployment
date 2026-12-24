@@ -92,6 +92,9 @@ if not exist "%FACTORY_DIR%..\.git" (
     "templates\layouts\b_4lu_model_grid.json"
     "templates\layouts\c_davlumbaz_odak.json"
     "templates\layouts\d_teknik_aksesuar_grid.json"
+    "assets\fonts\dancing-script.css"
+    "assets\fonts\dancing-script-latin-ext-normal-600.woff2"
+    "assets\fonts\dancing-script-latin-normal-600.woff2"
   ) do (
     set "REL_F=%%~F"
     set "URL_F=!REL_F:\=/!"

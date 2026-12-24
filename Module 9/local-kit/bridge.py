@@ -1068,7 +1068,7 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
             try:
                 mjson = json.loads(cand_meta.read_text(encoding="utf-8-sig"))
                 raw_t = str(mjson.get("template_type") or "A1").strip().upper()
-                tpl_type = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}.get(raw_t, raw_t)
+                tpl_type = {"A": "A1", "B": "B1", "C": "C1", "D": "D1", "E": "E1"}.get(raw_t, raw_t)
                 model_code = str(mjson.get("model_code") or model_code).strip()
                 series_name = str(mjson.get("series_name") or "").strip()
                 color_name = str(mjson.get("color_name") or "").strip()
@@ -1250,7 +1250,7 @@ def inspect_agy_cli_local() -> dict:
     return {"agy_ready": True, "agy_installed": True, "agy_logged_in": logged_in, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.22-v21"
+CATALOG_BRIDGE_VERSION = "2026.12.24-v22"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -2514,8 +2514,8 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
 
                 if not run_all:
                     raw_tpl_in = str(body.get("templateType") or "A1").strip().upper()
-                    norm_tpl_in = {"A": "A1", "B": "B1", "C": "C1", "D": "D1"}.get(raw_tpl_in, raw_tpl_in)
-                    is_b_tpl = norm_tpl_in in ("B1", "B2", "B3", "C2", "D1")
+                    norm_tpl_in = {"A": "A1", "B": "B1", "C": "C1", "D": "D1", "E": "E1"}.get(raw_tpl_in, raw_tpl_in)
+                    is_b_tpl = norm_tpl_in in ("B1", "B2", "B3", "C2", "D1", "E1")
 
                     items_in = body.get("items") if isinstance(body.get("items"), list) else []
                     # Geriye dönük uyumluluk: eski istemcilerden body['files'] gelirse items formatına dönüştür
@@ -2828,6 +2828,9 @@ _KIT_SYNC_FILES = (
     "templates/layouts/b_4lu_model_grid.json",
     "templates/layouts/c_davlumbaz_odak.json",
     "templates/layouts/d_teknik_aksesuar_grid.json",
+    "assets/fonts/dancing-script.css",
+    "assets/fonts/dancing-script-latin-ext-normal-600.woff2",
+    "assets/fonts/dancing-script-latin-normal-600.woff2",
     "assets/fonts/cormorant-garamond.css",
     "assets/fonts/cormorant-garamond-latin-italic-400.woff2",
     "assets/fonts/cormorant-garamond-latin-normal-400.woff2",

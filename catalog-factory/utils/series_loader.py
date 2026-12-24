@@ -180,7 +180,7 @@ def _enforce_template_a_canonical_size(
     """Şablon A (A1/A2/A3) için tüm standart/camlı kapakları 400×600 mm, tüm çekmeceleri 400×200 mm ve boy kapağı 400×1800 mm sabitler;
     Şablon B (B1/B2/B3), C2 ve D1 için ise cm/birim kaynaklı anormal ölçüleri standart mm'ye çevirir."""
     t = canonical_template_type(template_type)
-    if t in {"B1", "B2", "B3"}:
+    if t in {"B1", "B2", "B3", "E1"}:
         if vkey in {"boy_kapak", "kapak", "standart_kapak", "camli", "camli_kapak", "4karecam", "6karecam", "8karecam", "sag", "sol"}:
             if max(w_mm, h_mm) < 250.0 and min(w_mm, h_mm) >= 12.0:
                 nw, nh = w_mm * 10.0, h_mm * 10.0
@@ -373,6 +373,8 @@ def pick_best_layout_preset(
         return "d1_rozet_grid"
     if t == "D2":
         return "d2_kulp_grid"
+    if t == "E1":
+        return "e1_standart_15li_acili"
     # Şablon A1/A2/A3 için varyasyon sayısına ve parça tiplerine göre en uygun varsayılan
     vtypes = {str(it.get("variation_type") or "") for it in (items or [])}
     if item_count <= 2 and "a_2li_klasik" in avail_ids:
@@ -493,7 +495,7 @@ def resolve_series_metadata(
 
     t = canonical_template_type(resolved.get("template_type"))
     resolved["template_type"] = t
-    if t in {"B1", "B2", "B3", "C2", "D1"} and not str(resolved.get("model_code") or "").strip():
+    if t in {"B1", "B2", "B3", "C2", "D1", "E1"} and not str(resolved.get("model_code") or "").strip():
         item_codes = [str(it.get("code") or "").strip() for it in (raw_items or []) if isinstance(it, dict) and str(it.get("code") or "").strip()]
         resolved["model_code"] = (", ".join(item_codes[:5])[:48] if item_codes else f"Sablon-{t}")
     if t == "C1" and not (resolved.get("has_manual_meta_json") and raw_meta.get("room_template")):

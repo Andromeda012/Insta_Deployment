@@ -5,11 +5,11 @@
   "recommended_count": 4,
   "proportional_mm": true,
   "page_size_mm": [
-    210,
-    210
+    270,
+    260
   ],
   "background_style": "clean_white",
-  "background_color": "#FFFFFF",
+  "background_color": "#F5F4F0",
   "elements": [
     {
       "id": "el_model_code",

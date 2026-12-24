@@ -76,7 +76,7 @@ export const BRAND = {
   dark: '#141414'
 };
 const SITE_BASE_URL = env('SITE_BASE_URL', 'https://cdn.globalkapakmobilya.com');
-function resolveFfmpegBinary() {
+export function resolveFfmpegBinary() {
   if (process.env.FFMPEG_PATH && fs.existsSync(process.env.FFMPEG_PATH)) return process.env.FFMPEG_PATH;
   const currentDir = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1'));
   const localFfmpeg = path.join(currentDir, 'node_modules/ffmpeg-static/ffmpeg.exe');
@@ -2048,6 +2048,76 @@ export async function produceMedia({ supabase, entity, kind, log = console.log }
 export async function prepareFormatPayload({ supabase, platform, slotFormat, entity, geminiApiKey = null, log = console.log }) {
   const p = String(platform).toLowerCase();
   const f = String(slotFormat || '').toUpperCase();
+
+  // Koleksiyonlar Instagram, Facebook ve YouTube'da aynı modern 3'lü kampanya varlıklarını paylaşır.
+  if (entity?.kind === 'collection') {
+    const campaign = await produceCollectionThreePostCampaign({ supabase, entity, log });
+    const focalPlan = campaign.focalPlan || entity.aiFocalPlan || null;
+    const hashtags = sanitizeNovaSocialText(buildHashtags(entity, p, focalPlan));
+
+    if (p === 'facebook') {
+      if (f.includes('STOR')) {
+        return {
+          formatKind: 'story',
+          contentType: 'FB_STORIES',
+          mediaUrl: campaign.covers?.right9x16 || campaign.post03?.coverUrl || campaign.covers?.left9x16 || entity.heroUrl,
+          caption: '',
+          hashtags: ''
+        };
+      }
+      if (f === 'LINK_CARD') {
+        return {
+          formatKind: 'link_card',
+          contentType: 'LINK_CARD',
+          mediaUrl: campaign.post02?.coverUrl || campaign.covers?.center4x5 || entity.heroUrl,
+          targetLink: BRAND.whatsappLink,
+          caption: sanitizeNovaSocialText(buildCollectionPostCaption(entity, 3, 'facebook', focalPlan)),
+          hashtags
+        };
+      }
+      if (f.includes('REEL') || f.includes('VIDEO')) {
+        return {
+          formatKind: 'video',
+          contentType: 'FB_REELS',
+          mediaUrl: campaign.post03?.videoUrl || campaign.post01?.videoUrl,
+          caption: sanitizeNovaSocialText(buildCollectionPostCaption(entity, 3, 'facebook', focalPlan)),
+          hashtags,
+          videoInfo: {
+            duration: campaign.post03?.duration || campaign.post01?.duration || null,
+            hasMusic: true,
+            musicKey: campaign.musicKey || null
+          }
+        };
+      }
+      const slides = Array.isArray(campaign.post02?.slideUrls) ? campaign.post02.slideUrls.filter(Boolean) : [];
+      const multi = slides.length > 1;
+      return {
+        formatKind: multi ? 'carousel' : 'single_image',
+        contentType: 'PHOTO_POST',
+        mediaUrl: multi ? JSON.stringify(slides) : (slides[0] || campaign.post02?.coverUrl || entity.heroUrl),
+        caption: sanitizeNovaSocialText(buildCollectionPostCaption(entity, 2, 'facebook', focalPlan)),
+        hashtags
+      };
+    }
+
+    if (p === 'youtube') {
+      const ytType = f.startsWith('SHORTS') ? f : 'SHORTS';
+      return {
+        formatKind: 'video',
+        contentType: ytType,
+        mediaUrl: campaign.post03?.videoUrl || campaign.post01?.videoUrl,
+        targetLink: BRAND.whatsappLink,
+        caption: sanitizeNovaSocialText(buildCollectionPostCaption(entity, 3, 'youtube', focalPlan)),
+        hashtags,
+        videoInfo: {
+          duration: campaign.post03?.duration || campaign.post01?.duration || null,
+          hasMusic: true,
+          musicKey: campaign.musicKey || null
+        }
+      };
+    }
+  }
+
   const wantsFeed = (p === 'instagram' && (f === 'POST' || f === 'CAROUSEL')) || (p === 'facebook' && (f === 'PHOTO_POST' || f === 'LINK_CARD'));
   const intro = await polishIntroWithGemini(entity, geminiApiKey, log);
   const hashtags = buildHashtags(entity, p);
