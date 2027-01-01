@@ -504,6 +504,147 @@ def save_render_metrics(report: dict[str, Any], out_dir: Path | str) -> Path:
     return p
 
 
+def calibrate_piece_png_to_hex(
+    png_path: Path | str,
+    target_hex: str,
+    is_parlak: bool = False,
+) -> dict[str, Any]:
+    """Lock a rendered Blender piece RGBA PNG's flat painted surface 1:1 to target_hex CIELAB (dE00 < 0.4).
+
+    Eliminates AgX highlight chroma desaturation (which turns warm creams like Soft Aytaşı into cold gray)
+    and cross-piece brightness drift while preserving 100% of 3D CNC bevel shadows, groove contrast, and alpha.
+    """
+    p = Path(png_path)
+    if not p.exists():
+        return {"applied": False, "reason": "missing_file"}
+
+    tgt_lab = hex_to_lab(target_hex)
+    im = Image.open(p).convert("RGBA")
+    arr = np.asarray(im, dtype=np.uint8)
+    rgb = arr[..., :3]
+    alpha = arr[..., 3]
+
+    mask = _erode_opaque_mask(alpha, pad=5)
+    if int(np.count_nonzero(mask)) < 80:
+        mask = alpha >= 200
+    if int(np.count_nonzero(mask)) < 40:
+        return {"applied": False, "reason": "too_few_opaque_pixels"}
+
+    lab = srgb_to_lab_array(rgb)
+    L_img = lab[..., 0]
+
+    # Spatial gradient to isolate flat door stiles/panel from carved bevel edges
+    gy = np.zeros_like(L_img)
+    gx = np.zeros_like(L_img)
+    gy[1:-1, :] = 0.5 * (L_img[2:, :] - L_img[:-2, :])
+    gx[:, 1:-1] = 0.5 * (L_img[:, 2:] - L_img[:, :-2])
+    grad = np.hypot(gx, gy)
+
+    L_vals = L_img[mask]
+    a_vals = lab[..., 1][mask]
+    b_vals = lab[..., 2][mask]
+    g_vals = grad[mask]
+
+    g_thr = float(np.percentile(g_vals, 50))
+    L_p35 = float(np.percentile(L_vals, 35))
+    L_p82 = float(np.percentile(L_vals, 82))
+    flat_sel = (g_vals <= max(g_thr, 0.45)) & (L_vals >= L_p35) & (L_vals <= max(L_p35 + 1.0, L_p82))
+    if int(np.count_nonzero(flat_sel)) < 30:
+        flat_sel = np.ones_like(L_vals, dtype=bool)
+
+    L_flat = float(np.median(L_vals[flat_sel]))
+    a_flat = float(np.median(a_vals[flat_sel]))
+    b_flat = float(np.median(b_vals[flat_sel]))
+    de_before = delta_e_2000(tgt_lab, (L_flat, a_flat, b_flat))
+
+    # Also check if light matte door has excessive bevel glare spikes
+    L_p99 = float(np.percentile(L_vals, 99))
+    has_glare_spike = (not is_parlak) and (tgt_lab[0] >= 74.0) and (L_p99 > min(96.5, tgt_lab[0] + 6.5))
+
+    if de_before <= 0.35 and not has_glare_spike:
+        return {
+            "applied": False,
+            "reason": "already_exact",
+            "delta_e_before": round(de_before, 3),
+            "delta_e_after": round(de_before, 3),
+        }
+
+    L_tgt, a_tgt, b_tgt = tgt_lab
+    da = a_tgt - a_flat
+    db = b_tgt - b_flat
+
+    active = alpha > 4
+    new_lab = lab.copy()
+    rel_L = L_img[active] - L_flat
+
+    if not is_parlak and L_tgt >= 74.0:
+        # Soft-roll bright bevel highlights on light Soft-Touch finishes so they never glare white
+        max_headroom = max(2.8, min(6.5, 96.2 - L_tgt))
+        pos_rel = np.maximum(0.0, rel_L)
+        neg_rel = np.minimum(0.0, rel_L)
+        shaped_rel = neg_rel + max_headroom * np.tanh(pos_rel / max_headroom)
+    else:
+        shaped_rel = rel_L
+
+    L_cal = np.clip(L_tgt + shaped_rel, 1.5, 99.0)
+    # Keep deep dark groove shadows natural without over-tinting black crevices
+    w_chroma_shadow = np.clip(L_cal / max(14.0, L_tgt * 0.32), 0.30, 1.0)
+    if is_parlak:
+        # Preserve white specular clearcoat glint above L*=95
+        w_spec = np.clip((98.5 - L_cal) / 4.0, 0.20, 1.0)
+        w_chroma_shadow = w_chroma_shadow * w_spec
+
+    new_lab[..., 0][active] = L_cal
+    new_lab[..., 1][active] = np.clip(lab[..., 1][active] + da * w_chroma_shadow, -120.0, 120.0)
+    new_lab[..., 2][active] = np.clip(lab[..., 2][active] + db * w_chroma_shadow, -120.0, 120.0)
+
+    out_rgb = lab_to_srgb_array(new_lab)
+    out_rgba = np.dstack([out_rgb, alpha])
+    Image.fromarray(out_rgba, mode="RGBA").save(p, "PNG")
+
+    # Verify post-calibration flat dE00
+    cal_lab_check = srgb_to_lab_array(out_rgb)
+    L_after = float(np.median(cal_lab_check[..., 0][mask][flat_sel]))
+    a_after = float(np.median(cal_lab_check[..., 1][mask][flat_sel]))
+    b_after = float(np.median(cal_lab_check[..., 2][mask][flat_sel]))
+    de_after = delta_e_2000(tgt_lab, (L_after, a_after, b_after))
+
+    return {
+        "applied": True,
+        "target_hex": target_hex,
+        "delta_e_before": round(de_before, 3),
+        "delta_e_after": round(de_after, 3),
+    }
+
+
+def calibrate_pieces_to_target_hex(
+    pieces_manifest: list[dict[str, Any]],
+    out_dir: Path | str,
+    default_hex: str,
+    finishes: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Calibrate all rendered Blender piece PNGs in a series so every door matches its exact swatch HEX."""
+    out_path = Path(out_dir)
+    default_parlak = bool((finishes or {}).get("parlak"))
+    calibrated_items = []
+    for item in pieces_manifest:
+        vtype = str(item.get("variation_type") or "standart")
+        rel_png = item.get("png_relpath") or item.get("png_rel_path") or f"pieces/{vtype}.png"
+        png_p = Path(item.get("png_path") or (out_path / rel_png))
+        if not png_p.exists():
+            continue
+        item_hex = str(item.get("color_hex") or default_hex or "#D8DCE0").strip()
+        it_fin = str(item.get("finish") or "").strip().lower()
+        is_parlak = True if it_fin == "parlak" else (False if it_fin in {"soft_touch", "hareli"} else default_parlak)
+        res = calibrate_piece_png_to_hex(png_p, item_hex, is_parlak=is_parlak)
+        calibrated_items.append({"variation_type": vtype, **res})
+    return {
+        "count": len(calibrated_items),
+        "applied_any": any(x.get("applied") for x in calibrated_items),
+        "items": calibrated_items,
+    }
+
+
 def _sample_boxes_lab(
     img_lab: np.ndarray,
     sample_boxes: list[list[float]] | None,
@@ -587,7 +728,12 @@ def color_lock_page2_to_page1(
         }
 
     de_before = delta_e_2000(ref_lab, cab_lab)
-    if de_before <= threshold_de:
+    L2, a2, b2 = cab_lab
+    L_ref, a_ref, b_ref = ref_lab
+    cab_p95_L = float(np.percentile(_pts[:, 0], 95)) if (_pts is not None and len(_pts) >= 16) else L2
+    has_cabinet_glare = (L_ref >= 74.0) and (cab_p95_L > min(94.8, L_ref + 3.4))
+
+    if de_before <= threshold_de and not has_cabinet_glare:
         return {
             "applied": False,
             "reason": "already_locked",
@@ -597,26 +743,46 @@ def color_lock_page2_to_page1(
             "delta_e_after": round(de_before, 3),
         }
 
-    L2, a2, b2 = cab_lab
-    L_ref, a_ref, b_ref = ref_lab
     dL_raw = L_ref - L2
     da_raw = a_ref - a2
     db_raw = b_ref - b2
 
     # Wide cabinet lightness envelope while keeping neutral white ceilings/marble/oak strictly clean
     cab_chroma = math.hypot(a2, b2)
-    sigma_c = max(9.0, min(16.0, 8.5 + cab_chroma * 0.22))
-    sigma_l = 24.0 if cab_chroma >= 6.0 else 18.0
+    ref_chroma = math.hypot(a_ref, b_ref)
+    eff_chroma = max(cab_chroma, ref_chroma)
+    if L_ref >= 78.0 and ref_chroma >= 4.5:
+        # Light warm cream/pastel (e.g. Soft Aytaşı): tighter chroma gate keeps white Carrara marble & white plaster untouched
+        sigma_c = max(7.5, min(13.5, 7.2 + eff_chroma * 0.22))
+        sigma_l = 22.0
+    else:
+        sigma_c = max(9.0, min(16.0, 8.5 + eff_chroma * 0.22))
+        sigma_l = 24.0 if eff_chroma >= 6.0 else 18.0
 
     dc = np.hypot(img_lab[..., 1] - a2, img_lab[..., 2] - b2)
     dl = np.abs(img_lab[..., 0] - L2)
 
     w_chroma = np.exp(-((dc / sigma_c) ** 2))
     w_lum = np.exp(-((dl / sigma_l) ** 2))
-    # Strongly shield bright plaster ceilings & marble highlights unless cabinet paint itself is pure white (L_ref >= 86)
-    hi_ceil = 98.5 if L_ref >= 86.0 else max(91.5, L2 + 6.5)
-    hi_span = 6.5 if L_ref >= 86.0 else 4.5
+    # Strongly shield bright plaster ceilings & marble highlights unless chromatic light cabinet + neutral_white_shield is active
+    has_neutral_shield = (ref_chroma >= 5.5) and (cab_chroma >= 3.0)
+    if L_ref >= 78.0 and has_neutral_shield:
+        hi_ceil, hi_span = 100.5, 2.0
+    elif L_ref >= 80.0:
+        hi_ceil, hi_span = 98.5, 6.5
+    else:
+        hi_ceil, hi_span = max(91.5, L2 + 6.5), 4.5
     w_safe = np.clip((img_lab[..., 0] - 6.0) / 10.0, 0.0, 1.0) * np.clip((hi_ceil - img_lab[..., 0]) / hi_span, 0.0, 1.0)
+    # When target cabinet paint is chromatic (e.g. warm cream Soft Aytaşı), strictly shield achromatic bright white marble/plaster
+    if has_neutral_shield:
+        pix_chroma = np.hypot(img_lab[..., 1], img_lab[..., 2])
+        c_ramp = max(2.0, min(4.8, cab_chroma * 0.55))
+        neutral_white_shield = np.where(
+            img_lab[..., 0] >= 91.0,
+            np.clip((pix_chroma - 1.6) / c_ramp, 0.0, 1.0),
+            1.0,
+        )
+        w_safe = w_safe * neutral_white_shield
     mask_w = (w_chroma * w_lum * w_safe).astype(np.float32)
 
     # Strong accurate CIELAB lock (sunlight wash-out shifts down/up to match Page 1 richness while preserving 3D shadows)
@@ -626,13 +792,22 @@ def color_lock_page2_to_page1(
 
     shifted_lab = img_lab.copy()
     shifted_lab[..., 0] = np.clip(shifted_lab[..., 0] + mask_w * shift_L, 0.0, 100.0)
+    # Softly tame hot diagonal sunbeam glare streaks on light matte cabinets (L_ref >= 74)
+    glare_reduced = False
+    if L_ref >= 74.0:
+        glare_cap = min(94.5, L_ref + 3.0)
+        glare_excess = np.maximum(0.0, shifted_lab[..., 0] - glare_cap)
+        glare_delta = mask_w * glare_excess * 0.62
+        if float(np.max(glare_delta)) >= 0.6:
+            glare_reduced = True
+        shifted_lab[..., 0] = np.clip(shifted_lab[..., 0] - glare_delta, 0.0, 100.0)
     shifted_lab[..., 1] = np.clip(shifted_lab[..., 1] + mask_w * shift_a, -120.0, 120.0)
     shifted_lab[..., 2] = np.clip(shifted_lab[..., 2] + mask_w * shift_b, -120.0, 120.0)
 
     cab_after, _ = _sample_boxes_lab(shifted_lab, sample_boxes, ref_lab)
     de_after = delta_e_2000(ref_lab, cab_after) if cab_after else de_before
 
-    if de_after >= de_before - 0.15:
+    if (de_after >= de_before - 0.15) and not glare_reduced:
         return {
             "applied": False,
             "reason": "no_improvement",

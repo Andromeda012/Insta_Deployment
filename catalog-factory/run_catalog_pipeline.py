@@ -411,7 +411,12 @@ def main() -> int:
     from scripts.gemini_generate import GeminiQuotaError, run_gemini_scene_generation
     from scripts.claude_qa import audit_page2_scene, compile_antigravity_directives, has_claude_backend
     from scripts.mesh_analyzer import hex_to_lab, load_mesh_analysis, summarize_series_geometry
-    from scripts.render_metrics import color_lock_page2_to_page1, evaluate_probe_batch, save_render_metrics
+    from scripts.render_metrics import (
+        calibrate_pieces_to_target_hex,
+        color_lock_page2_to_page1,
+        evaluate_probe_batch,
+        save_render_metrics,
+    )
 
     eff_claude_key = str(args.claude_key or os.environ.get("ANTHROPIC_API_KEY", "")).strip()
     if eff_claude_key:
@@ -579,6 +584,21 @@ def main() -> int:
                 mesh_summary = load_mesh_analysis(series_out) or summarize_series_geometry([], meta)
                 try:
                     p_items = json.loads(manifest_pieces.read_text(encoding="utf-8")).get("items", [])
+                    cal_res = calibrate_pieces_to_target_hex(
+                        p_items,
+                        series_out,
+                        default_hex=str(meta.get("color_hex") or "#D8DCE0"),
+                        finishes=meta.get("finishes") or {},
+                    )
+                    if cal_res.get("applied_any"):
+                        # Swatch kilidi parça renklerini güncellediyse Sayfa 1 önbelleğini de yenile
+                        page1_lit_png.unlink(missing_ok=True)
+                        sample_de = [
+                            f"{it['variation_type']}:{it.get('delta_e_before')}->{it.get('delta_e_after')}"
+                            for it in (cal_res.get("items") or [])
+                            if it.get("applied")
+                        ]
+                        print(f"[SwatchColorLock] Sayfa 1 kapakları renk kutucuğuna birebir kilitlendi: {', '.join(sample_de)}")
                     final_metrics = evaluate_probe_batch(
                         p_items,
                         series_out,

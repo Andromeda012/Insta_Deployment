@@ -35,15 +35,38 @@ class AntigravityUnavailableError(RuntimeError):
     """Antigravity CLI (agy) kurulu değil, oturum açılmamış veya görsel üretilemedi."""
 
 
+def _hex_to_lightness(hex_str: str) -> float:
+    """Pure-Python sRGB hex -> CIE L* (0..100) for light-finish anti-glare detection."""
+    s = str(hex_str or "").strip().lstrip("#")
+    if len(s) == 3:
+        s = "".join(ch * 2 for ch in s)
+    if len(s) != 6:
+        return 70.0
+    try:
+        r = int(s[0:2], 16) / 255.0
+        g = int(s[2:4], 16) / 255.0
+        b = int(s[4:6], 16) / 255.0
+    except ValueError:
+        return 70.0
+
+    def _lin(c: float) -> float:
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    y = 0.2126729 * _lin(r) + 0.7151522 * _lin(g) + 0.0721750 * _lin(b)
+    eps = 216.0 / 24389.0
+    fy = (y ** (1.0 / 3.0)) if y > eps else ((24389.0 / 27.0) * y + 16.0) / 116.0
+    return max(0.0, min(100.0, 116.0 * fy - 16.0))
+
+
 _ROOM_MOOD_DESCRIPTIONS = {
     "mutfak_01_ada_vitrin": (
         "Bright modern luxury European kitchen with a minimalist central marble island, upper illuminated glass-front "
         "display cabinets (match glazed mullion pattern from Page 1 if glazed variations exist), clean stone countertops, "
-        "soft natural side window daylight, subtle bar stools, light oak flooring."
+        "soft diffused natural window daylight, subtle bar stools, light oak flooring."
     ),
     "mutfak_02_loft_mese": (
         "Warm architectural loft kitchen balancing matte lacquered/membrane cabinetry with subtle natural oak accents, "
-        "textured natural stone backsplash, understated brass/dark fixtures, soft morning sunbeams across floor."
+        "textured natural stone backsplash, understated brass/dark fixtures, soft even diffused architectural daylight without harsh sun streaks."
     ),
     "mutfak_03_ankastre_ada": (
         "Contemporary tall-tower built-in oven and refrigerator housing flanking a serene work counter and central "
@@ -54,9 +77,9 @@ _ROOM_MOOD_DESCRIPTIONS = {
         "floating stone shelf styling, minimal luxury showroom styling."
     ),
     "mutfak_05_simetrik_galeri": (
-        "Symmetrical gallery luxury kitchen featuring tall pantry & built-in oven columns on left and right, sunlit marble "
-        "work counter and wall cabinets (with warm backlit glazed display center doors when glazed variations are listed), "
-        "and a freestanding front marble-topped kitchen island showing three base cabinet doors clearly in the foreground."
+        "Symmetrical gallery luxury kitchen featuring full uncropped tall pantry & built-in oven columns on left and right, honed marble "
+        "work counter and compact 2:3 upper wall cabinets (with warm backlit glazed display center doors when glazed variations are listed), "
+        "and a freestanding front marble-topped kitchen island divided into equal-width 400mm modular bays (2:3 Standart Kapak doors and/or 3-high stacked 400x200mm drawers of the exact same 400mm single-module width) clearly in the foreground."
     ),
     "davlumbaz_odak_mutfak": (
         "Architectural close-up focal shot centered on a custom carved range hood canopy mounted over a sleek cooktop "
@@ -109,8 +132,10 @@ _CAMERA_ANGLE_RULES = {
 
 _ISLAND_MODE_RULES = {
     "with_island": (
-        "ISLAND COMPOSITION — WITH CENTRAL MARBLE ISLAND: Place a freestanding stone waterfall island cleanly in the mid/foreground "
-        "clad strictly with Page 1 matching cabinet doors and/or drawers."
+        "ISLAND COMPOSITION — WITH CENTRAL MARBLE ISLAND (STRICT EQUAL-WIDTH 400mm MODULAR COLUMN GRID): "
+        "Place a freestanding stone waterfall island cleanly in the mid/foreground divided strictly into 4 or 5 EQUAL-WIDTH 400mm vertical columns side-by-side: "
+        "every island door bay MUST be one 400x600mm (true 2:3 vertical rectangle — NEVER squat 1:1 square!) Standart Kapak rendering the EXACT SAME multi-stepped / raised-bead CNC profile as ref_cnc_macro.png (NEVER simplified into a plain 1-groove Shaker border on the island!), "
+        "and every island drawer bay MUST stack 3 x (400x200mm, 2:1) Çekmece drawers totaling 600mm height and sharing the EXACT SAME 400mm single-module width as ONE Standart Kapak beside it (ZERO wide 800mm/900mm 4:1 double drawers!)."
     ),
     "no_island": (
         "ISLAND COMPOSITION — STRICTLY NO KITCHEN ISLAND & GENEROUS LIVING-SPACE DECOR: Do NOT place ANY center island, peninsula, or bar stools blocking the lower cabinets! "
@@ -121,12 +146,12 @@ _ISLAND_MODE_RULES = {
 
 _ATMOSPHERE_RULES = {
     "daylight_warm": (
-        "ATMOSPHERE & LIGHTING — WARM NATURAL DAYLIGHT: Soft sunbeams through floor-to-ceiling black steel window, honed marble/travertine stone, "
+        "ATMOSPHERE & LIGHTING — WARM DIFFUSED NATURAL DAYLIGHT: Soft indirect sheer-filtered daylight through floor-to-ceiling black steel window (ZERO harsh direct sunbeams or blown-out white glare streaks on cabinet doors), honed marble/travertine stone, "
         "warm natural oak flooring, inviting Architectural Digest daylight tone."
     ),
     "bright_nordic": (
-        "ATMOSPHERE & LIGHTING — CRISP NORDIC MINIMALIST: Ultra-bright airy morning daylight, clean chalk-white plaster walls, "
-        "white Carrara marble counters, bleached oak planks, serene serene gallery simplicity."
+        "ATMOSPHERE & LIGHTING — CRISP NORDIC MINIMALIST: Balanced soft diffused Nordic morning daylight (even matte exposure, ZERO overexposed white glare hotspots on cabinet fronts), clean chalk-white plaster walls, "
+        "white Carrara marble counters, bleached oak planks, serene gallery simplicity."
     ),
     "moody_luxury": (
         "ATMOSPHERE & LIGHTING — EVENING LUXURY SHOWROOM: Dramatic sophisticated ambiance, recessed warm 2700K indirect cove & under-cabinet LED strips, "
@@ -134,7 +159,7 @@ _ATMOSPHERE_RULES = {
     ),
     "editorial_loft": (
         "ATMOSPHERE & LIGHTING — ORGANIC LOFT & TRAVERTINE: Rich tactile natural travertine stone counters and backsplash, "
-        "smoked warm walnut/oak accents, sculpted ceramic vessels, directional golden side sunlight."
+        "smoked warm walnut/oak accents, sculpted ceramic vessels, soft indirect warm architectural daylight (ZERO harsh sunbeam streaks on cabinets)."
     ),
 }
 
@@ -186,8 +211,8 @@ _BEDROOM_NO_ISLAND_STYLE_DESCRIPTIONS = {
 
 _BEDROOM_ISLAND_RULES = {
     "with_island": (
-        "BEDROOM DRESSING ISLAND / VANITY CONSOLE — Place a sleek freestanding boutique dressing island / low chest console cleanly in the center/foreground "
-        "clad strictly with Page 1 matching drawer (Çekmece) and/or Standart Kapak fronts, topped with a honed marble tray and minimal boutique styling (never taller than waist height so behind wardrobe doors stay visible)."
+        "BEDROOM DRESSING ISLAND / VANITY CONSOLE (EQUAL-WIDTH 400mm MODULAR COLUMNS) — Place a sleek freestanding boutique dressing island / low chest console cleanly in the center/foreground "
+        "divided strictly into equal-width 400mm vertical columns (3-high stacked 400x200mm 2:1 Çekmece drawers and/or 400x600mm 2:3 Standart Kapak bays — ZERO wide 800mm double drawers!), topped with a honed marble tray and minimal boutique styling (never taller than waist height so behind wardrobe doors stay visible)."
     ),
     "no_island": (
         "BEDROOM FLOOR COMPOSITION — STRICTLY NO CENTER DRESSING ISLAND & GENEROUS LIFESTYLE DECOR: Do NOT place ANY center cabinet island blocking the lower wardrobe/dresser doors! "
@@ -561,8 +586,8 @@ def build_antigravity_scene_prompt(
             f"and centered horizontally on drawers"
         ),
         "classic_knob": (
-            f"refined classic round furniture knob handles in {h_color_desc}, mounted cleanly on the upper/lower outer frame stiles "
-            f"of every door and centered on drawers"
+            f"refined classic round furniture knob handles in {h_color_desc}, centered cleanly in the middle of the outer vertical opening frame stile "
+            f"at ergonomic latch height on every door (NEVER perched on the extreme outer corner tip of an island or wall door!) and centered horizontally/vertically on every drawer"
         ),
         "cup_pull": (
             f"classic half-moon shell/cup pull handles in {h_color_desc} centered horizontally on drawers, paired with matching {h_color_desc} round knobs on tall and cabinet doors"
@@ -765,10 +790,10 @@ def build_antigravity_scene_prompt(
             else "All cabinet doors must use solid carved panels matching Standart Kapak (ZERO glass panes)."
         )
         tall_rule = (
-            "MANDATORY SINGLE-PIECE UNSPLIT BOY KAPAK RULE (ZERO HORIZONTAL SPLIT): "
-            f"Every tall {'wardrobe' if is_bedroom else 'pantry/tower'} door MUST be ONE SINGLE UNBROKEN CONTINUOUS FULL-HEIGHT VERTICAL DOOR matching Page 1 Boy Kapak verbatim! "
+            "MANDATORY SINGLE-PIECE UNSPLIT & UNCROPPED BOY KAPAK RULE (ZERO HORIZONTAL SPLIT, ZERO EDGE CROPPING): "
+            f"Every tall {'wardrobe' if is_bedroom else 'pantry/tower'} door MUST be ONE SINGLE UNBROKEN CONTINUOUS FULL-HEIGHT VERTICAL DOOR (400x2200 mm) matching Page 1 Boy Kapak verbatim, framed COMPLETELY INSIDE the left/right edges of the photograph with clean plaster/stone architectural wall margin (NEVER slice or crop a flanking Boy Kapak tower in half at the page border!). "
             "NEVER cut, divide, or split Boy Kapak horizontally into two separate stacked doors (NO separate upper door + separate lower cabinet door seam/gap anywhere!). "
-            "Even if Page 1 Boy Kapak has two carved inner panels separated by an internal rail inside ONE continuous wooden perimeter, its outer vertical frame MUST remain ONE solid continuous floor-to-ceiling door with ZERO horizontal cut line."
+            "Preserve Page 1's exact internal upper-to-lower panel height proportion (~62% upper carved panel / ~38% lower carved panel separated by an internal rail inside ONE continuous wooden perimeter) with ZERO horizontal cut line."
             if has_tall
             else (
                 "Design ONLY dresser/console drawers, bedside nightstands, and mid-height cabinetry using the allowed Page 1 modules (ZERO tall full-height wardrobe towers)."
@@ -777,29 +802,29 @@ def build_antigravity_scene_prompt(
             )
         )
         drawer_rule = (
-            "MANDATORY DRAWER WIDTH & RATIO RULE: Include horizontal drawer fronts (400x200 mm, exact 2:1 aspect ratio) matching the EXACT SAME single-module width as ONE Standart Kapak and the exact CNC carving/bevel profile of Çekmece on Page 1 "
-            + ("across the chest of drawers (Şifonyer), dressing island, or nightstands. " if is_bedroom else ". ")
+            "MANDATORY DRAWER WIDTH & RATIO RULE: Include horizontal drawer fronts (400x200 mm, exact 2:1 aspect ratio) matching the EXACT SAME single-module width (400 mm) as ONE Standart Kapak and the exact CNC carving/bevel profile of Çekmece on Page 1 "
+            + ("across the chest of drawers (Şifonyer), dressing island, or nightstands. " if is_bedroom else "— 3 stacked drawers (3x200=600mm) equal the exact height and exact 400mm width of ONE adjacent 400x600mm Standart Kapak! ")
             + "NEVER invent extra-wide double-width drawers (NO 800mm/900mm wide 4:1 stretched drawers!)."
             if has_drawer
             else ""
         )
         fidelity_law = (
-            "MANDATORY 100% CNC GEOMETRY & TIER FIDELITY (ZERO SIMPLIFICATION): "
-            "Carefully inspect and COUNT every concentric stepped frame ridge/protrusion, outer bevel, tier, inner groove, scrollwork ornament, and fluted/tarama line in the Page 1 and 3D Studio close-up renders. "
-            f"For example, if the door has 3 concentric stepped bevel ridges/tiers around its perimeter, EVERY cabinet/wardrobe door, tall door, drawer, and island front in your {room_noun} MUST clearly show ALL 3 exact stepped ridges/tiers — "
-            "NEVER reduce 3 ridges into 2 ridges, 1 ridge, or a simple Shaker flat border! Keep exact edge spacing, exact moulding tier count, exact fluting/scrollwork, color {color_name} ({color_hex}), and {finish_desc} 100% identical to the model."
+            "MANDATORY 100% CNC GEOMETRY & TIER FIDELITY ON EVERY DOOR INCL. ISLAND (ZERO SIMPLIFICATION): "
+            "Carefully inspect and COUNT every concentric stepped frame ridge/protrusion, outer bevel, tier, inner groove, scrollwork ornament, and fluted/tarama line in ref_cnc_macro.png and Page 1. "
+            f"EVERY cabinet/wardrobe door, tall door, drawer, AND foreground island door in your {room_noun} MUST clearly show ALL exact stepped ridges/beads/grooves — "
+            "NEVER simplify foreground island doors or upper doors into a 1-groove Shaker flat border! Keep exact edge spacing, exact moulding tier count, exact fluting/scrollwork, color {color_name} ({color_hex}), and {finish_desc} 100% identical to the model."
         ).format(color_name=color_name, color_hex=color_hex, finish_desc=finish_desc)
         strict_inventory_law = (
-            f"STRICT ALLOWED CABINET INVENTORY & ZERO OFF-CATALOG SIZES LAW: "
+            f"STRICT ALLOWED CABINET INVENTORY & PROPORTION LOCK LAW: "
             f"Every visible cabinet door and drawer in the {room_noun} MUST belong EXCLUSIVELY to this exact Page 1 module inventory & ratio list: [{ratio_summary}]. "
             f"{forbidden_clause}"
             f"ALL cabinet modules (Boy Kapak, Standart Kapak, Camlı Kapak, Çekmece) MUST share the EXACT SAME uniform single-module width (400 mm)! "
+            f"UPPER WALL CABINET 2:3 ASPECT LOCK: Upper wall cabinets (Standart Kapak & Camlı Kapak, 400x600 mm) MUST maintain their true compact 2:3 vertical proportion (height = 1.5x width) — leave clean plaster wall or architectural soffit space above the 600mm upper cabinets rather than stretching upper doors vertically to the ceiling (NO elongated 1:2.2+ skinny upper doors!). "
             f"STRICTLY FORBIDDEN (ZERO TOLERANCE): "
-            f"(1) NEVER split Boy Kapak horizontally into two stacked separate doors (must be ONE single unbroken full-height door!); "
-            f"(2) NEVER invent extra-wide double drawers (drawers MUST match ONE Standart Kapak width, 2:1 ratio ONLY); "
-            f"(3) NEVER invent narrow slim filler doors, 1:1 square doors, half-height doors, or squashed over-cabinet doors; "
-            f"(4) NEVER stretch, squash, or invent any cabinet size not shown on Page 1 — repeat identical equal-width Page 1 modules only and end runs cleanly with plain plaster/stone wall or wood architectural framing! "
-            f"Re-verify before finalizing: zero split tall doors and zero off-catalog door/drawer proportions anywhere in the image."
+            f"(1) NEVER split Boy Kapak horizontally into two stacked separate doors or crop flanking Boy Kapak columns off at the left/right image border; "
+            f"(2) NEVER invent extra-wide double drawers (drawers MUST match ONE 400mm Standart Kapak width, 2:1 ratio ONLY; 3 stacked drawers = 1 adjacent 400x600mm Standart Kapak); "
+            f"(3) NEVER invent squat 1:1 square island doors, narrow slim filler doors, half-height doors, or stretched ceiling-tall 1:2.3 wall doors; "
+            f"(4) NEVER stretch, squash, or invent any cabinet size not shown on Page 1 — repeat identical equal-width 400mm Page 1 modules only and end runs cleanly with plain plaster/stone wall or wood architectural framing!"
         )
         scene_goal = (
             f"Generate ONE brand-new 27:26 near-square horizontal catalog page (270x260 mm) ultra-photorealistic {room_hero_desc} COMPLETELY FROM SCRATCH. "
@@ -811,6 +836,28 @@ def build_antigravity_scene_prompt(
             f"{glazed_rule} {tall_rule} {drawer_rule} Handles: {handle_desc}."
         )
         aspect_hint = "27:26 near-square slightly wider horizontal catalog format (270x260 mm, >=1024px)"
+
+    color_L = _hex_to_lightness(color_hex)
+    is_light_finish = color_L >= 73.0
+    if is_light_finish:
+        hero_lighting_full = (
+            f"- ANTI-GLARE DIFFUSED LIGHTING FOR LIGHT FINISH ({color_name} {color_hex}, CIE L*={color_L:.0f}): "
+            f"Light the scene ONLY with soft, even, indirect architectural showroom daylight — STRICTLY FORBID direct sunbeams, diagonal window light streaks, harsh specular hotspots, or blown-out glowing white patches on any tall door, wall door, or island front! "
+            f"Every door across left, center, right, and foreground island MUST retain its uniform true matte pigment ({color_hex}) with gentle micro-shadows inside every CNC groove."
+        )
+        hero_lighting_compact = (
+            f"ANTI-GLARE LIGHT-FINISH LIGHTING ({color_name} {color_hex}): Use SOFT EVEN INDIRECT DIFFUSED SHOWROOM DAYLIGHT ONLY "
+            f"(ZERO direct sunbeams, ZERO diagonal window light streaks, ZERO white glare hotspots on tall or island doors!) "
+            f"so every door keeps uniform {color_hex} matte pigment and clear multi-groove micro-shadows without blowing out to white."
+        )
+    else:
+        hero_lighting_full = (
+            "- HERO MOLDING READABILITY: Light the cabinet fronts with balanced soft oblique architectural studio daylight (ZERO harsh blown-out sunbeam streaks) "
+            "so EVERY multi-groove rebate and proud intermediate bead ridge (`çıkıntı`) in ref_cnc_macro.png casts micro-shadows and stays clearly readable across ALL foreground, tall, upper, and base doors without color washout."
+        )
+        hero_lighting_compact = (
+            f"Use balanced soft oblique architectural daylight (ZERO harsh sunbeam glare) so multi-groove shadows read clearly and match {color_name} ({color_hex}) without washout."
+        )
 
     target_fwd = str(out_kitchen_path.resolve()).replace("\\", "/")
     visualizer_role = "luxury bedroom & wardrobe catalog hero photograph" if is_bedroom else "luxury kitchen catalog hero photograph"
@@ -847,9 +894,9 @@ TASK (be fast and direct; do NOT create markdown reports or extra files):
 
 3. Requirements:
 {scene_goal}{claude_dir_full}
-- HERO MOLDING READABILITY: Light the cabinet fronts with crisp 40-deg side-raking studio daylight so EVERY multi-groove rebate and proud intermediate bead ridge (`çıkıntı`) in ref_cnc_macro.png casts micro-shadows and stays clearly readable across ALL foreground, tall, upper, and base doors without washing out to flat ivory.
+{hero_lighting_full}
 - Photographic Quality: Architectural Digest daylight realism, natural ambient occlusion shadows, authentic natural stone/timber/linen interior surfaces, realistic flooring.
-- Visual Self-Audit before Delivery: Verify 100% match with the 3.2x corner macro crop's exact multi-stepped bead count & groove spacing (ZERO simplification into a plain 1-step Shaker border!), ZERO horizontally split Boy Kapak doors (every tall door MUST be ONE unbroken full-height door), uniform single-module width across all doors & drawers (NO extra-wide double drawers, NO squashed/half-height doors, NO slim filler doors), and intact glazed pane grid.
+- Visual Self-Audit before Delivery: Verify 100% match with the 3.2x corner macro crop's exact multi-stepped bead count & groove spacing on ALL doors including foreground island doors (ZERO simplification into a plain 1-step Shaker border!), ZERO horizontally split or edge-cropped Boy Kapak doors, true 2:3 (400x600mm) upper wall cabinets & island doors, uniform 400mm single-module width across all doors & drawers (NO extra-wide 800mm double drawers, NO squat 1:1 square doors, NO slim filler doors), ZERO blown-out white sunbeam glare on cabinet fronts, and intact glazed pane grid.
 - Framing & Cleanliness: {aspect_hint}. ZERO text, ZERO numbers, ZERO watermarks, ZERO logos anywhere in the generated image.
 
 4. Delivery:
@@ -867,8 +914,8 @@ Reply ONLY with JSON: {{"status": "ok", "output_file": "{target_fwd}"}}
         f"2) Series {model_code} ({series_name}, {series_group}), Color {color_name} ({color_hex}), {finish_desc}, {handle_desc}. "
         f"STRICT ALLOWED INVENTORY: [{allowed_summary}]. Pieces: {', '.join(compact_specs)}. {('Notes: ' + notes + '. ') if notes else ''}"
         f"3) {_single_line(scene_goal)}{claude_dir_compact} "
-        f"MOLDING FIDELITY & LIGHTING LAW: EVERY cabinet door, tall pantry door, and drawer MUST strictly clone EVERY parallel CNC groove and proud intermediate raised bead ridge visible in the 3.2x zoomed corner crop of ref_cnc_macro.png -- ZERO flattening into a generic 1-groove Shaker frame! Use crisp 40-deg side-raking architectural daylight so multi-groove shadows read clearly and match {color_name} ({color_hex}) without ivory washout. Framing: {aspect_hint}, ZERO text/logos/watermarks. "
-        f"NEVER SPLIT BOY KAPAK INTO TWO DOORS (every tall door MUST stay ONE continuous full-height door) and ZERO OFF-CATALOG SIZES (uniform 400mm width modules only). "
+        f"MOLDING FIDELITY & LIGHTING LAW: EVERY cabinet door, tall pantry door, foreground island door, and drawer MUST strictly clone EVERY parallel CNC groove and proud intermediate raised bead ridge visible in the 3.2x zoomed corner crop of ref_cnc_macro.png -- ZERO flattening into a generic 1-groove Shaker frame! {hero_lighting_compact} Framing: {aspect_hint}, ZERO text/logos/watermarks. "
+        f"NEVER SPLIT OR EDGE-CROP BOY KAPAK (every tall door MUST stay ONE continuous uncropped full-height door) and ZERO OFF-CATALOG SIZES (uniform 400mm width columns only: 2:3 400x600mm upper & island doors, 2:1 400x200mm drawers, ZERO wide double drawers, ZERO 1:1 squat doors). "
         f"4) MANDATORY IMAGE CONDITIONING: Call `generate_image` passing ALL reference image paths [{ref_comma_inline}] directly into its reference Images / ImagePaths parameter (DO NOT call generate_image with text only!) and save the resulting PNG directly to {target_fwd}. "
         f"Do not create extra docs or run tests. Finally reply ONLY JSON status=ok and output_file={target_fwd}."
     )

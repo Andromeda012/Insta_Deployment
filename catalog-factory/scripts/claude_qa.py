@@ -376,16 +376,32 @@ def build_initial_tuning_for_series(mesh_summary: dict[str, Any], finishes: dict
         t["crevice_ao_factor"] = 0.42
 
     if b_class == "very_light":
+        # Prevent AgX highlight desaturation & milky white specular glare on light creams/whites (e.g. Soft Aytaşı)
+        t["exposure"] = -0.14
+        t["albedo_l_comp"] = 0.94
+        t["key_energy"] = min(t["key_energy"], 5.40)
+        t["fill_energy"] = min(t["fill_energy"], 0.72)
+        t["hdri_front_base"] = 0.30
+        if not is_parlak:
+            t["specular_ior_level"] = 0.12
+            t["sheen_weight"] = 0.01
+        if chroma >= 4.0:
+            t["albedo_chroma_comp"] = 1.28
+    elif b_class == "light":
         t["exposure"] = -0.06
-        t["albedo_l_comp"] = 0.96
-        t["key_energy"] = min(t["key_energy"], 6.20)
+        t["key_energy"] = min(t["key_energy"], 6.10)
+        if not is_parlak:
+            t["specular_ior_level"] = 0.16
+            t["sheen_weight"] = 0.02
+        if chroma >= 6.0:
+            t["albedo_chroma_comp"] = 1.18
     elif b_class == "dark":
         t["exposure"] = 0.08
         t["albedo_l_comp"] = 1.08
         t["fill_energy"] = max(t["fill_energy"], 1.05)
 
     if chroma > 18.0:
-        t["albedo_chroma_comp"] = 1.08
+        t["albedo_chroma_comp"] = max(t["albedo_chroma_comp"], 1.16)
 
     return clamp_tuning(t)
 
@@ -660,8 +676,12 @@ def compile_antigravity_directives(
             + "CRITICAL: Match ALL parallel grooves and raised intermediate bead lips seen in the 3.2x zoomed corner macro crop; EVERY tall Boy Kapak door stays ONE unbroken full-height door."
         ),
         "color_lock_spec": (
-            f"EXACT Page 1 Lacquer Paint Lock: HEX {target_hex} ({color_name}), CIELAB L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}. "
-            "Maintain true medium-rich pigment value without washing doors out to pale ivory/cream under bright window light; use balanced 40-deg architectural side lighting so every multi-groove shadow stays crisp."
+            f"EXACT Page 1 Swatch Paint Lock: HEX {target_hex} ({color_name}), CIELAB L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}. "
+            + (
+                "ANTI-GLARE FOR LIGHT FINISH: Use ONLY soft, even, indirect diffused showroom daylight -- ZERO direct sunbeams, ZERO diagonal window light streaks, and ZERO blown white glare patches on any cabinet door so warm cream/pastel saturation stays 100% identical to the Page 1 swatch!"
+                if float(meas_lab[0]) >= 73.0
+                else "Maintain true medium-rich pigment value without washing doors out to pale ivory/cream under window light; use balanced indirect architectural side lighting so every multi-groove shadow stays crisp."
+            )
         ),
         "avoid_mistakes": [
             f"ZERO MOLDING SIMPLIFICATION: NEVER flatten a {groove_valleys}-groove" + (f" / {raised_beads}-raised-bead" if raised_beads >= 1 else "") + " multi-stepped perimeter into a generic 1-groove Shaker frame!",
@@ -678,6 +698,12 @@ def compile_antigravity_directives(
     if has_claude_backend(api_key) == "heuristic":
         return base_directives
 
+    is_light_color = float(meas_lab[0]) >= 73.0
+    lighting_guidance = (
+        "SOFT EVEN INDIRECT DIFFUSED SHOWROOM DAYLIGHT ONLY (STRICTLY FORBID direct sunbeams, diagonal window streaks, or white glare hotspots on any tall or island door so light pastel/cream saturation matches the swatch 1:1)"
+        if is_light_color
+        else "balanced soft oblique architectural daylight (ZERO harsh sunbeam streaks) to sculpt every step ridge cleanly without washout"
+    )
     prompt = (
         "You are an expert architectural millwork & CNC cabinet profile analyst writing precision directives for an AI interior renderer.\n"
         "Inspect the attached macro image (full door on left, 3.2x magnified corner + rail cross-section on right) AND the 3D STL cross-section measurements below.\n"
@@ -685,11 +711,11 @@ def compile_antigravity_directives(
         f"MEASURED STL TOPOLOGY: grooves={groove_valleys}, raised_beads={raised_beads}, corner={corner_shape}, center={center_panel_type}, relief={relief_mm:.1f}mm\n"
         f"CROSS-SECTION PATH: {topo_str}\n"
         f"EXTRA GEOMETRY: {mesh_summary.get('geometry_facts_en')}\n"
-        f"PAGE 1 CIELAB: L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}\n\n"
+        f"PAGE 1 CIELAB: L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f} ({'LIGHT FINISH - ANTI-GLARE REQUIRED' if is_light_color else 'MEDIUM/DARK FINISH'})\n\n"
         "Return ONLY valid JSON with:\n"
-        "- `geometry_spec`: 2-3 ultra-concrete sentences describing EVERY visible groove, EVERY proud raised bead/fillet sticking up between channels, exact corner silhouette, fluting/scrollwork, and unsplit Boy Kapak integrity so the image generator CANNOT simplify this custom CNC door into a plain shaker door.\n"
-        "- `color_lock_spec`: 1-2 sentences enforcing exact CIELAB paint match + crisp 40-deg side-raking light to sculpt every tiny step ridge cleanly without whitewashed ivory fade.\n"
-        "- `avoid_mistakes`: array of 3 crisp negative rules specific to THIS model's exact profile."
+        "- `geometry_spec`: 2-3 ultra-concrete sentences describing EVERY visible groove, EVERY proud raised bead/fillet sticking up between channels, exact corner silhouette, fluting/scrollwork, unsplit & uncropped Boy Kapak integrity, and strict 400mm equal-width modular proportions (2:3 upper & island doors, 2:1 single-width drawers, ZERO wide double drawers or 1:1 squat island doors, ZERO Shaker simplification on island doors).\n"
+        f"- `color_lock_spec`: 1-2 sentences enforcing exact Page 1 Swatch HEX {target_hex} / CIELAB paint match + {lighting_guidance}.\n"
+        "- `avoid_mistakes`: array of 3 crisp negative rules specific to THIS model's exact profile, proportions, and anti-glare finish."
     )
 
     imgs = []
