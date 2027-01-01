@@ -400,12 +400,123 @@ def _single_line(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()
 
 
+def build_cnc_macro_reference_sheet(piece_refs: list[tuple[dict, Path]], out_dir: Path) -> tuple[Path | None, Path | None]:
+    """Generate a solid-background RGB reference sheet with a 3.2x magnified corner & cross-section molding crop,
+    plus an optional solid-background RGB glazed door close-up so generate_image never loses thin CNC details."""
+    if not piece_refs:
+        return None, None
+
+    solid_item = None
+    for target_vt in ("kapak", "standart_kapak", "boy_kapak", "sag", "sol", "davlumbaz"):
+        solid_item = next(((pit, fp) for pit, fp in piece_refs if str(pit.get("variation_type") or "").lower() == target_vt and fp.exists()), None)
+        if solid_item:
+            break
+    if solid_item is None:
+        solid_item = next(((pit, fp) for pit, fp in piece_refs if "cam" not in str(pit.get("variation_type") or "").lower() and fp.exists()), None)
+
+    glazed_item = next(
+        (
+            (pit, fp)
+            for pit, fp in piece_refs
+            if fp.exists() and ("cam" in str(pit.get("variation_type") or "").lower() or bool(pit.get("is_glazed")))
+        ),
+        None,
+    )
+
+    macro_path: Path | None = None
+    glazed_path: Path | None = None
+    bg_color = (245, 244, 240)
+
+    def _to_opaque_rgb(src_p: Path) -> Image.Image:
+        im = Image.open(src_p).convert("RGBA")
+        # Crop tightly to opaque door bounding box
+        alpha = im.getchannel("A")
+        bbox = alpha.getbbox()
+        if bbox:
+            im = im.crop(bbox)
+        bg = Image.new("RGBA", im.size, (*bg_color, 255))
+        return Image.alpha_composite(bg, im).convert("RGB")
+
+    if solid_item is not None:
+        try:
+            door_rgb = _to_opaque_rgb(solid_item[1])
+            dw, dh = door_rgb.size
+            if dw >= 80 and dh >= 80:
+                canvas_w, canvas_h = 1360, 920
+                canvas = Image.new("RGB", (canvas_w, canvas_h), bg_color)
+
+                # Left column: full door proportionally fitted
+                left_max_w, left_max_h = 540, 840
+                sc = min(left_max_w / float(dw), left_max_h / float(dh))
+                fw, fh = max(40, int(round(dw * sc))), max(40, int(round(dh * sc)))
+                full_resized = door_rgb.resize((fw, fh), Image.Resampling.LANCZOS)
+                lx = 36 + (left_max_w - fw) // 2
+                ly = (canvas_h - fh) // 2
+                canvas.paste(full_resized, (lx, ly))
+
+                # Subtle vertical Hairline Divider
+                from PIL import ImageDraw
+                draw = ImageDraw.Draw(canvas)
+                draw.line([(608, 36), (608, canvas_h - 36)], fill=(205, 202, 194), width=2)
+
+                # Right Top: 3.2x Upper-Left Corner & Stepped Molding Macro Crop (x: 0..48%, y: 0..40%)
+                c1_w = max(40, int(round(dw * 0.48)))
+                c1_h = max(40, int(round(dh * 0.40)))
+                corner_crop = door_rgb.crop((0, 0, c1_w, c1_h))
+                q_w, q_h = 700, 412
+                c1_sc = min(q_w / float(c1_w), q_h / float(c1_h))
+                c1_rw, c1_rh = int(round(c1_w * c1_sc)), int(round(c1_h * c1_sc))
+                corner_zoom = corner_crop.resize((c1_rw, c1_rh), Image.Resampling.LANCZOS)
+                qx = 632 + (q_w - c1_rw) // 2
+                qy = 36 + (q_h - c1_rh) // 2
+                canvas.paste(corner_zoom, (qx, qy))
+                draw.rectangle([qx - 1, qy - 1, qx + c1_rw + 1, qy + c1_rh + 1], outline=(195, 192, 184), width=1)
+
+                # Right Bottom: Middle-Left Cross-Section Stile -> Center Crop (x: 0..55%, y: 34..66%)
+                y2_0 = max(0, min(dh - 40, int(round(dh * 0.34))))
+                y2_1 = max(y2_0 + 36, min(dh, int(round(dh * 0.66))))
+                x2_1 = max(40, min(dw, int(round(dw * 0.55))))
+                band_crop = door_rgb.crop((0, y2_0, x2_1, y2_1))
+                c2_sc = min(q_w / float(band_crop.size[0]), q_h / float(band_crop.size[1]))
+                c2_rw, c2_rh = int(round(band_crop.size[0] * c2_sc)), int(round(band_crop.size[1] * c2_sc))
+                band_zoom = band_crop.resize((c2_rw, c2_rh), Image.Resampling.LANCZOS)
+                bx = 632 + (q_w - c2_rw) // 2
+                by = 472 + (q_h - c2_rh) // 2
+                canvas.paste(band_zoom, (bx, by))
+                draw.rectangle([bx - 1, by - 1, bx + c2_rw + 1, by + c2_rh + 1], outline=(195, 192, 184), width=1)
+
+                macro_out = out_dir / "ref_cnc_macro.png"
+                canvas.save(macro_out, "PNG")
+                macro_path = macro_out
+        except Exception as exc:
+            print(f"[Antigravity] CNC macro referans görseli oluşturulamadı: {exc}")
+
+    if glazed_item is not None:
+        try:
+            g_rgb = _to_opaque_rgb(glazed_item[1])
+            gw, gh = g_rgb.size
+            if max(gw, gh) > 1000:
+                sc = 1000.0 / float(max(gw, gh))
+                g_rgb = g_rgb.resize((max(48, int(round(gw * sc))), max(48, int(round(gh * sc)))), Image.Resampling.LANCZOS)
+            g_pad = Image.new("RGB", (g_rgb.size[0] + 64, g_rgb.size[1] + 64), bg_color)
+            g_pad.paste(g_rgb, (32, 32))
+            glazed_out = out_dir / "ref_glazed_rgb.png"
+            g_pad.save(glazed_out, "PNG")
+            glazed_path = glazed_out
+        except Exception:
+            pass
+
+    return macro_path, glazed_path
+
+
 def build_antigravity_scene_prompt(
     meta: dict,
     page1_path: Path | None,
     piece_refs: list[tuple[dict, Path]],
     out_kitchen_path: Path,
     claude_directives: dict | None = None,
+    macro_ref_path: Path | None = None,
+    glazed_ref_path: Path | None = None,
 ) -> tuple[str, str]:
     """1. Sayfa ve en kritik 1-2 3B parça render'ından SIFIRDAN mutfak/davlumbaz üretecek tam + tek-satır talimatları hazırlar."""
     raw_tpl = str(meta.get("template_type") or "A1").strip().upper()
@@ -487,19 +598,33 @@ def build_antigravity_scene_prompt(
     ref_paths: list[Path] = []
     ref_file_lines: list[str] = []
 
+    if macro_ref_path and macro_ref_path.exists():
+        mp = macro_ref_path.resolve()
+        ref_paths.append(mp)
+        ref_file_lines.append(
+            f"- PRIORITY #1 CNC MOLDING MACRO SHEET (full door + 3.2x zoomed upper-left corner & stile cross-section — MUST pass to generate_image!): {mp}"
+        )
+
     if page1_path and page1_path.exists():
         rp = page1_path.resolve()
         ref_paths.append(rp)
-        ref_file_lines.append(f"- Full Page 1 catalog layout (inspect this!): {rp}")
+        ref_file_lines.append(f"- PRIORITY #2 Full Page 1 catalog layout & dimensions/swatch (MUST pass to generate_image!): {rp}")
 
-    key_pieces = _select_priority_piece_refs(piece_refs, tpl_type, max_count=2)
-    for pit, fp in key_pieces:
-        vtype = str(pit.get("variation_type") or "kapak")
-        vspec = VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])
-        lbl = str(pit.get("label") or vspec["tr_label"])
-        rp = fp.resolve()
-        ref_paths.append(rp)
-        ref_file_lines.append(f"- Close-up 3D render ({lbl}): {rp}")
+    if glazed_ref_path and glazed_ref_path.exists():
+        gp = glazed_ref_path.resolve()
+        ref_paths.append(gp)
+        ref_file_lines.append(f"- PRIORITY #3 Close-up Glazed Door RGB render: {gp}")
+    else:
+        key_pieces = _select_priority_piece_refs(piece_refs, tpl_type, max_count=1 if (macro_ref_path and macro_ref_path.exists()) else 2)
+        for pit, fp in key_pieces:
+            rp = fp.resolve()
+            if rp in ref_paths:
+                continue
+            vtype = str(pit.get("variation_type") or "kapak")
+            vspec = VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])
+            lbl = str(pit.get("label") or vspec["tr_label"])
+            ref_paths.append(rp)
+            ref_file_lines.append(f"- Close-up 3D render ({lbl}): {rp}")
 
     for pit, fp in piece_refs:
         vtype = str(pit.get("variation_type") or "kapak")
@@ -722,27 +847,29 @@ TASK (be fast and direct; do NOT create markdown reports or extra files):
 
 3. Requirements:
 {scene_goal}{claude_dir_full}
+- HERO MOLDING READABILITY: Light the cabinet fronts with crisp 40-deg side-raking studio daylight so EVERY multi-groove rebate and proud intermediate bead ridge (`çıkıntı`) in ref_cnc_macro.png casts micro-shadows and stays clearly readable across ALL foreground, tall, upper, and base doors without washing out to flat ivory.
 - Photographic Quality: Architectural Digest daylight realism, natural ambient occlusion shadows, authentic natural stone/timber/linen interior surfaces, realistic flooring.
-- Visual Self-Audit before Delivery: Verify 100% match with Page 1 CNC ridge/ornament count, ZERO horizontally split Boy Kapak doors (every tall door MUST be ONE unbroken full-height door), uniform single-module width across all doors & drawers (NO extra-wide double drawers, NO squashed/half-height doors, NO slim filler doors), and intact glazed pane grid.
+- Visual Self-Audit before Delivery: Verify 100% match with the 3.2x corner macro crop's exact multi-stepped bead count & groove spacing (ZERO simplification into a plain 1-step Shaker border!), ZERO horizontally split Boy Kapak doors (every tall door MUST be ONE unbroken full-height door), uniform single-module width across all doors & drawers (NO extra-wide double drawers, NO squashed/half-height doors, NO slim filler doors), and intact glazed pane grid.
 - Framing & Cleanliness: {aspect_hint}. ZERO text, ZERO numbers, ZERO watermarks, ZERO logos anywhere in the generated image.
 
 4. Delivery:
-Call `generate_image` (passing the inspected reference image paths if supported) and copy/save the final PNG directly to:
+Call `generate_image` and DIRECTLY PASS EVERY REFERENCE IMAGE PATH ABOVE (`ImagePaths` / image input parameter — DO NOT generate from text alone! Prioritize `ref_cnc_macro.png` and `page_left.png` as visual conditioning references) and save the final PNG directly to:
 {target_fwd}
 
 Reply ONLY with JSON: {{"status": "ok", "output_file": "{target_fwd}"}}
 """
 
     ref_list_inline = "; ".join(str(p).replace("\\", "/") for p in ref_paths)
+    ref_comma_inline = ", ".join(str(p).replace("\\", "/") for p in ref_paths)
     compact_prompt = _single_line(
         f"FAST HEADLESS TASK: 1) Call read_file in parallel ONCE on these reference images: [{ref_list_inline}]. "
+        f"Notice ref_cnc_macro.png shows the full door plus 3.2x MAGNIFIED corner & side-stile cross-section crops of the exact CNC molding! "
         f"2) Series {model_code} ({series_name}, {series_group}), Color {color_name} ({color_hex}), {finish_desc}, {handle_desc}. "
         f"STRICT ALLOWED INVENTORY: [{allowed_summary}]. Pieces: {', '.join(compact_specs)}. {('Notes: ' + notes + '. ') if notes else ''}"
-        f"3) {_single_line(scene_goal)}{claude_dir_compact} Framing: {aspect_hint}, ZERO text/logos/watermarks. "
-        f"CRITICAL RULE: (A) 100% exact CNC step/ridge/ornament count fidelity (NEVER simplify or drop bevel tiers!). "
-        f"(B) NEVER SPLIT BOY KAPAK INTO TWO DOORS: every tall {'wardrobe' if is_bedroom else 'pantry'} door MUST be ONE SINGLE UNBROKEN FULL-HEIGHT DOOR exactly like Page 1 (ZERO horizontal cut seam splitting it into upper+lower doors!). "
-        f"(C) ZERO OFF-CATALOG CABINET SIZES: every door and drawer MUST use ONLY exact Page 1 dimensions and uniform 400mm module width (NO extra-wide double drawers, NO slim narrow filler strips, NO short square/half-height doors, NO splitting glazed frames). "
-        f"4) Call generate_image immediately with those visual cues and save the resulting PNG directly to {target_fwd}. "
+        f"3) {_single_line(scene_goal)}{claude_dir_compact} "
+        f"MOLDING FIDELITY & LIGHTING LAW: EVERY cabinet door, tall pantry door, and drawer MUST strictly clone EVERY parallel CNC groove and proud intermediate raised bead ridge visible in the 3.2x zoomed corner crop of ref_cnc_macro.png -- ZERO flattening into a generic 1-groove Shaker frame! Use crisp 40-deg side-raking architectural daylight so multi-groove shadows read clearly and match {color_name} ({color_hex}) without ivory washout. Framing: {aspect_hint}, ZERO text/logos/watermarks. "
+        f"NEVER SPLIT BOY KAPAK INTO TWO DOORS (every tall door MUST stay ONE continuous full-height door) and ZERO OFF-CATALOG SIZES (uniform 400mm width modules only). "
+        f"4) MANDATORY IMAGE CONDITIONING: Call `generate_image` passing ALL reference image paths [{ref_comma_inline}] directly into its reference Images / ImagePaths parameter (DO NOT call generate_image with text only!) and save the resulting PNG directly to {target_fwd}. "
         f"Do not create extra docs or run tests. Finally reply ONLY JSON status=ok and output_file={target_fwd}."
     )
     return full_prompt, compact_prompt
@@ -764,7 +891,7 @@ def _is_reserved_pipeline_path(p: Path) -> bool:
     name_l = p.name.lower()
     if name_l in _RESERVED_PIPELINE_FILENAMES:
         return True
-    if name_l.startswith(("page1_", "page_left", "page_right", "piece_", "depth_", "canny_")):
+    if name_l.startswith(("page1_", "page_left", "page_right", "piece_", "depth_", "canny_", "ref_", "probe_", "kitchen_scene_raw")):
         return True
     return False
 
@@ -1042,12 +1169,27 @@ def run_antigravity_scene_generation(
         shutil.copy2(out_kitchen, backup_kitchen)
     target_tmp.unlink(missing_ok=True)
 
+    macro_ref_path, glazed_ref_path = build_cnc_macro_reference_sheet(piece_refs, out_dir)
+    if not claude_directives and (out_dir / "mesh_analysis.json").exists():
+        try:
+            mesh_sum_disk = json.loads((out_dir / "mesh_analysis.json").read_text(encoding="utf-8"))
+            from scripts.claude_qa import compile_antigravity_directives
+            claude_directives = compile_antigravity_directives(
+                meta,
+                mesh_sum_disk,
+                macro_ref_path=macro_ref_path,
+            )
+        except Exception:
+            pass
+
     full_prompt, compact_prompt = build_antigravity_scene_prompt(
         meta,
         page1_path if page1_path.exists() else None,
         piece_refs,
         target_tmp,
         claude_directives=claude_directives,
+        macro_ref_path=macro_ref_path,
+        glazed_ref_path=glazed_ref_path,
     )
     prompt_file = out_dir / "agy_scene_prompt.txt"
     prompt_file.write_text(full_prompt, encoding="utf-8")
@@ -1085,11 +1227,16 @@ def run_antigravity_scene_generation(
         return cmd
 
     print(
-        f"[Antigravity] {meta.get('model_code')} için Sayfa 1 + {min(2, len(piece_refs))} referans ile "
+        f"[Antigravity] {meta.get('model_code')} için "
+        f"{'3.2x CNC Makro + ' if macro_ref_path else ''}Sayfa 1 referansları ile "
         f"sıfırdan mutfak sahnesi üretiliyor (süre sınırı: {timeout_sec} sn)..."
     )
 
     excluded = {page1_path.resolve(), target_tmp.resolve()} | {fp.resolve() for _, fp in piece_refs}
+    if macro_ref_path:
+        excluded.add(macro_ref_path.resolve())
+    if glazed_ref_path:
+        excluded.add(glazed_ref_path.resolve())
     for rname in _RESERVED_PIPELINE_FILENAMES:
         excluded.add((out_dir / rname).resolve())
     if backup_kitchen.exists():

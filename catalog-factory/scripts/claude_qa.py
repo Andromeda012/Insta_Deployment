@@ -620,12 +620,18 @@ def compile_antigravity_directives(
     render_metrics: dict[str, Any] | None = None,
     api_key: str = "",
     model: str = "",
+    macro_ref_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Compile ironclad geometric & colorimetry prompt directives for Antigravity Scene Gen."""
     target_hex = str(meta.get("color_hex") or mesh_summary.get("target_color_hex") or "#D8DCE0").strip()
     color_name = str(meta.get("color_name") or "").strip()
     cinfo = mesh_summary.get("color_info") or {}
     tiers = int(mesh_summary.get("dominant_frame_tiers") or 2)
+    groove_valleys = int(mesh_summary.get("groove_valleys") or tiers)
+    raised_beads = int(mesh_summary.get("raised_beads") or 0)
+    corner_shape = str(mesh_summary.get("corner_shape") or "rectangular_miter")
+    center_panel_type = str(mesh_summary.get("center_panel_type") or "")
+    topo_str = str(mesh_summary.get("profile_topology_str") or "").strip()
     relief_mm = float(mesh_summary.get("max_relief_depth_mm") or 3.5)
     has_fluting = bool(mesh_summary.get("has_vertical_fluting"))
     flute_count = int(mesh_summary.get("flute_count") or 0)
@@ -636,25 +642,35 @@ def compile_antigravity_directives(
 
     meas_lab = (render_metrics or {}).get("mean_measured_lab") or [cinfo.get("L", 70), cinfo.get("a", 0), cinfo.get("b", 0)]
 
+    bead_clause = (
+        f" and {raised_beads} proud raised intermediate bead ridge(s) between grooves"
+        if raised_beads >= 1
+        else ""
+    )
     # Deterministic baseline guarantees exact measurements even without Claude API
     base_directives: dict[str, Any] = {
         "geometry_spec": (
             f"3D CNC Relief Depth: {relief_mm:.1f} mm ({mesh_summary.get('depth_class', 'medium_stepped')}). "
-            f"Exact stepped concentric frame ridges/tiers: {tiers}. "
+            f"EXACT molding sequence from perimeter inward: {groove_valleys} distinct perimeter CNC groove channel(s){bead_clause}, corner contour={corner_shape}, center={center_panel_type or 'paneled'}. "
+            + (f"Cross-section path: [{topo_str}]. " if topo_str else "")
             + (f"Vertical Tarama fluting: keep ~{flute_count} crisp parallel vertical grooves. " if has_fluting else "")
             + ("Horizontal slatted grooves: maintain strict parallel spacing. " if has_h_grooves else "")
             + ("Ornate top/bottom filigree scrollwork: match silhouette 100%, do not simplify. " if has_scroll else "")
             + (f"Glazed grid verified from STL: {glazed_desc}. " if glazed_desc else "")
-            + "CRITICAL: Every tall pantry door (Boy Kapak) is ONE continuous uninterrupted tall panel matching piece 01 — NEVER cut it horizontally into stacked half-doors."
+            + "CRITICAL: Match ALL parallel grooves and raised intermediate bead lips seen in the 3.2x zoomed corner macro crop; EVERY tall Boy Kapak door stays ONE unbroken full-height door."
         ),
         "color_lock_spec": (
             f"EXACT Page 1 Lacquer Paint Lock: HEX {target_hex} ({color_name}), CIELAB L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}. "
-            "Use pure neutral studio-balanced daylight (approx. 5200K) on cabinet faces so white/beige/pastel undertones NEVER shift yellow, cream, or overcast blue relative to Page 1."
+            "Maintain true medium-rich pigment value without washing doors out to pale ivory/cream under bright window light; use balanced 40-deg architectural side lighting so every multi-groove shadow stays crisp."
         ),
         "avoid_mistakes": [
-            f"Do NOT simplify {tiers} CNC stepped ridges down to {max(1, tiers - 1)} ridges or invent extra rails.",
-            "Do NOT introduce flat shaker slabs or unmatched door widths absent from Page 1 piece variations.",
-            "Keep handle hardware anchored cleanly at stiles/rails (and for Boy Kapak at the mid-rail divider joint, never floating mid-panel).",
+            f"ZERO MOLDING SIMPLIFICATION: NEVER flatten a {groove_valleys}-groove" + (f" / {raised_beads}-raised-bead" if raised_beads >= 1 else "") + " multi-stepped perimeter into a generic 1-groove Shaker frame!",
+            (
+                "Do NOT soften, erase, or merge the proud raised intermediate fillet bead ridge inside the outer rebate."
+                if raised_beads >= 1
+                else "Do NOT reduce, widen, or blur the stepped CNC groove bevel facets around the perimeter."
+            ),
+            "Keep handle hardware anchored cleanly at stiles/rails (for Boy Kapak at the mid-rail divider joint, never floating mid-panel).",
         ],
         "backend": "heuristic",
     }
@@ -663,25 +679,31 @@ def compile_antigravity_directives(
         return base_directives
 
     prompt = (
-        "You are preparing precision constraints for an AI interior renderer (Antigravity / Gemini Image Gen) so that "
-        f"a photorealistic {'bedroom wardrobe' if 'yatak' in scene_mode else 'kitchen'} photograph reproduces Page 1's exact cabinet door model at 100% geometric & color fidelity.\n\n"
-        f"SERIES METADATA: model={meta.get('model_code')}, series={meta.get('series_name')}, scene={scene_mode}, color={color_name} ({target_hex})\n"
-        f"MEASURED 3D GEOMETRY: {mesh_summary.get('geometry_facts_en')}\n"
-        f"PAGE 1 MEASURED CIELAB: L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}\n\n"
+        "You are an expert architectural millwork & CNC cabinet profile analyst writing precision directives for an AI interior renderer.\n"
+        "Inspect the attached macro image (full door on left, 3.2x magnified corner + rail cross-section on right) AND the 3D STL cross-section measurements below.\n"
+        f"SERIES: model={meta.get('model_code')}, series={meta.get('series_name')}, scene={scene_mode}, color={color_name} ({target_hex})\n"
+        f"MEASURED STL TOPOLOGY: grooves={groove_valleys}, raised_beads={raised_beads}, corner={corner_shape}, center={center_panel_type}, relief={relief_mm:.1f}mm\n"
+        f"CROSS-SECTION PATH: {topo_str}\n"
+        f"EXTRA GEOMETRY: {mesh_summary.get('geometry_facts_en')}\n"
+        f"PAGE 1 CIELAB: L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}\n\n"
         "Return ONLY valid JSON with:\n"
-        "- `geometry_spec`: crisp 2-3 sentence constraint emphasizing exact tier/groove counts, relief depth, glazed bar layout, and unsplit single-tall Boy Kapak integrity.\n"
-        "- `color_lock_spec`: crisp 1-2 sentence lighting/white-balance directive keeping paint identical to Page 1 CIELAB.\n"
-        "- `avoid_mistakes`: array of 3 short high-impact negative rules specific to this model geometry."
+        "- `geometry_spec`: 2-3 ultra-concrete sentences describing EVERY visible groove, EVERY proud raised bead/fillet sticking up between channels, exact corner silhouette, fluting/scrollwork, and unsplit Boy Kapak integrity so the image generator CANNOT simplify this custom CNC door into a plain shaker door.\n"
+        "- `color_lock_spec`: 1-2 sentences enforcing exact CIELAB paint match + crisp 40-deg side-raking light to sculpt every tiny step ridge cleanly without whitewashed ivory fade.\n"
+        "- `avoid_mistakes`: array of 3 crisp negative rules specific to THIS model's exact profile."
     )
 
-    # Text-only compilation on fast Haiku (~$0.0005/call) since mesh_analyzer already extracted all 3D geometry numerically
+    imgs = []
+    if macro_ref_path and Path(macro_ref_path).exists():
+        imgs.append(("3.2x CNC Profile & Corner Macro Reference", Path(macro_ref_path)))
+
+    # Haiku Vision on 1 zoomed macro crop costs ~$0.0006/call while dramatically increasing molding detail accuracy
     res = call_claude_json(
         prompt=prompt,
-        images=None,
+        images=imgs or None,
         api_key=api_key,
         model=model,
-        max_tokens=520,
-        timeout_sec=35,
+        max_tokens=560,
+        timeout_sec=40,
         system_prompt="Return ONLY a valid JSON object matching the requested schema.",
         prefer_fast=True,
     )

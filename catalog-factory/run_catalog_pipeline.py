@@ -391,6 +391,8 @@ def main() -> int:
     ensure_runtime_packages(need_merge=not bool(args.skip_merge))
     from scripts.antigravity_generate import (
         AntigravityUnavailableError,
+        build_cnc_macro_reference_sheet,
+        collect_reference_pieces,
         is_white_studio_backdrop_image,
         run_antigravity_scene_generation,
     )
@@ -648,14 +650,17 @@ def main() -> int:
                     if claude_enabled:
                         try:
                             mesh_sum_eff = mesh_summary or load_mesh_analysis(series_out) or summarize_series_geometry([], meta)
+                            piece_refs_tmp = collect_reference_pieces(meta, series_out)
+                            macro_ref_p, _glazed_ref_p = build_cnc_macro_reference_sheet(piece_refs_tmp, series_out)
                             claude_directives = compile_antigravity_directives(
                                 meta,
                                 mesh_sum_eff,
                                 render_metrics=final_metrics,
                                 api_key=eff_claude_key,
                                 model=claude_fast_model,
+                                macro_ref_path=macro_ref_p,
                             )
-                            print(f"[ClaudeQA-PromptCompiler] Antigravity talimatları hazırlandı ({claude_directives.get('backend', 'heuristic')}).")
+                            print(f"[ClaudeQA-PromptCompiler] Antigravity talimatları + 3.2x Makro hazırlandı ({claude_directives.get('backend', 'heuristic')}).")
                         except Exception as d_exc:
                             print(f"[UYARI-CLAUDE] Prompt derleyici atlandı: {d_exc}")
                     try:

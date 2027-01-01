@@ -157,6 +157,147 @@ def _count_profile_ridges_and_valleys(profile: list[float], step_thresh_mm: floa
     }
 
 
+def _extract_molding_cross_section(profile: list[float], half_width_mm: float = 200.0) -> dict[str, Any]:
+    """Extract exact outer-to-center relief transitions (grooves + proud raised bead ridges + center panel)."""
+    if len(profile) < 20:
+        return {
+            "groove_valleys": 0,
+            "raised_beads": 0,
+            "outer_stile_pct": 14.0,
+            "center_panel_type": "recessed_flat",
+            "profile_topology_str": "stepped recessed frame perimeter with flat inner center panel",
+        }
+
+    half = [0.0 if v is None else float(v) for v in profile[: len(profile) // 2 + 1]]
+    n = len(half)
+    # 3-tap median smoothing strips STL facet chatter while preserving sharp 2mm steps/beads
+    sm: list[float] = []
+    for i in range(n):
+        win = sorted(half[max(0, i - 1) : min(n, i + 2)])
+        sm.append(win[len(win) // 2])
+
+    # Identify outer flat stile width (% of full door width = idx/n * 50%)
+    outer_ref = sm[0]
+    first_cut_idx = n // 4
+    for i in range(1, n):
+        if abs(sm[i] - outer_ref) >= 0.40:
+            first_cut_idx = i
+            break
+    outer_stile_pct = round((first_cut_idx / float(max(1, n))) * 50.0, 1)
+
+    # Walk from first_cut_idx toward center to build discrete up/down feature sequence
+    # Positive depth (+mm) = deeper recessed groove; smaller depth (-step) = proud raised bead stepping back toward front face
+    extrema: list[tuple[str, float, int]] = []  # ("VALLEY"|"BEAD", depth_mm, idx)
+    anchor_d = outer_ref
+    trend = 0  # +1 deepening (+mm), -1 rising (-mm)
+    best_idx = first_cut_idx
+    best_val = sm[first_cut_idx]
+
+    for i in range(first_cut_idx, n):
+        v = sm[i]
+        if trend == 0:
+            if v - anchor_d >= 0.40:
+                trend = 1
+                best_idx, best_val = i, v
+            elif anchor_d - v >= 0.40:
+                trend = -1
+                best_idx, best_val = i, v
+        elif trend == 1:
+            if v > best_val:
+                best_val, best_idx = v, i
+            elif best_val - v >= 0.35:
+                extrema.append(("GROOVE", round(best_val, 1), best_idx))
+                trend = -1
+                best_idx, best_val = i, v
+        elif trend == -1:
+            if v < best_val:
+                best_val, best_idx = v, i
+            elif v - best_val >= 0.35:
+                extrema.append(("RAISED_BEAD", round(best_val, 1), best_idx))
+                trend = 1
+                best_idx, best_val = i, v
+
+    # Final inner center plateau height vs outer frame (sm[0]) and deepest groove
+    center_d = round(sum(sm[max(0, n - 5) :]) / float(len(sm[max(0, n - 5) :])), 1)
+    max_d = max(sm) if sm else 0.0
+    if trend == 1 and best_val - center_d >= 0.40:
+        extrema.append(("GROOVE", round(best_val, 1), best_idx))
+
+    # Do not count tiny end-zone before center twice
+    cleaned = []
+    for kind, dv, ix in extrema:
+        if ix < n - 3:
+            cleaned.append((kind, dv, ix))
+        elif kind == "GROOVE":
+            cleaned.append((kind, dv, ix))
+
+    # Count concave grooves & internal raised proud beads (excluding just rising onto the flat inner center field at the very end)
+    groove_valleys = sum(1 for k, _dv, _ix in cleaned if k == "GROOVE")
+    if groove_valleys == 0 and max_d >= 0.8:
+        groove_valleys = 1
+    raised_beads = sum(1 for j, (k, _dv, _ix) in enumerate(cleaned) if k == "RAISED_BEAD" and j < len(cleaned) - 1)
+    if raised_beads == 0 and any(k == "RAISED_BEAD" for k, _, _ in cleaned) and groove_valleys >= 2:
+        raised_beads = 1
+
+    if max_d < 0.7:
+        center_type = "flush_flat"
+    elif abs(center_d - outer_ref) < 0.6 and groove_valleys >= 1:
+        center_type = "raised_pillow_flush_with_frame"
+    elif max_d - center_d >= 0.8:
+        center_type = "raised_stepped_center_panel"
+    else:
+        center_type = "recessed_flat_center_panel"
+
+    tokens = [f"flat outer border rail (~{outer_stile_pct:.0f}%/{max(12, int(round(half_width_mm * 2 * outer_stile_pct / 100.0)))}mm wide)"]
+    for kind, dv, _ix in cleaned[:6]:
+        if kind == "GROOVE":
+            tokens.append(f"recessed CNC groove (-{dv:.1f}mm)")
+        else:
+            tokens.append(f"PROUD RAISED INTERMEDIATE BEAD LIP (-{dv:.1f}mm)")
+    if center_type == "raised_pillow_flush_with_frame":
+        tokens.append("raised center panel level with outer frame")
+    elif center_type == "raised_stepped_center_panel":
+        tokens.append(f"inner raised center panel (-{center_d:.1f}mm)")
+    elif center_type == "recessed_flat_center_panel":
+        tokens.append(f"flat recessed center field (-{center_d:.1f}mm)")
+
+    return {
+        "groove_valleys": int(groove_valleys),
+        "raised_beads": int(raised_beads),
+        "outer_stile_pct": float(outer_stile_pct),
+        "center_panel_type": center_type,
+        "profile_topology_str": " -> ".join(tokens),
+    }
+
+
+def _detect_corner_silhouette(depth_grid: list[list[float | None]]) -> str:
+    """Detect whether the inner CNC molding top perimeter is straight miter, arched crown, or corner-notched."""
+    nz = len(depth_grid)
+    nx = len(depth_grid[0]) if nz else 0
+    if nz < 24 or nx < 24:
+        return "rectangular_miter"
+
+    def _first_top_cut_z(col_frac: float) -> float | None:
+        ix = max(2, min(nx - 3, int(nx * col_frac)))
+        vals = [depth_grid[r][ix] for r in range(nz)]
+        outer = vals[-1] if vals[-1] is not None else 0.0
+        for r in range(nz - 3, nz // 2, -1):
+            v = vals[r]
+            if v is not None and abs(v - outer) >= 0.45:
+                return (nz - 1 - r) / float(nz)
+        return None
+
+    z_mid = _first_top_cut_z(0.50)
+    z_qtr = _first_top_cut_z(0.28)
+    z_corner = _first_top_cut_z(0.18)
+    if z_mid is not None and z_qtr is not None and z_corner is not None:
+        if z_mid + 0.035 < z_qtr and z_qtr + 0.015 < z_corner:
+            return "arched_top_crown"
+        if abs(z_corner - z_qtr) >= 0.035 and z_mid <= z_qtr + 0.02:
+            return "stepped_notched_corners"
+    return "rectangular_miter"
+
+
 def _detect_glazed_grid(cutout_grid: list[list[bool]]) -> dict[str, Any]:
     """Detect whether through-cutouts exist and estimate pane grid rows x cols."""
     rows = len(cutout_grid)
@@ -263,7 +404,7 @@ def analyze_blender_object_relief(
 
     bvh = BVHTree.FromPolygons(verts, polys)
 
-    nx, nz = 84, 84
+    nx, nz = 112, 112
     margin_x = max(0.002, (max_x - min_x) * 0.015)
     margin_z = max(0.002, (max_z - min_z) * 0.015)
     ray_dir = Vector((0.0, 1.0, 0.0))
@@ -344,12 +485,16 @@ def analyze_blender_object_relief(
     if "boy" in variation_type.lower() or "full" in variation_type.lower():
         candidate_rows = [int(nz * 0.25), int(nz * 0.72), int(nz * 0.50)]
     best_h_stats = {"step_count": 0, "valley_count": 0, "ridge_tiers": 0}
+    best_profile_seq = {"groove_valleys": 0, "raised_beads": 0, "outer_stile_pct": 14.0, "center_panel_type": "recessed_flat_center_panel", "profile_topology_str": ""}
     for r_idx in candidate_rows:
         r_idx = max(0, min(nz - 1, r_idx))
         prof = [0.0 if v is None else v for v in depth_grid[r_idx]]
         st = _count_profile_ridges_and_valleys(prof)
-        if (st["step_count"], st["valley_count"]) > (best_h_stats["step_count"], best_h_stats["valley_count"]):
+        if (st["step_count"], st["valley_count"]) >= (best_h_stats["step_count"], best_h_stats["valley_count"]):
             best_h_stats = st
+            best_profile_seq = _extract_molding_cross_section(prof, half_width_mm=w_mm * 0.5)
+
+    corner_shape = _detect_corner_silhouette(depth_grid) if not is_glazed else "rectangular_miter"
 
     # Vertical scanlines at 50%, 30%, 70% X
     best_v_stats = {"step_count": 0, "valley_count": 0, "ridge_tiers": 0}
@@ -399,6 +544,11 @@ def analyze_blender_object_relief(
     elif tiers == 0 and max_relief >= 1.2:
         tiers = 1
 
+    if has_vertical_fluting:
+        best_profile_seq["center_panel_type"] = "vertically_fluted_tarama"
+    elif has_horizontal_grooves:
+        best_profile_seq["center_panel_type"] = "horizontally_slatted"
+
     return {
         "piece_code": piece_code,
         "variation_type": variation_type,
@@ -411,6 +561,12 @@ def analyze_blender_object_relief(
         "p90_relief_depth_mm": round(p90, 2),
         "depth_class": depth_class,
         "estimated_frame_tiers": int(tiers),
+        "groove_valleys": int(best_profile_seq.get("groove_valleys", 0)),
+        "raised_beads": int(best_profile_seq.get("raised_beads", 0)),
+        "outer_stile_pct": float(best_profile_seq.get("outer_stile_pct", 14.0)),
+        "corner_shape": corner_shape,
+        "center_panel_type": str(best_profile_seq.get("center_panel_type", "recessed_flat_center_panel")),
+        "profile_topology_str": str(best_profile_seq.get("profile_topology_str", "")),
         "horizontal_ridge_count": int(best_h_stats["step_count"]),
         "vertical_ridge_count": int(best_v_stats["step_count"]),
         "has_vertical_fluting": bool(has_vertical_fluting),
@@ -496,8 +652,29 @@ def summarize_series_geometry(records: list[dict[str, Any]], meta: dict[str, Any
     facts_parts = [
         f"Measured CNC relief depth: {max_relief:.1f} mm ({depth_class}).",
     ]
+    # Pick primary solid door record for exact cross-section molding blueprint
+    primary_rec = (
+        pieces_map.get("kapak")
+        or pieces_map.get("standart_kapak")
+        or pieces_map.get("boy_kapak")
+        or (records[0] if records else {})
+    )
+    g_valleys = int(primary_rec.get("groove_valleys") or 0)
+    r_beads = int(primary_rec.get("raised_beads") or 0)
+    corner_shp = str(primary_rec.get("corner_shape") or "rectangular_miter")
+    center_tp = str(primary_rec.get("center_panel_type") or "")
+    topo_str = str(primary_rec.get("profile_topology_str") or "").strip()
+
     if dom_tiers > 0:
         facts_parts.append(f"Concentric stepped frame tiers/ridges: EXACTLY {dom_tiers} stepped tiers -- do not simplify to {max(1, dom_tiers - 1)} or add extra steps.")
+    if g_valleys >= 2 or r_beads >= 1:
+        facts_parts.append(
+            f"MULTI-STEPPED PROFILE LOCK: Contains {g_valleys} recessed perimeter grooves separated by {r_beads} PROUD RAISED INTERMEDIATE BEAD RIDGE(S) -- EVERY groove and raised bead lip MUST appear cleanly in EVERY door (NEVER collapse into a single Shaker groove!)."
+        )
+    if topo_str:
+        facts_parts.append(f"Outer-to-center cross-section blueprint: [{topo_str}].")
+    if corner_shp and corner_shp != "rectangular_miter":
+        facts_parts.append(f"Inner corner profile shape: {corner_shp} -- preserve exact corner contour.")
     if has_fluting:
         facts_parts.append(f"Vertical fluting (tarama) grooves present (~{max_flutes} vertical channels) -- keep crisp parallel spacing.")
     if has_h_grooves:
@@ -516,6 +693,11 @@ def summarize_series_geometry(records: list[dict[str, Any]], meta: dict[str, Any
         "max_relief_depth_mm": round(max_relief, 2),
         "depth_class": depth_class,
         "dominant_frame_tiers": int(dom_tiers),
+        "groove_valleys": g_valleys,
+        "raised_beads": r_beads,
+        "corner_shape": corner_shp,
+        "center_panel_type": center_tp,
+        "profile_topology_str": topo_str,
         "has_vertical_fluting": bool(has_fluting),
         "flute_count": int(max_flutes),
         "has_horizontal_grooves": bool(has_h_grooves),
