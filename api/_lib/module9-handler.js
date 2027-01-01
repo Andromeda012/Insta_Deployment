@@ -157,13 +157,25 @@ async function supabaseReq(path, key, options = {}) {
   return json;
 }
 
-async function readSavedGeminiKey() {
+async function readSavedSettings() {
   try {
     const rows = await supabaseReq(`/rest/v1/site_settings?key=eq.${MODULE9_SETTINGS_KEY}&select=data&limit=1`, SERVICE_KEY || ANON_KEY);
-    const saved = rows?.[0]?.data?.gemini_api_key;
-    if (saved && typeof saved === 'string' && saved.trim().length > 10) return saved.trim();
+    const data = rows?.[0]?.data;
+    if (data && typeof data === 'object') return data;
   } catch (_) {}
-  return '';
+  return {};
+}
+
+async function readSavedGeminiKey() {
+  const data = await readSavedSettings();
+  const saved = data?.gemini_api_key;
+  return (saved && typeof saved === 'string' && saved.trim().length > 10) ? saved.trim() : '';
+}
+
+async function readSavedClaudeKey() {
+  const data = await readSavedSettings();
+  const saved = data?.claude_api_key;
+  return (saved && typeof saved === 'string' && saved.trim().length > 12) ? saved.trim() : '';
 }
 
 async function resolveGeminiKey(req) {
@@ -172,6 +184,14 @@ async function resolveGeminiKey(req) {
   const dbKey = await readSavedGeminiKey();
   if (dbKey) return dbKey;
   return String(process.env.GEMINI_API_KEY || '').trim();
+}
+
+async function resolveClaudeKey(req) {
+  const hdrKey = String(req.headers['x-claude-api-key'] || '').trim();
+  if (hdrKey.length > 12) return hdrKey;
+  const dbKey = await readSavedClaudeKey();
+  if (dbKey) return dbKey;
+  return String(process.env.ANTHROPIC_API_KEY || '').trim();
 }
 
 function normalizeBox(rawBox) {
@@ -261,7 +281,8 @@ async function callGeminiImageModel(apiKey, parts, aspectRatio = '1:1', preferHi
 }
 
 async function handleStatus(req, res) {
-  const apiKey = await resolveGeminiKey(req);
+  const [apiKey, claudeKey] = await Promise.all([resolveGeminiKey(req), resolveClaudeKey(req)]);
+  const claudeReady = Boolean(claudeKey);
   if (!apiKey) {
     return res.status(200).json({
       ok: true,
@@ -269,6 +290,7 @@ async function handleStatus(req, res) {
       key_valid: false,
       vision_ready: false,
       image_ready: false,
+      claude_ready: claudeReady,
       message: 'GEMINI_API_KEY tanımlı değil. Aşağıdan Google AI Studio API anahtarınızı girebilirsiniz.'
     });
   }
@@ -283,6 +305,7 @@ async function handleStatus(req, res) {
         key_valid: false,
         vision_ready: false,
         image_ready: false,
+        claude_ready: claudeReady,
         message: j?.error?.message || `Gemini API key kontrolü HTTP ${r.status}`
       });
     }
@@ -296,6 +319,7 @@ async function handleStatus(req, res) {
       key_valid: true,
       vision_ready: hasVision,
       image_ready: hasImg31 || hasImg25,
+      claude_ready: claudeReady,
       active_image_model: hasImg31 ? 'gemini-3.1-flash-image-preview' : (hasImg25 ? 'gemini-2.5-flash-image' : ''),
       message: 'Gemini API bağlantısı hazır.'
     });
@@ -306,6 +330,7 @@ async function handleStatus(req, res) {
       key_valid: false,
       vision_ready: false,
       image_ready: false,
+      claude_ready: claudeReady,
       message: err?.message || 'Gemini erişim hatası'
     });
   }
@@ -313,19 +338,38 @@ async function handleStatus(req, res) {
 
 async function handleSaveKey(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
-  const key = String(req.body?.gemini_api_key || '').trim();
-  if (key.length < 16) return res.status(400).json({ ok: false, error: 'Geçersiz Gemini API anahtarı.' });
+  const gIn = String(req.body?.gemini_api_key || '').trim();
+  const cIn = String(req.body?.claude_api_key || '').trim();
+  const hasG = gIn.length >= 12;
+  const hasC = cIn.length >= 12;
+  if (!hasG && !hasC) {
+    return res.status(400).json({ ok: false, error: 'Geçerli bir Gemini veya Claude API anahtarı girin.' });
+  }
+
+  const prev = await readSavedSettings();
+  const nextData = { ...prev, updated_at: new Date().toISOString() };
+  if (hasG) nextData.gemini_api_key = gIn;
+  if (hasC) nextData.claude_api_key = cIn;
 
   await supabaseReq('/rest/v1/site_settings', SERVICE_KEY || ANON_KEY, {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({
       key: MODULE9_SETTINGS_KEY,
-      data: { gemini_api_key: key, updated_at: new Date().toISOString() },
+      data: nextData,
       updated_at: new Date().toISOString()
     })
   });
-  return res.status(200).json({ ok: true, saved: true, message: 'Gemini API anahtarı Modül 9 ayarlarına kaydedildi.' });
+  const savedLabels = [];
+  if (hasG) savedLabels.push('Gemini');
+  if (hasC) savedLabels.push('Claude');
+  return res.status(200).json({
+    ok: true,
+    saved: true,
+    gemini_saved: hasG,
+    claude_saved: hasC,
+    message: `${savedLabels.join(' ve ')} API anahtarı Modül 9 ayarlarına kaydedildi.`
+  });
 }
 
 async function handleDetectScene(req, res) {
@@ -729,7 +773,7 @@ export async function handleModule9(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Clerk-Org-Id, X-Gemini-Api-Key');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Clerk-Org-Id, X-Gemini-Api-Key, X-Claude-Api-Key');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
   try {

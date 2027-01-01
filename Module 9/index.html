@@ -349,7 +349,10 @@
       border: 1px solid rgba(245, 158, 11, 0.4);
       border-radius: 10px;
     }
-    .key-drawer.open { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .key-drawer.open { display: grid; gap: 8px; }
+    .key-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .key-state-pill { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: rgba(148,163,184,0.14); color: #cbd5e1; white-space: nowrap; }
+    .key-state-pill.ok { background: rgba(34,197,94,0.16); color: #86efac; border: 1px solid rgba(34,197,94,0.35); }
     .fix-dropzone {
       border: 1.5px dashed rgba(223, 199, 147, 0.4);
       border-radius: 11px;
@@ -780,10 +783,17 @@
     </div>
   </div>
 
-  <div class="key-drawer" id="keyDrawer" style="flex-wrap:wrap;gap:8px;">
-    <input type="password" id="geminiKeyInput" class="input" style="flex:1;min-width:220px;" placeholder="AIza... (Google AI Studio Gemini API Key)">
-    <input type="password" id="claudeKeyInput" class="input" style="flex:1;min-width:240px;border-color:rgba(217,119,6,0.45);" placeholder="sk-ant-... (Anthropic Claude API Key — Oto-Işık & Kalite Kontrol)">
-    <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="saveApiKeys()">Sunucuya Kaydet</button>
+  <div class="key-drawer" id="keyDrawer">
+    <div class="key-row">
+      <span class="key-state-pill" id="geminiKeyStatePill">Gemini: Kontrol ediliyor...</span>
+      <input type="password" id="geminiKeyInput" class="input" style="flex:1;min-width:220px;" placeholder="AIza... (Sadece Gemini Key'i güncellemek isterseniz girin)">
+      <button type="button" class="btn btn-secondary btn-sm" style="width:auto;" onclick="saveGeminiKeyOnly()">Gemini Kaydet</button>
+    </div>
+    <div class="key-row">
+      <span class="key-state-pill" id="claudeKeyStatePill">Claude: Kontrol ediliyor...</span>
+      <input type="password" id="claudeKeyInput" class="input" style="flex:1;min-width:240px;border-color:rgba(217,119,6,0.45);" placeholder="sk-ant-... (Anthropic Claude API Key — yalnızca Oto-Işık &amp; Kalite için, tek başına kaydedilebilir)">
+      <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="saveClaudeKeyOnly()">Claude Kaydet</button>
+    </div>
   </div>
 
   <div class="m9-tabs" id="m9TabsBar" role="tablist">
@@ -1712,6 +1722,19 @@ async function callModule9Api(action, method = 'GET', bodyObj = null) {
   return json;
 }
 
+function updateKeyStatePills(geminiOk, claudeOk) {
+  const gp = document.getElementById('geminiKeyStatePill');
+  const cp = document.getElementById('claudeKeyStatePill');
+  if (gp) {
+    gp.textContent = geminiOk ? 'Gemini: ✓ Kayıtlı' : 'Gemini: Girilmedi';
+    gp.className = `key-state-pill${geminiOk ? ' ok' : ''}`;
+  }
+  if (cp) {
+    cp.textContent = claudeOk ? 'Claude: ✓ Kayıtlı' : 'Claude: Girilmedi (Opsiyonel)';
+    cp.className = `key-state-pill${claudeOk ? ' ok' : ''}`;
+  }
+}
+
 window.checkApiStatus = async function () {
   const dot = document.getElementById('apiStatusDot');
   const txt = document.getElementById('apiStatusText');
@@ -1725,17 +1748,19 @@ window.checkApiStatus = async function () {
     _visionReady = _isLocalMode ? Boolean(st.vision_ready) : Boolean(st.key_valid);
     _bridgeSupportsAngleMode = _isLocalMode ? Boolean(st.supports_angle_mode) : true;
     _bridgeSupportsFixMode = _isLocalMode ? Boolean(st.supports_fix_mode) : true;
+    const gReady = _isLocalMode ? Boolean(st.vision_ready) : Boolean(st.key_valid || st.key_configured);
+    const cReady = Boolean(st.claude_ready);
+    updateKeyStatePills(gReady, cReady);
     if (_isLocalMode) {
       if (kitBtn) kitBtn.style.display = 'inline-flex';
       if (keyBtn) keyBtn.textContent = '🔑 API Anahtarları';
-      const claudeReady = Boolean(st.claude_ready);
       if (st.comfy_ready && st.image_ready) {
         dot.className = 'dot ok';
-        txt.textContent = `Yerel Köprü + ComfyUI + ${claudeReady ? 'Claude & ' : ''}${st.vision_ready ? 'Gemini Hazır' : 'Hazır'}`;
-      } else if (st.vision_ready || claudeReady) {
+        txt.textContent = `Yerel Köprü + ComfyUI + ${cReady ? 'Claude & ' : ''}${st.vision_ready ? 'Gemini Hazır' : 'Hazır'}`;
+      } else if (st.vision_ready || cReady) {
         dot.className = 'dot ok';
         const parts = ['Yerel Köprü'];
-        if (claudeReady) parts.push('Claude AI');
+        if (cReady) parts.push('Claude AI');
         if (st.vision_ready) parts.push('Gemini');
         txt.textContent = `${parts.join(' + ')} Hazır`;
       } else {
@@ -1747,7 +1772,7 @@ window.checkApiStatus = async function () {
 
     if (st.key_valid && st.image_ready) {
       dot.className = 'dot ok';
-      txt.textContent = `Gemini Hazır (${st.active_image_model || '2.5/3.1'})`;
+      txt.textContent = `Gemini Hazır (${st.active_image_model || '2.5/3.1'})${cReady ? ' + Claude' : ''}`;
     } else if (!st.key_configured) {
       dot.className = 'dot err';
       txt.textContent = 'Gemini API Key Eksik';
@@ -1803,6 +1828,31 @@ window.downloadLocalKitZip = async function () {
 
 window.toggleKeyDrawer = function () {
   document.getElementById('keyDrawer').classList.toggle('open');
+};
+
+window.saveGeminiKeyOnly = async function () {
+  const gVal = document.getElementById('geminiKeyInput')?.value?.trim() || '';
+  if (gVal.length < 16) return alert('Geçerli bir Google AI Studio Gemini API Key girin (AIza...).');
+  try {
+    await callModule9Api('save-key', 'POST', { gemini_api_key: gVal });
+    await window.checkApiStatus();
+    if (typeof window.refreshCatalogFactoryStatus === 'function') await window.refreshCatalogFactoryStatus();
+  } catch (err) {
+    alert(err.message);
+  }
+};
+
+window.saveClaudeKeyOnly = async function () {
+  const cVal = document.getElementById('claudeKeyInput')?.value?.trim() || '';
+  if (cVal.length < 16) return alert('Geçerli bir Anthropic Claude API Key girin (sk-ant-...).');
+  try {
+    await callModule9Api('save-key', 'POST', { claude_api_key: cVal });
+    await window.checkApiStatus();
+    if (typeof window.refreshCatalogFactoryStatus === 'function') await window.refreshCatalogFactoryStatus();
+    document.getElementById('keyDrawer').classList.remove('open');
+  } catch (err) {
+    alert(err.message);
+  }
 };
 
 window.saveApiKeys = async function () {
