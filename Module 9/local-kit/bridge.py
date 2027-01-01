@@ -376,26 +376,45 @@ def build_fix_image_prompt(defects: list, custom_note: str, has_ref: bool, api_k
     return " ".join(parts), use_multi_angle
 
 
+def _load_local_settings_dict() -> dict:
+    if SETTINGS_PATH.exists():
+        try:
+            data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
 def load_saved_gemini_key() -> str:
     env_k = os.environ.get("GEMINI_API_KEY", "").strip()
     if len(env_k) > 10:
         return env_k
-    if SETTINGS_PATH.exists():
-        try:
-            data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
-            k = str(data.get("gemini_api_key") or "").strip()
-            if len(k) > 10:
-                return k
-        except Exception:
-            pass
-    return ""
+    k = str(_load_local_settings_dict().get("gemini_api_key") or "").strip()
+    return k if len(k) > 10 else ""
+
+
+def load_saved_claude_key() -> str:
+    env_k = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if len(env_k) > 12:
+        return env_k
+    k = str(_load_local_settings_dict().get("claude_api_key") or "").strip()
+    return k if len(k) > 12 else ""
+
+
+def save_local_keys(gemini_key: str | None = None, claude_key: str | None = None) -> None:
+    data = _load_local_settings_dict()
+    if gemini_key is not None and len(gemini_key.strip()) >= 12:
+        data["gemini_api_key"] = gemini_key.strip()
+    if claude_key is not None and len(claude_key.strip()) >= 12:
+        data["claude_api_key"] = claude_key.strip()
+    data["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    SETTINGS_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def save_gemini_key(key: str) -> None:
-    SETTINGS_PATH.write_text(
-        json.dumps({"gemini_api_key": key.strip(), "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, indent=2),
-        encoding="utf-8",
-    )
+    save_local_keys(gemini_key=key)
 
 
 def strip_data_url(raw: str):
@@ -1250,21 +1269,25 @@ def inspect_agy_cli_local() -> dict:
     return {"agy_ready": True, "agy_installed": True, "agy_logged_in": logged_in, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
 
 
-CATALOG_BRIDGE_VERSION = "2026.12.24-v22"
+CATALOG_BRIDGE_VERSION = "2027.01.01-v23"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 
-def build_catalog_status(req_gemini_key: str = ""):
+def build_catalog_status(req_gemini_key: str = "", req_claude_key: str = ""):
     factory_dir = find_catalog_factory_dir()
     blender_exe = find_blender_exe_local()
     flux_info = inspect_flux_comfy_status()
     agy_info = inspect_agy_cli_local()
     effective_gkey = (req_gemini_key or "").strip() or load_saved_gemini_key() or os.environ.get("GEMINI_API_KEY", "").strip()
+    effective_ckey = (req_claude_key or "").strip() or load_saved_claude_key() or os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    claude_ready = len(effective_ckey) > 15
     gemini_info = {
         "bridge_version": CATALOG_BRIDGE_VERSION,
         "gemini_ready": len(effective_gkey) > 10,
         "gemini_model": "gemini-3.1-flash-image-preview",
+        "claude_ready": claude_ready,
+        "claude_mode": "api" if claude_ready else "heuristic",
         "ai_engine_default": "antigravity",
     }
     if not factory_dir:
@@ -1331,6 +1354,8 @@ def start_catalog_job(
     skip_merge: bool = True,
     ai_engine: str = "antigravity",
     gemini_api_key: str = "",
+    claude_api_key: str = "",
+    skip_claude: bool = False,
     samples: int | None = None,
 ):
     job_id = f"cf_{uuid.uuid4().hex[:10]}"
@@ -1348,6 +1373,8 @@ def start_catalog_job(
         cmd.append("--force")
     if skip_comfy:
         cmd.append("--skip-ai")
+    if skip_claude:
+        cmd.append("--skip-claude")
     if only_pdf:
         cmd.append("--only-pdf")
     if skip_merge:
@@ -1368,6 +1395,7 @@ def start_catalog_job(
         }
 
     effective_key = (gemini_api_key or "").strip() or load_saved_gemini_key() or os.environ.get("GEMINI_API_KEY", "").strip()
+    effective_claude_key = (claude_api_key or "").strip() or load_saved_claude_key() or os.environ.get("ANTHROPIC_API_KEY", "").strip()
 
     def _worker():
         env = os.environ.copy()
@@ -1377,6 +1405,8 @@ def start_catalog_job(
             env["BLENDER_EXE"] = blender_exe
         if effective_key:
             env["GEMINI_API_KEY"] = effective_key
+        if effective_claude_key:
+            env["ANTHROPIC_API_KEY"] = effective_claude_key
         try:
             # Ön kontrol: Seçili Python ortamında pypdf/playwright/PIL eksikse otomatik tamamla
             chk = subprocess.run(
@@ -1832,7 +1862,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Gemini-Api-Key")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Gemini-Api-Key, X-Claude-Api-Key")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -1940,7 +1970,8 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
             action = (qs.get("action") or ["status"])[0].lower()
             if action == "catalog-status":
                 req_gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip()
-                self.send_json(200, build_catalog_status(req_gemini_key=req_gkey))
+                req_ckey = str(self.headers.get("X-Claude-Api-Key") or "").strip()
+                self.send_json(200, build_catalog_status(req_gemini_key=req_gkey, req_claude_key=req_ckey))
                 return
             if action == "catalog-job":
                 job_id = (qs.get("id") or [""])[0].strip()
@@ -1971,6 +2002,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 return
             if action == "status":
                 gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip() or load_saved_gemini_key()
+                ckey = str(self.headers.get("X-Claude-Api-Key") or "").strip() or load_saved_claude_key()
                 try:
                     models = inspect_comfy_models()
                     ready = not models["missing"]
@@ -1986,6 +2018,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         "key_configured": True,
                         "key_valid": True,
                         "vision_ready": bool(gkey),
+                        "claude_ready": bool(ckey),
                         "supports_angle_mode": True,
                         "supports_fix_mode": True,
                         "image_ready": ready,
@@ -2000,6 +2033,7 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                         "key_configured": True,
                         "key_valid": False,
                         "vision_ready": bool(gkey),
+                        "claude_ready": bool(ckey),
                         "supports_angle_mode": True,
                         "supports_fix_mode": True,
                         "image_ready": False,
@@ -2079,14 +2113,24 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
 
             body = self.read_json_body()
             gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip() or load_saved_gemini_key()
+            ckey = str(self.headers.get("X-Claude-Api-Key") or "").strip() or load_saved_claude_key()
 
             if action == "save-key":
-                key = str(body.get("gemini_api_key") or "").strip()
-                if len(key) < 12:
-                    self.send_json(400, {"ok": False, "error": "Geçersiz API anahtarı"})
+                g_in = str(body.get("gemini_api_key") or "").strip()
+                c_in = str(body.get("claude_api_key") or "").strip()
+                if len(g_in) < 12 and len(c_in) < 12:
+                    self.send_json(400, {"ok": False, "error": "En az bir geçerli Gemini veya Claude API anahtarı girin."})
                     return
-                save_gemini_key(key)
-                self.send_json(200, {"ok": True, "saved": True})
+                save_local_keys(
+                    gemini_key=g_in if len(g_in) >= 12 else None,
+                    claude_key=c_in if len(c_in) >= 12 else None,
+                )
+                self.send_json(200, {
+                    "ok": True,
+                    "saved": True,
+                    "gemini_saved": len(g_in) >= 12,
+                    "claude_saved": len(c_in) >= 12,
+                })
                 return
 
             if action == "detect-angle":
@@ -2490,7 +2534,8 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 if str(target_out).startswith(str(out_root)) and target_out != out_root and target_out.exists():
                     shutil.rmtree(target_out, ignore_errors=True)
                 req_gkey = str(self.headers.get("X-Gemini-Api-Key") or "").strip()
-                self.send_json(200, build_catalog_status(req_gemini_key=req_gkey))
+                req_ckey = str(self.headers.get("X-Claude-Api-Key") or "").strip()
+                self.send_json(200, build_catalog_status(req_gemini_key=req_gkey, req_claude_key=req_ckey))
                 return
 
             if action == "catalog-start":
@@ -2733,6 +2778,8 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     skip_merge=True,
                     ai_engine=ai_engine,
                     gemini_api_key=gkey,
+                    claude_api_key=ckey,
+                    skip_claude=bool(body.get("skipClaude")),
                     samples=body.get("samples"),
                 )
                 self.send_json(200, {"ok": True, "job_id": job_id, "series": target_series or "ALL"})
@@ -2816,6 +2863,9 @@ _KIT_SYNC_FILES = (
     "2_URET_KATALOG_PDF.bat",
     "utils/series_loader.py",
     "scripts/blender_render.py",
+    "scripts/mesh_analyzer.py",
+    "scripts/render_metrics.py",
+    "scripts/claude_qa.py",
     "scripts/build_catalog.py",
     "scripts/antigravity_generate.py",
     "scripts/comfy_generate.py",

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import glob
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -26,6 +27,7 @@ if str(ROOT_DIR) not in sys.path:
 from config import (
     AI_ENGINE_DEFAULT,
     BLENDER_SEARCH_PATHS,
+    CLAUDE_QA_CONFIG,
     COMFY_PRINT_ENHANCE_CONFIG,
     INPUT_DIR,
     MERGED_PDF_NAME,
@@ -102,6 +104,8 @@ def run_blender_stage(
     lens_mm: float = 135.0,
     only_doors_rgba: bool = False,
     skip_kitchen_maps: bool = False,
+    tuning_json_path: Path | None = None,
+    probe_only: bool = False,
 ) -> None:
     script = SCRIPTS_DIR / "blender_render.py"
     cmd = [
@@ -127,8 +131,152 @@ def run_blender_stage(
         cmd.append("--only-doors-rgba")
     if skip_kitchen_maps:
         cmd.append("--skip-kitchen-maps")
+    if tuning_json_path and tuning_json_path.exists():
+        cmd.extend(["--tuning-json", str(tuning_json_path)])
+    if probe_only:
+        cmd.append("--probe-only")
     print(f"[Blender] Çalıştırılıyor: {' '.join(cmd)}")
     subprocess.run(cmd, check=True)
+
+
+def auto_tune_blender_lighting(
+    blender_exe: str,
+    series_json: Path,
+    series_out: Path,
+    meta: dict,
+    max_iters: int = 3,
+    probe_samples: int = 64,
+    probe_max_px: int = 900,
+    lens_mm: float = 135.0,
+    claude_api_key: str = "",
+    claude_model: str = "",
+) -> tuple[Path | None, dict, dict]:
+    """Claude AI + CIELAB numarik probe döngüsü ile (en fazla 3 hızlı deneme) en iyi ışık ayarını bulur."""
+    from scripts.claude_qa import (
+        build_initial_tuning_for_series,
+        clamp_tuning,
+        has_claude_backend,
+        load_cached_tuning,
+        propose_blender_tuning,
+        save_cached_tuning,
+    )
+    from scripts.mesh_analyzer import classify_color_lab, hex_to_lab, load_mesh_analysis, save_mesh_analysis, summarize_series_geometry
+    from scripts.render_metrics import evaluate_probe_batch, save_render_metrics
+
+    probe_dir = series_out / "_claude_probe"
+    if probe_dir.exists():
+        shutil.rmtree(probe_dir, ignore_errors=True)
+    probe_dir.mkdir(parents=True, exist_ok=True)
+
+    target_hex = str(meta.get("color_hex") or "#D8DCE0")
+    finishes = meta.get("finishes") or {}
+    cinfo = classify_color_lab(hex_to_lab(target_hex))
+    fin_key = "parlak" if finishes.get("parlak") else ("hareli" if finishes.get("hareli") else "soft_touch")
+    cache_path = Path(str(CLAUDE_QA_CONFIG.get("calibration_cache_file") or (ROOT_DIR / "calibration_cache.json")))
+
+    # Eğer önceden mesh_analysis.json varsa direkt başlangıç prior + cache çek
+    existing_mesh = load_mesh_analysis(series_out)
+    init_mesh = existing_mesh or summarize_series_geometry([], meta)
+    cur_tuning = build_initial_tuning_for_series(init_mesh, finishes)
+
+    for depth_guess in (init_mesh.get("depth_class") or "medium_stepped", "deep_carved", "shallow_fluted"):
+        guess_key = f"{cinfo['cache_l_bucket']}|{cinfo['cache_c_bucket']}|{fin_key}|{depth_guess}"
+        cached = load_cached_tuning(cache_path, guess_key)
+        if cached and float(cached.get("quality_score") or 0.0) >= 88.0:
+            cur_tuning = clamp_tuning(cached["tuning"])
+            print(f"[ClaudeQA-Cache] Benzer seri/renk kalibrasyonu bulundu ({guess_key}, skor={cached['quality_score']}): önden yüklendi.")
+            break
+
+    tuning_file = probe_dir / "render_tuning.json"
+    best_score = -1.0
+    best_tuning = dict(cur_tuning)
+    mesh_summary: dict = existing_mesh or {}
+    last_metrics: dict = {}
+    backend_name = has_claude_backend(claude_api_key)
+
+    print(
+        f"\n[ClaudeQA-Aşama 2] Blender Oto-Işık & CIELAB Kalibrasyonu başlıyor "
+        f"(motor={backend_name}, max_deneme={max_iters}, probe={probe_samples}s/{probe_max_px}px)..."
+    )
+
+    for step_idx in range(1, max(1, int(max_iters)) + 1):
+        tuning_file.write_text(json.dumps(cur_tuning, ensure_ascii=False, indent=2), encoding="utf-8")
+        run_blender_stage(
+            blender_exe,
+            series_json,
+            probe_dir,
+            probe_samples,
+            max_px=probe_max_px,
+            lens_mm=lens_mm,
+            only_doors_rgba=True,
+            skip_kitchen_maps=True,
+            tuning_json_path=tuning_file,
+            probe_only=True,
+        )
+        mesh_summary = load_mesh_analysis(probe_dir) or mesh_summary
+        if mesh_summary:
+            save_mesh_analysis(mesh_summary, series_out)
+
+        manifest_p = probe_dir / "pieces_manifest.json"
+        probe_items = json.loads(manifest_p.read_text(encoding="utf-8")).get("items", []) if manifest_p.exists() else []
+        last_metrics = evaluate_probe_batch(
+            probe_items,
+            probe_dir,
+            target_hex,
+            mesh_summary=mesh_summary,
+            finishes=finishes,
+        )
+        score = float(last_metrics.get("quality_score") or 0.0)
+        print(
+            f"[ClaudeQA-Probe {step_idx}/{max_iters}] skor={score:.1f}/100 | "
+            f"dE00={last_metrics.get('avg_delta_e_00')} | dL={last_metrics.get('mean_dL')} | "
+            f"parca_farki={last_metrics.get('cross_piece_dl_spread')} | rolyef={last_metrics.get('min_relief_dl')} | "
+            f"sorunlar={last_metrics.get('issues') or 'yok'}"
+        )
+
+        if score > best_score:
+            best_score = score
+            best_tuning = dict(cur_tuning)
+
+        if last_metrics.get("passed") and score >= 87.5:
+            print(f"[ClaudeQA-Probe] Hedef kalite yakalandı ({score:.1f}/100) — final render'a geçiliyor.")
+            break
+
+        # Doğrulanan cache anahtarı varsa ve henüz denemediğimiz daha iyi bir kayıt duruyorsa dene
+        exact_key = str(mesh_summary.get("cache_key") or "")
+        if step_idx == 1 and exact_key:
+            exact_cached = load_cached_tuning(cache_path, exact_key)
+            if exact_cached and float(exact_cached.get("quality_score") or 0.0) > score + 4.0:
+                cur_tuning = clamp_tuning(exact_cached["tuning"])
+                print(f"[ClaudeQA-Cache] Tam 3B rölyef eşleşmesi ({exact_key}) uygulanıyor...")
+                continue
+
+        if step_idx < max_iters:
+            prop = propose_blender_tuning(
+                mesh_summary,
+                last_metrics,
+                cur_tuning,
+                finishes=finishes,
+                api_key=claude_api_key,
+                model=claude_model,
+            )
+            cur_tuning = clamp_tuning(prop["tuning"])
+            print(f"[ClaudeQA-Optimizasyon -> {prop['backend']}] {cur_tuning.get('reasoning', '')}")
+
+    final_tuning_path = series_out / "render_tuning.json"
+    final_tuning_path.write_text(json.dumps(best_tuning, ensure_ascii=False, indent=2), encoding="utf-8")
+    if mesh_summary and mesh_summary.get("cache_key"):
+        save_cached_tuning(cache_path, str(mesh_summary["cache_key"]), best_tuning, best_score)
+    if last_metrics:
+        save_render_metrics(last_metrics, series_out)
+        prev_jpg = probe_dir / "probe_preview.jpg"
+        if prev_jpg.exists():
+            try:
+                shutil.copy2(prev_jpg, series_out / "probe_preview.jpg")
+            except Exception:
+                pass
+
+    return final_tuning_path, mesh_summary, last_metrics
 
 
 def build_kitchen_precomposite(meta: dict, series_out: Path) -> None:
@@ -219,6 +367,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ai-engine", default=AI_ENGINE_DEFAULT, choices=["antigravity", "comfy", "gemini", "none"], help="Sahne üretim motoru (varsayılan: antigravity)")
     parser.add_argument("--agy-exe", default=None, help="Antigravity CLI (agy) çalıştırıcı yolu (opsiyonel)")
     parser.add_argument("--gemini-key", default=None, help="Gemini API Key (opsiyonel)")
+    parser.add_argument("--claude-key", default=None, help="Anthropic Claude API Key (opsiyonel)")
+    parser.add_argument("--skip-claude", action="store_true", help="Claude AI ışık oto-optimizasyon, derinlik kilidi ve Sayfa 2 denetimini atla")
     parser.add_argument("--comfy-url", default=None, help="ComfyUI API adresi (varsayılan http://127.0.0.1:8188)")
     parser.add_argument("--samples", type=int, default=None, help="Blender Cycles sample (önizleme: 128, final: 512)")
     parser.add_argument("--max-px", type=int, default=STUDIO_RENDER_SETTINGS.get("piece_max_px", 2400), help="Parça render uzun kenar piksel boyutu")
@@ -257,6 +407,16 @@ def main() -> int:
         run_comfy_print_upscale,
     )
     from scripts.gemini_generate import GeminiQuotaError, run_gemini_scene_generation
+    from scripts.claude_qa import audit_page2_scene, compile_antigravity_directives, has_claude_backend
+    from scripts.mesh_analyzer import hex_to_lab, load_mesh_analysis, summarize_series_geometry
+    from scripts.render_metrics import color_lock_page2_to_page1, evaluate_probe_batch, save_render_metrics
+
+    eff_claude_key = str(args.claude_key or os.environ.get("ANTHROPIC_API_KEY", "")).strip()
+    if eff_claude_key:
+        os.environ["ANTHROPIC_API_KEY"] = eff_claude_key
+    claude_enabled = bool(CLAUDE_QA_CONFIG.get("enable", True)) and not bool(args.skip_claude)
+    claude_model = str(CLAUDE_QA_CONFIG.get("model") or "")
+    color_lock_enabled = bool(CLAUDE_QA_CONFIG.get("enable_page2_color_lock", True))
 
     in_dir = Path(args.input_dir).resolve()
     out_root = Path(args.output_dir).resolve()
@@ -343,6 +503,9 @@ def main() -> int:
                 kitchen_print_png,
                 series_out / "page1_models_only.png",
                 series_out / "page1_models_alpha.png",
+                series_out / "mesh_analysis.json",
+                series_out / "render_metrics.json",
+                series_out / "qa_report.json",
             ):
                 try:
                     stale_file.unlink(missing_ok=True)
@@ -356,6 +519,16 @@ def main() -> int:
                     except Exception:
                         pass
 
+        winning_tuning_path: Path | None = (series_out / "render_tuning.json") if (series_out / "render_tuning.json").exists() else None
+        mesh_summary: dict = load_mesh_analysis(series_out)
+        final_metrics: dict = {}
+        metrics_json_path = series_out / "render_metrics.json"
+        if metrics_json_path.exists():
+            try:
+                final_metrics = json.loads(metrics_json_path.read_text(encoding="utf-8"))
+            except Exception:
+                final_metrics = {}
+
         if not args.only_pdf:
             if skip_kitchen_maps:
                 has_blender_done = manifest_pieces.exists()
@@ -364,6 +537,23 @@ def main() -> int:
                 has_blender_done = manifest_pieces.exists() and (not needs_kitchen or (doors_rgba_png.exists() and has_maps))
 
             if args.force or not has_blender_done:
+                if claude_enabled and effective_samples >= 128:
+                    try:
+                        winning_tuning_path, mesh_summary, _probe_m = auto_tune_blender_lighting(
+                            blender_exe=blender_exe,
+                            series_json=series_json,
+                            series_out=series_out,
+                            meta=meta,
+                            max_iters=int(CLAUDE_QA_CONFIG.get("max_probe_iters", 3)),
+                            probe_samples=int(CLAUDE_QA_CONFIG.get("probe_samples", 64)),
+                            probe_max_px=int(CLAUDE_QA_CONFIG.get("probe_max_px", 900)),
+                            lens_mm=float(args.lens_mm),
+                            claude_api_key=eff_claude_key,
+                            claude_model=claude_model,
+                        )
+                    except Exception as t_exc:
+                        print(f"[UYARI-CLAUDE] Oto-kalibrasyon atlandı, standart Blender ışığı kullanılıyor: {t_exc}")
+
                 run_blender_stage(
                     blender_exe,
                     series_json,
@@ -373,6 +563,7 @@ def main() -> int:
                     lens_mm=float(args.lens_mm),
                     only_doors_rgba=only_doors_rgba,
                     skip_kitchen_maps=skip_kitchen_maps,
+                    tuning_json_path=winning_tuning_path,
                 )
                 if needs_kitchen and not skip_kitchen_maps:
                     build_kitchen_precomposite(meta, series_out)
@@ -380,6 +571,26 @@ def main() -> int:
                 if needs_kitchen and not skip_kitchen_maps and not precomp_png.exists():
                     build_kitchen_precomposite(meta, series_out)
                 print("[Atlandı] Blender parça render'ları zaten mevcut.")
+
+            if manifest_pieces.exists():
+                mesh_summary = load_mesh_analysis(series_out) or summarize_series_geometry([], meta)
+                try:
+                    p_items = json.loads(manifest_pieces.read_text(encoding="utf-8")).get("items", [])
+                    final_metrics = evaluate_probe_batch(
+                        p_items,
+                        series_out,
+                        str(meta.get("color_hex") or "#D8DCE0"),
+                        mesh_summary=mesh_summary,
+                        finishes=meta.get("finishes") or {},
+                    )
+                    save_render_metrics(final_metrics, series_out)
+                    print(
+                        f"[RenderMetrics] Sayfa 1 Nihai Kalite: skor={final_metrics.get('quality_score')}/100 | "
+                        f"dE00={final_metrics.get('avg_delta_e_00')} | rolyef={final_metrics.get('min_relief_dl')} | "
+                        f"parca_farki={final_metrics.get('cross_piece_dl_spread')}"
+                    )
+                except Exception as m_exc:
+                    print(f"[UYARI-METRICS] Parça kalite ölçümü atlandı: {m_exc}")
 
         # 1.5 Sayfa 1 Stüdyo Kompozisyonu — Saf Blender Cycles (~301 DPI / 27×26 cm) + Sağ-Üst Işığa Uyumlu Sol-Alt 3B Duvar Gölgesi
         # (ComfyUI Sayfa 1 ışıklandırması varsayılan olarak kapalıdır; tüm parçalar Blender'dan %100 özdeş çıkar)
@@ -417,24 +628,45 @@ def main() -> int:
                 print(f"[Atlandı] Saf Blender 3B gölgeli Sayfa 1 zaten mevcut: {page1_lit_png.name}")
 
         # 2. Sayfa 2 Mutfak Sahnesi (Varsayılan: Antigravity CLI ile Sayfa 1'den sıfırdan mutfak üretimi)
+        kitchen_raw_png = series_out / "kitchen_scene_raw.png"
         if kitchen_png.exists() and is_white_studio_backdrop_image(kitchen_png):
             print("[Sistem] Eski hatalı Sayfa 2 (beyaz stüdyo görseli) tespit edilip temizlendi; mutfak yeniden üretilecek.")
             kitchen_png.unlink(missing_ok=True)
+            kitchen_raw_png.unlink(missing_ok=True)
             kitchen_print_png.unlink(missing_ok=True)
         if kitchen_print_png.exists() and is_white_studio_backdrop_image(kitchen_print_png):
             kitchen_print_png.unlink(missing_ok=True)
 
+        claude_directives = None
+        agy_generated_fresh = False
         if needs_kitchen and not args.only_pdf and not skip_ai:
             if args.force or not kitchen_png.exists():
+                prev_k_mtime = kitchen_png.stat().st_mtime_ns if kitchen_png.exists() else 0
                 if ai_engine == "antigravity":
                     render_page1_preview_only(series_json, series_out)
+                    if claude_enabled:
+                        try:
+                            mesh_sum_eff = mesh_summary or load_mesh_analysis(series_out) or summarize_series_geometry([], meta)
+                            claude_directives = compile_antigravity_directives(
+                                meta,
+                                mesh_sum_eff,
+                                render_metrics=final_metrics,
+                                api_key=eff_claude_key,
+                                model=claude_model,
+                            )
+                            print(f"[ClaudeQA-PromptCompiler] Antigravity talimatları hazırlandı ({claude_directives.get('backend', 'heuristic')}).")
+                        except Exception as d_exc:
+                            print(f"[UYARI-CLAUDE] Prompt derleyici atlandı: {d_exc}")
                     try:
                         run_antigravity_scene_generation(
                             series_json,
                             series_out,
                             agy_exe_override=args.agy_exe,
                             force=bool(args.force),
+                            claude_directives=claude_directives,
                         )
+                        if kitchen_png.exists() and kitchen_png.stat().st_mtime_ns != prev_k_mtime:
+                            agy_generated_fresh = True
                     except (AntigravityUnavailableError, Exception) as aexc:
                         print(f"[UYARI-AGY] {aexc}")
                         if kitchen_png.exists() and kitchen_png.stat().st_size > 512:
@@ -444,6 +676,8 @@ def main() -> int:
                 elif ai_engine == "gemini":
                     try:
                         run_gemini_scene_generation(series_json, series_out, api_key_override=args.gemini_key, force=bool(args.force))
+                        if kitchen_png.exists() and kitchen_png.stat().st_mtime_ns != prev_k_mtime:
+                            agy_generated_fresh = True
                     except GeminiQuotaError as qexc:
                         if precomp_png.exists():
                             print(f"[UYARI-GEMINI-429] {qexc}")
@@ -454,6 +688,8 @@ def main() -> int:
                     from scripts.comfy_generate import run_comfy_scene_generation
                     try:
                         run_comfy_scene_generation(series_json, series_out, args.comfy_url)
+                        if kitchen_png.exists() and kitchen_png.stat().st_mtime_ns != prev_k_mtime:
+                            agy_generated_fresh = True
                     except (ComfyUnavailableError, Exception) as cexc:
                         if precomp_png.exists():
                             print(f"[UYARI-COMFY] {cexc}")
@@ -462,6 +698,72 @@ def main() -> int:
                             raise
             else:
                 print(f"[Atlandı] {ai_engine.upper()} mutfak sahnesi zaten mevcut.")
+
+        # 2.25 Claude AI Sayfa 2 Kalite Denetimi (Sadece Rapor, SIFIR oto-yeniden üretim) + Sayfa 1 <-> Sayfa 2 CIELAB Renk Kilidi
+        qa_report_path = series_out / "qa_report.json"
+        if (
+            claude_enabled
+            and needs_kitchen
+            and not args.only_pdf
+            and kitchen_png.exists()
+            and not is_white_studio_backdrop_image(kitchen_png)
+            and (agy_generated_fresh or args.force or not qa_report_path.exists())
+        ):
+            if agy_generated_fresh or not kitchen_raw_png.exists():
+                try:
+                    shutil.copy2(kitchen_png, kitchen_raw_png)
+                except Exception:
+                    pass
+            page1_ref = (series_out / "page_left.png") if (series_out / "page_left.png").exists() else (series_out / "page1_studio_lit.png")
+            mesh_sum_eff = mesh_summary or load_mesh_analysis(series_out) or summarize_series_geometry([], meta)
+            audit_res = audit_page2_scene(
+                page1_path=page1_ref,
+                kitchen_path=kitchen_raw_png if kitchen_raw_png.exists() else kitchen_png,
+                meta=meta,
+                mesh_summary=mesh_sum_eff,
+                render_metrics=final_metrics,
+                api_key=eff_claude_key,
+                model=claude_model,
+            )
+            print(
+                f"[ClaudeQA-Sayfa2 Denetim ({audit_res.get('backend')})] "
+                f"sadakat_skoru={audit_res.get('fidelity_score')}/100 | "
+                f"boy_kapak_butun={audit_res.get('boy_kapak_unsplit')} | "
+                f"camli_uyum={audit_res.get('glazed_ok')} | "
+                f"sorunlar={audit_res.get('defects') or 'temiz'}"
+            )
+            if audit_res.get("suggested_manual_prompt_fix"):
+                print(f"[ClaudeQA-Manuel Not] {audit_res['suggested_manual_prompt_fix']}")
+
+            color_lock_res: dict = {"applied": False, "reason": "disabled"}
+            if color_lock_enabled:
+                p1_lab = final_metrics.get("mean_measured_lab") or list(hex_to_lab(str(meta.get("color_hex") or "#D8DCE0")))
+                color_lock_res = color_lock_page2_to_page1(
+                    kitchen_raw_png if kitchen_raw_png.exists() else kitchen_png,
+                    page1_measured_lab=p1_lab,
+                    sample_boxes=audit_res.get("cabinet_sample_boxes") or None,
+                    out_path=kitchen_png,
+                )
+                print(
+                    f"[ClaudeQA-Renk Kilidi] uygulandi={color_lock_res.get('applied')} | "
+                    f"dE_once={color_lock_res.get('delta_e_before')} -> dE_sonra={color_lock_res.get('delta_e_after')} "
+                    f"({color_lock_res.get('reason', '')})"
+                )
+
+            qa_report = {
+                "model_code": meta.get("model_code"),
+                "claude_backend": has_claude_backend(eff_claude_key),
+                "auto_retry_antigravity": False,
+                "mesh_analysis": {
+                    k: mesh_sum_eff.get(k)
+                    for k in ("max_relief_depth_mm", "depth_class", "dominant_frame_tiers", "glazed_pane_summary", "cache_key")
+                },
+                "page1_render_metrics": final_metrics,
+                "antigravity_directives": claude_directives,
+                "page2_audit": audit_res,
+                "page2_color_lock": color_lock_res,
+            }
+            qa_report_path.write_text(json.dumps(qa_report, ensure_ascii=False, indent=2), encoding="utf-8")
 
         # 2.5 Katman 2 — Baskı Netliği Yükseltme (Sayfa 1 doğrudan saf Blender 315 DPI; ComfyUI yalnız Sayfa 2 mekan görseli için opsiyonel)
         if not args.only_pdf and not skip_ai and comfy_enhance_enabled:

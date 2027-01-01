@@ -1,0 +1,709 @@
+"""Claude AI Quality Control, Blender Auto-Tuning Optimizer, Antigravity Prompt Compiler & Page 2 Audit.
+
+Supports Anthropic REST API (ANTHROPIC_API_KEY) as primary backend with optional
+Claude CLI fallback, plus deterministic mathematical fallback so the pipeline stays
+reliable offline or without API credits.
+NEVER triggers automatic Antigravity retries.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+
+DEFAULT_MODEL = os.environ.get("CLAUDE_QA_MODEL", "claude-sonnet-4-5-20250929").strip() or "claude-sonnet-4-5-20250929"
+
+TUNING_BOUNDS: dict[str, tuple[float, float]] = {
+    "key_energy": (3.2, 12.5),
+    "key_angle_deg": (6.0, 28.0),
+    "key_azimuth_deg": (28.0, 74.0),
+    "key_elevation_deg": (18.0, 56.0),
+    "fill_energy": (0.25, 2.8),
+    "fill_angle_deg": (32.0, 82.0),
+    "hdri_front_base": (0.16, 0.72),
+    "hdri_panel_intensity": (0.04, 0.50),
+    "hdri_back_glass_boost": (0.45, 1.75),
+    "hdri_bg_strength": (0.24, 0.90),
+    "exposure": (-0.65, 0.65),
+    "albedo_l_comp": (0.68, 1.42),
+    "albedo_chroma_comp": (0.72, 1.45),
+    "crevice_ao_factor": (0.08, 0.62),
+    "crevice_ao_min_shade": (0.55, 0.92),
+    "specular_ior_level": (0.12, 0.62),
+    "roughness_offset": (-0.10, 0.14),
+    "sheen_weight": (0.0, 0.30),
+}
+
+DEFAULT_BLENDER_TUNING: dict[str, Any] = {
+    "key_energy": 6.85,
+    "key_angle_deg": 11.8,
+    "key_azimuth_deg": 60.1,
+    "key_elevation_deg": 32.15,
+    "fill_energy": 0.72,
+    "fill_angle_deg": 55.0,
+    "hdri_front_base": 0.36,
+    "hdri_panel_intensity": 0.16,
+    "hdri_back_glass_boost": 0.95,
+    "hdri_bg_strength": 0.48,
+    "exposure": 0.0,
+    "albedo_l_comp": 1.0,
+    "albedo_chroma_comp": 1.0,
+    "crevice_ao_factor": 0.36,
+    "crevice_ao_min_shade": 0.68,
+    "specular_ior_level": 0.25,
+    "roughness_offset": 0.0,
+    "sheen_weight": 0.08,
+}
+
+
+def clamp_tuning(candidate: dict[str, Any] | None, base: dict[str, Any] | None = None) -> dict[str, Any]:
+    out = dict(DEFAULT_BLENDER_TUNING)
+    if base:
+        for k, (lo, hi) in TUNING_BOUNDS.items():
+            if k in base and base[k] is not None:
+                try:
+                    out[k] = round(max(lo, min(hi, float(base[k]))), 4)
+                except Exception:
+                    pass
+    if candidate:
+        for k, (lo, hi) in TUNING_BOUNDS.items():
+            if k in candidate and candidate[k] is not None:
+                try:
+                    out[k] = round(max(lo, min(hi, float(candidate[k]))), 4)
+                except Exception:
+                    pass
+        if candidate.get("reasoning"):
+            out["reasoning"] = str(candidate["reasoning"])[:400]
+    return out
+
+
+def has_claude_backend(api_key: str = "") -> str:
+    """Return active backend name: 'api', 'cli', or 'heuristic'."""
+    eff_key = (api_key or os.environ.get("ANTHROPIC_API_KEY", "")).strip()
+    if eff_key:
+        return "api"
+    if os.environ.get("CLAUDE_ALLOW_CLI_FALLBACK", "0").strip() == "1" and shutil.which("claude"):
+        return "cli"
+    return "heuristic"
+
+
+def _encode_image_b64_jpeg(path: Path, max_side: int = 1024, quality: int = 84) -> tuple[str, str] | None:
+    if not path.exists():
+        return None
+    try:
+        im = Image.open(path).convert("RGB")
+        w, h = im.size
+        if max(w, h) > max_side:
+            sc = max_side / float(max(w, h))
+            im = im.resize((max(32, int(round(w * sc))), max(32, int(round(h * sc)))), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=quality)
+        return ("image/jpeg", base64.b64encode(buf.getvalue()).decode("ascii"))
+    except Exception:
+        return None
+
+
+def _extract_json_object(text: str) -> dict[str, Any] | None:
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    # Try fenced ```json blocks first
+    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, flags=re.DOTALL | re.IGNORECASE)
+    if m:
+        try:
+            obj = json.loads(m.group(1))
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    # Find outermost { ... }
+    first = raw.find("{")
+    last = raw.rfind("}")
+    if first != -1 and last > first:
+        try:
+            obj = json.loads(raw[first : last + 1])
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    return None
+
+
+def call_claude_json(
+    prompt: str,
+    images: list[tuple[str, Path]] | None = None,
+    api_key: str = "",
+    model: str = "",
+    max_tokens: int = 1200,
+    timeout_sec: int = 50,
+    system_prompt: str = "",
+) -> dict[str, Any]:
+    """Call Anthropic Messages API (or optional CLI) and return {ok, data, backend, error}."""
+    eff_key = (api_key or os.environ.get("ANTHROPIC_API_KEY", "")).strip()
+    eff_model = (model or os.environ.get("CLAUDE_QA_MODEL", "") or DEFAULT_MODEL).strip()
+
+    content_blocks: list[dict[str, Any]] = []
+    if images:
+        for label, img_path in images:
+            encoded = _encode_image_b64_jpeg(img_path)
+            if encoded:
+                mime, b64 = encoded
+                if label:
+                    content_blocks.append({"type": "text", "text": f"[{label}]"})
+                content_blocks.append(
+                    {
+                        "type": "image",
+                        "source": {"type": "base64", "media_type": mime, "data": b64},
+                    }
+                )
+    content_blocks.append({"type": "text", "text": prompt})
+
+    if eff_key:
+        payload: dict[str, Any] = {
+            "model": eff_model,
+            "max_tokens": int(max_tokens),
+            "temperature": 0.1,
+            "messages": [{"role": "user", "content": content_blocks}],
+        }
+        if system_prompt:
+            payload["system"] = system_prompt
+        req = urllib.request.Request(
+            "https://api.anthropic.com/v1/messages",
+            data=json.dumps(payload).encode("utf-8"),
+            method="POST",
+            headers={
+                "x-api-key": eff_key,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+                resp_data = json.loads(resp.read().decode("utf-8"))
+            txt_parts = [
+                blk.get("text", "")
+                for blk in (resp_data.get("content") or [])
+                if isinstance(blk, dict) and blk.get("type") == "text"
+            ]
+            full_text = "\n".join(txt_parts).strip()
+            parsed = _extract_json_object(full_text)
+            return {
+                "ok": parsed is not None,
+                "data": parsed or {},
+                "raw_text": full_text,
+                "backend": "api",
+                "model": eff_model,
+                "error": "" if parsed else "Claude response did not contain valid JSON",
+            }
+        except urllib.error.HTTPError as e:
+            err_body = ""
+            try:
+                err_body = e.read().decode("utf-8", errors="ignore")[:300]
+            except Exception:
+                pass
+            return {"ok": False, "data": {}, "backend": "api", "error": f"HTTP {e.code}: {err_body}"}
+        except Exception as e:
+            return {"ok": False, "data": {}, "backend": "api", "error": str(e)}
+
+    if os.environ.get("CLAUDE_ALLOW_CLI_FALLBACK", "0").strip() == "1" and shutil.which("claude"):
+        try:
+            cli_prompt = (system_prompt + "\n\n" if system_prompt else "") + prompt
+            res = subprocess.run(
+                ["claude", "-p", cli_prompt, "--output-format", "text"],
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+            )
+            if res.returncode == 0 and res.stdout:
+                parsed = _extract_json_object(res.stdout)
+                return {
+                    "ok": parsed is not None,
+                    "data": parsed or {},
+                    "raw_text": res.stdout[:1200],
+                    "backend": "cli",
+                    "error": "" if parsed else "CLI JSON parse failed",
+                }
+        except Exception as e:
+            return {"ok": False, "data": {}, "backend": "cli", "error": str(e)}
+
+    return {"ok": False, "data": {}, "backend": "heuristic", "error": "No ANTHROPIC_API_KEY configured"}
+
+
+def build_initial_tuning_for_series(mesh_summary: dict[str, Any], finishes: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Compute a smart starting Blender tuning prior from 3D CNC relief + color CIELAB + finish."""
+    t = dict(DEFAULT_BLENDER_TUNING)
+    finishes = finishes or {}
+    is_parlak = bool(finishes.get("parlak"))
+    is_hareli = bool(finishes.get("hareli"))
+
+    cinfo = mesh_summary.get("color_info") or {}
+    b_class = str(cinfo.get("brightness_class") or "medium")
+    chroma = float(cinfo.get("chroma") or 0.0)
+    depth_class = str(mesh_summary.get("depth_class") or "medium_stepped")
+    has_fluting = bool(mesh_summary.get("has_vertical_fluting"))
+    has_scroll = bool(mesh_summary.get("has_scrollwork_ornament"))
+
+    if is_parlak:
+        t["specular_ior_level"] = 0.56
+        t["roughness_offset"] = -0.02
+        t["sheen_weight"] = 0.0
+        t["key_angle_deg"] = 13.5
+    elif is_hareli:
+        t["specular_ior_level"] = 0.28
+        t["sheen_weight"] = 0.10
+    else:
+        # Soft Touch: crisp velvet matte, preserve CNC relief without whitewashed glare
+        t["specular_ior_level"] = 0.25
+        t["sheen_weight"] = 0.08
+
+    if depth_class == "deep_carved" or has_scroll:
+        t["fill_energy"] = 0.92
+        t["crevice_ao_factor"] = 0.28
+        t["crevice_ao_min_shade"] = 0.72
+        t["key_angle_deg"] = 14.0
+        t["key_elevation_deg"] = 34.0
+    elif depth_class == "shallow_fluted" or has_fluting:
+        # Side grazing reveals shallow flutes cleanly
+        t["key_azimuth_deg"] = 66.0
+        t["key_elevation_deg"] = 26.0
+        t["key_angle_deg"] = 9.5
+        t["key_energy"] = 7.45
+        t["fill_energy"] = 0.62
+        t["crevice_ao_factor"] = 0.42
+
+    if b_class == "very_light":
+        t["exposure"] = -0.06
+        t["albedo_l_comp"] = 0.96
+        t["key_energy"] = min(t["key_energy"], 6.20)
+    elif b_class == "dark":
+        t["exposure"] = 0.08
+        t["albedo_l_comp"] = 1.08
+        t["fill_energy"] = max(t["fill_energy"], 1.05)
+
+    if chroma > 18.0:
+        t["albedo_chroma_comp"] = 1.08
+
+    return clamp_tuning(t)
+
+
+def deterministic_tuning_step(
+    current_tuning: dict[str, Any],
+    render_metrics: dict[str, Any],
+    mesh_summary: dict[str, Any],
+    finishes: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Feedback controller on Cycles probe metrics -> updated render_tuning dict."""
+    nxt = clamp_tuning(current_tuning)
+    notes: list[str] = []
+
+    mean_dL = float(render_metrics.get("mean_dL") or 0.0)
+    avg_de = float(render_metrics.get("avg_delta_e_00") or 0.0)
+    min_relief = float(render_metrics.get("min_relief_dl") or 12.0)
+    mean_relief = float(render_metrics.get("mean_relief_dl") or 15.0)
+    hard_clip = float(render_metrics.get("max_hard_clip_pct") or 0.0)
+    near_clip = float(render_metrics.get("max_near_clip_pct") or 0.0)
+    shadow_crush = float(render_metrics.get("max_shadow_crush_pct") or 0.0)
+    cross_dl = float(render_metrics.get("cross_piece_dl_spread") or 0.0)
+    mean_da = float(render_metrics.get("mean_da") or 0.0)
+    mean_db = float(render_metrics.get("mean_db") or 0.0)
+
+    tgt_lab = render_metrics.get("target_lab") or [70.0, 0.0, 0.0]
+    meas_lab = render_metrics.get("mean_measured_lab") or [70.0, 0.0, 0.0]
+    is_parlak = bool((finishes or {}).get("parlak"))
+    max_relief_mm = float(mesh_summary.get("max_relief_depth_mm") or 3.5)
+
+    # 1. Color Lightness compensation under AgX (keep physical lights natural, compensate linear albedo subtly)
+    if abs(mean_dL) > 1.3:
+        # Step proportionally capped at +/- 9% albedo scale per iteration
+        step_factor = max(-0.10, min(0.10, -mean_dL * 0.0085))
+        nxt["albedo_l_comp"] = nxt["albedo_l_comp"] * (1.0 + step_factor)
+        notes.append(f"albedo_l_comp adjusted ({mean_dL:+.1f} dL)")
+
+    # 2. Chroma saturation compensation under AgX
+    tgt_c = (float(tgt_lab[1]) ** 2 + float(tgt_lab[2]) ** 2) ** 0.5
+    meas_c = (float(meas_lab[1]) ** 2 + float(meas_lab[2]) ** 2) ** 0.5
+    if tgt_c > 8.0 and abs(tgt_c - meas_c) > 1.8:
+        ratio = max(0.88, min(1.15, tgt_c / max(2.0, meas_c)))
+        nxt["albedo_chroma_comp"] = nxt["albedo_chroma_comp"] * (0.35 + 0.65 * ratio)
+        notes.append(f"albedo_chroma_comp={nxt['albedo_chroma_comp']:.3f}")
+
+    # 3. Blown highlight suppression
+    if hard_clip > 0.5 or (not is_parlak and near_clip > 3.5):
+        nxt["key_energy"] *= 0.86
+        nxt["key_angle_deg"] += 5.0
+        nxt["specular_ior_level"] = max(0.14, nxt["specular_ior_level"] - 0.06)
+        nxt["exposure"] -= 0.07
+        notes.append("suppressed highlight glare")
+
+    # 4. Relief contrast visibility
+    if max_relief_mm >= 1.2:
+        if min_relief < 8.5:
+            # Too flat -> graze side key more obliquely + tighten cone slightly + gently deepen crevice AO
+            nxt["key_azimuth_deg"] += 5.0
+            nxt["key_elevation_deg"] -= 4.0
+            nxt["key_angle_deg"] = max(7.5, nxt["key_angle_deg"] - 2.0)
+            nxt["key_energy"] *= 1.12
+            nxt["fill_energy"] *= 0.86
+            nxt["crevice_ao_factor"] = min(0.58, nxt["crevice_ao_factor"] + 0.08)
+            notes.append("enhanced carving contrast")
+        elif not is_parlak and mean_relief > 29.0:
+            # Harsh shadows -> open fill & lift AO floor
+            nxt["fill_energy"] *= 1.24
+            nxt["crevice_ao_min_shade"] = min(0.88, nxt["crevice_ao_min_shade"] + 0.08)
+            nxt["key_angle_deg"] = min(24.0, nxt["key_angle_deg"] + 3.0)
+            notes.append("softened harsh groove shadows")
+
+    # 5. Shadow crush rescue
+    if shadow_crush > 2.2:
+        nxt["fill_energy"] *= 1.24
+        nxt["hdri_front_base"] += 0.06
+        nxt["hdri_bg_strength"] += 0.05
+        nxt["crevice_ao_min_shade"] = min(0.90, nxt["crevice_ao_min_shade"] + 0.07)
+        notes.append("lifted crushed shadows")
+
+    # 6. Boy Kapak vs Standart irradiance uniformity
+    if cross_dl > 1.8:
+        nxt["fill_energy"] *= 1.14
+        nxt["hdri_front_base"] += 0.05
+        nxt["key_elevation_deg"] = max(22.0, min(42.0, nxt["key_elevation_deg"]))
+        notes.append("equalized cross-piece exposure")
+
+    nxt = clamp_tuning(nxt)
+    nxt["reasoning"] = "; ".join(notes) if notes else f"Micro-refinement (avg dE00={avg_de:.2f})"
+    return nxt
+
+
+def propose_blender_tuning(
+    mesh_summary: dict[str, Any],
+    render_metrics: dict[str, Any],
+    current_tuning: dict[str, Any],
+    finishes: dict[str, Any] | None = None,
+    api_key: str = "",
+    model: str = "",
+) -> dict[str, Any]:
+    """Use Claude AI (or deterministic controller fallback) to propose improved Blender lighting/shader JSON."""
+    heuristic_next = deterministic_tuning_step(current_tuning, render_metrics, mesh_summary, finishes)
+    backend = has_claude_backend(api_key)
+    if backend == "heuristic":
+        return {"tuning": heuristic_next, "backend": "heuristic", "error": ""}
+
+    compact_metrics = {
+        k: render_metrics.get(k)
+        for k in (
+            "target_hex",
+            "target_lab",
+            "avg_delta_e_00",
+            "max_delta_e_00",
+            "mean_measured_lab",
+            "mean_dL",
+            "mean_da",
+            "mean_db",
+            "cross_piece_dl_spread",
+            "min_relief_dl",
+            "mean_relief_dl",
+            "mean_edge_p95",
+            "max_hard_clip_pct",
+            "max_near_clip_pct",
+            "max_shadow_crush_pct",
+            "quality_score",
+            "issues",
+        )
+    }
+    compact_metrics["pieces"] = [
+        {
+            "variation_type": p.get("variation_type"),
+            "delta_e_00": p.get("delta_e_00"),
+            "dL": p.get("dL"),
+            "relief_dl": p.get("relief_dl_p95_p05"),
+            "hard_clip_pct": p.get("hard_clip_pct"),
+            "top_bot_dl_diff": p.get("top_bot_dl_diff"),
+        }
+        for p in (render_metrics.get("pieces") or [])
+    ]
+
+    compact_mesh = {
+        k: mesh_summary.get(k)
+        for k in (
+            "max_relief_depth_mm",
+            "depth_class",
+            "dominant_frame_tiers",
+            "has_vertical_fluting",
+            "flute_count",
+            "has_horizontal_grooves",
+            "has_scrollwork_ornament",
+            "glazed_pane_summary",
+            "color_info",
+        )
+    }
+
+    prompt = (
+        "You are a Blender Cycles architectural product lighting & colorimetry engineer optimizing CNC cabinet door renders.\n"
+        "Analyze the 3D mesh geometry, objective CIELAB probe measurements, and current lighting/shader JSON.\n"
+        "Goal:\n"
+        "1. Lock flat surface paint accuracy to target_hex (avg_delta_e_00 <= 2.2).\n"
+        "2. Keep CNC carving grooves & edges crisply readable (min_relief_dl >= 8.5, soft-touch without blown white glare).\n"
+        "3. Eliminate lighting mismatch between Boy Kapak and smaller pieces (cross_piece_dl_spread <= 1.5).\n\n"
+        f"3D MESH FACTS:\n{json.dumps(compact_mesh, ensure_ascii=False)}\n\n"
+        f"FINISH OPTIONS: {json.dumps(finishes or {}, ensure_ascii=False)}\n\n"
+        f"CURRENT PROBE METRICS:\n{json.dumps(compact_metrics, ensure_ascii=False)}\n\n"
+        f"CURRENT TUNING JSON:\n{json.dumps({k: current_tuning.get(k) for k in DEFAULT_BLENDER_TUNING}, ensure_ascii=False)}\n\n"
+        f"SAFE BOUNDS:\n{json.dumps(TUNING_BOUNDS)}\n\n"
+        "Return ONLY valid JSON containing the updated numeric keys from CURRENT TUNING JSON plus a short `reasoning` string."
+    )
+
+    imgs = []
+    preview_str = str(render_metrics.get("probe_preview_path") or "").strip()
+    if preview_str and Path(preview_str).exists():
+        imgs.append(("Probe Composite Pieces", Path(preview_str)))
+
+    res = call_claude_json(
+        prompt=prompt,
+        images=imgs,
+        api_key=api_key,
+        model=model,
+        max_tokens=700,
+        timeout_sec=45,
+        system_prompt="Respond strictly with a single valid JSON object. No prose outside JSON.",
+    )
+    if res.get("ok") and isinstance(res.get("data"), dict):
+        merged = clamp_tuning(res["data"], base=current_tuning)
+        return {"tuning": merged, "backend": res.get("backend", "api"), "error": ""}
+
+    heuristic_next["reasoning"] = f"[Fallback heuristic: {res.get('error', 'parse error')}] " + str(heuristic_next.get("reasoning", ""))
+    return {"tuning": heuristic_next, "backend": "heuristic", "error": str(res.get("error", ""))}
+
+
+def load_cached_tuning(cache_path: Path, cache_key: str) -> dict[str, Any] | None:
+    if not cache_path.exists() or not cache_key:
+        return None
+    try:
+        db = json.loads(cache_path.read_text(encoding="utf-8"))
+        entry = (db or {}).get(cache_key)
+        if isinstance(entry, dict) and isinstance(entry.get("tuning"), dict):
+            return entry
+    except Exception:
+        pass
+    return None
+
+
+def save_cached_tuning(cache_path: Path, cache_key: str, tuning: dict[str, Any], quality_score: float) -> None:
+    if not cache_key:
+        return
+    try:
+        db = {}
+        if cache_path.exists():
+            db = json.loads(cache_path.read_text(encoding="utf-8")) or {}
+        prev = db.get(cache_key) or {}
+        if float(prev.get("quality_score") or 0.0) <= float(quality_score) + 0.5:
+            db[cache_key] = {
+                "tuning": clamp_tuning(tuning),
+                "quality_score": round(float(quality_score), 2),
+                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            }
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps(db, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def compile_antigravity_directives(
+    meta: dict[str, Any],
+    mesh_summary: dict[str, Any],
+    render_metrics: dict[str, Any] | None = None,
+    api_key: str = "",
+    model: str = "",
+) -> dict[str, Any]:
+    """Compile ironclad geometric & colorimetry prompt directives for Antigravity Scene Gen."""
+    target_hex = str(meta.get("color_hex") or mesh_summary.get("target_color_hex") or "#D8DCE0").strip()
+    color_name = str(meta.get("color_name") or "").strip()
+    cinfo = mesh_summary.get("color_info") or {}
+    tiers = int(mesh_summary.get("dominant_frame_tiers") or 2)
+    relief_mm = float(mesh_summary.get("max_relief_depth_mm") or 3.5)
+    has_fluting = bool(mesh_summary.get("has_vertical_fluting"))
+    flute_count = int(mesh_summary.get("flute_count") or 0)
+    has_h_grooves = bool(mesh_summary.get("has_horizontal_grooves"))
+    has_scroll = bool(mesh_summary.get("has_scrollwork_ornament"))
+    glazed_desc = str(mesh_summary.get("glazed_pane_summary") or "").strip()
+    scene_mode = str(meta.get("scene_mode") or "mutfak").lower()
+
+    meas_lab = (render_metrics or {}).get("mean_measured_lab") or [cinfo.get("L", 70), cinfo.get("a", 0), cinfo.get("b", 0)]
+
+    # Deterministic baseline guarantees exact measurements even without Claude API
+    base_directives: dict[str, Any] = {
+        "geometry_spec": (
+            f"3D CNC Relief Depth: {relief_mm:.1f} mm ({mesh_summary.get('depth_class', 'medium_stepped')}). "
+            f"Exact stepped concentric frame ridges/tiers: {tiers}. "
+            + (f"Vertical Tarama fluting: keep ~{flute_count} crisp parallel vertical grooves. " if has_fluting else "")
+            + ("Horizontal slatted grooves: maintain strict parallel spacing. " if has_h_grooves else "")
+            + ("Ornate top/bottom filigree scrollwork: match silhouette 100%, do not simplify. " if has_scroll else "")
+            + (f"Glazed grid verified from STL: {glazed_desc}. " if glazed_desc else "")
+            + "CRITICAL: Every tall pantry door (Boy Kapak) is ONE continuous uninterrupted tall panel matching piece 01 — NEVER cut it horizontally into stacked half-doors."
+        ),
+        "color_lock_spec": (
+            f"EXACT Page 1 Lacquer Paint Lock: HEX {target_hex} ({color_name}), CIELAB L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}. "
+            "Use pure neutral studio-balanced daylight (approx. 5200K) on cabinet faces so white/beige/pastel undertones NEVER shift yellow, cream, or overcast blue relative to Page 1."
+        ),
+        "avoid_mistakes": [
+            f"Do NOT simplify {tiers} CNC stepped ridges down to {max(1, tiers - 1)} ridges or invent extra rails.",
+            "Do NOT introduce flat shaker slabs or unmatched door widths absent from Page 1 piece variations.",
+            "Keep handle hardware anchored cleanly at stiles/rails (and for Boy Kapak at the mid-rail divider joint, never floating mid-panel).",
+        ],
+        "backend": "heuristic",
+    }
+
+    if has_claude_backend(api_key) == "heuristic":
+        return base_directives
+
+    prompt = (
+        "You are preparing precision constraints for an AI interior renderer (Antigravity / Gemini Image Gen) so that "
+        f"a photorealistic {'bedroom wardrobe' if 'yatak' in scene_mode else 'kitchen'} photograph reproduces Page 1's exact cabinet door model at 100% geometric & color fidelity.\n\n"
+        f"SERIES METADATA: model={meta.get('model_code')}, series={meta.get('series_name')}, scene={scene_mode}, color={color_name} ({target_hex})\n"
+        f"MEASURED 3D GEOMETRY: {mesh_summary.get('geometry_facts_en')}\n"
+        f"PAGE 1 MEASURED CIELAB: L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}\n\n"
+        "Return ONLY valid JSON with:\n"
+        "- `geometry_spec`: crisp 2-3 sentence constraint emphasizing exact tier/groove counts, relief depth, glazed bar layout, and unsplit single-tall Boy Kapak integrity.\n"
+        "- `color_lock_spec`: crisp 1-2 sentence lighting/white-balance directive keeping paint identical to Page 1 CIELAB.\n"
+        "- `avoid_mistakes`: array of 3 short high-impact negative rules specific to this model geometry."
+    )
+
+    imgs = []
+    if render_metrics and render_metrics.get("probe_preview_path"):
+        pp = Path(str(render_metrics["probe_preview_path"]))
+        if pp.exists():
+            imgs.append(("Page 1 Rendered Pieces", pp))
+
+    res = call_claude_json(
+        prompt=prompt,
+        images=imgs,
+        api_key=api_key,
+        model=model,
+        max_tokens=650,
+        timeout_sec=40,
+        system_prompt="Return ONLY a valid JSON object matching the requested schema.",
+    )
+    if res.get("ok") and isinstance(res.get("data"), dict):
+        d = res["data"]
+        merged = {
+            "geometry_spec": str(d.get("geometry_spec") or base_directives["geometry_spec"]).strip(),
+            "color_lock_spec": str(d.get("color_lock_spec") or base_directives["color_lock_spec"]).strip(),
+            "avoid_mistakes": [str(x).strip() for x in (d.get("avoid_mistakes") or base_directives["avoid_mistakes"]) if str(x).strip()][:5],
+            "backend": res.get("backend", "api"),
+        }
+        return merged
+
+    return base_directives
+
+
+def audit_page2_scene(
+    page1_path: Path | str,
+    kitchen_path: Path | str,
+    meta: dict[str, Any],
+    mesh_summary: dict[str, Any] | None = None,
+    render_metrics: dict[str, Any] | None = None,
+    api_key: str = "",
+    model: str = "",
+) -> dict[str, Any]:
+    """Post-generation audit of Page 2 vs Page 1. NEVER triggers automatic retry; also locates cabinet ROIs for CIELAB color lock."""
+    p1 = Path(page1_path)
+    p2 = Path(kitchen_path)
+    if not p2.exists():
+        return {"ok": False, "fidelity_score": 0, "error": f"Missing {p2}", "cabinet_sample_boxes": [], "backend": "none"}
+
+    if has_claude_backend(api_key) == "heuristic":
+        return {
+            "ok": True,
+            "backend": "heuristic",
+            "fidelity_score": None,
+            "geometry_ok": True,
+            "boy_kapak_unsplit": True,
+            "glazed_ok": True,
+            "hardware_ok": True,
+            "defects": [],
+            "suggested_manual_prompt_fix": "",
+            "cabinet_sample_boxes": [],
+            "color_assessment": "Claude API key missing; using automated pixel-cluster fallback for Page 1 <-> Page 2 Color Lock.",
+        }
+
+    tiers = int((mesh_summary or {}).get("dominant_frame_tiers") or 2)
+    scene_mode = str(meta.get("scene_mode") or "mutfak")
+    prompt = (
+        "Inspect IMAGE 1 (Page 1 Reference CAD/Studio Door Sheet) vs IMAGE 2 (Generated Page 2 Interior Scene).\n"
+        "You MUST check 100% product fidelity objectively. DO NOT suggest regenerating automatically; only report defects concisely and locate flat painted cabinet door regions in IMAGE 2.\n\n"
+        f"Expected Model: {meta.get('model_code')} ({meta.get('series_name')}, finish={meta.get('finishes')}, color={meta.get('color_name')} {meta.get('color_hex')}, scene={scene_mode}).\n"
+        f"Expected CNC tiers/ridges: {tiers}. Facts: {(mesh_summary or {}).get('geometry_facts_en', '')}\n\n"
+        "Return ONLY valid JSON with:\n"
+        "- `fidelity_score`: integer 0..100\n"
+        "- `geometry_ok`: boolean (do all cabinet doors in IMAGE 2 match IMAGE 1 CNC ridge/groove patterns?)\n"
+        "- `boy_kapak_unsplit`: boolean (true if tall pantry doors stay unified or none required; false if AI erroneously chopped tall door into separate stacked cabinets)\n"
+        "- `glazed_ok`: boolean (true if glazed door mullions match IMAGE 1 grid or N/A)\n"
+        "- `hardware_ok`: boolean (handles attached properly, tall door handle near mid-rail divider)\n"
+        "- `defects`: array of concise Turkish defect strings if any flaw exists (empty array [] if clean)\n"
+        "- `suggested_manual_prompt_fix`: 1 concise sentence explaining what manual fix the user can request if they choose to regenerate (empty string if clean)\n"
+        "- `cabinet_sample_boxes`: array of 3 to 5 `[ymin, xmin, ymax, xmax]` boxes normalized `0..1000` inside IMAGE 2, tightly framing flat evenly lit painted CABINET DOOR surfaces ONLY (exclude marble countertops, glass, handles, dark shadows, walls, floors)."
+    )
+
+    imgs: list[tuple[str, Path]] = []
+    if p1.exists():
+        imgs.append(("IMAGE 1 - Page 1 Blender Reference", p1))
+    imgs.append(("IMAGE 2 - Generated Scene", p2))
+
+    res = call_claude_json(
+        prompt=prompt,
+        images=imgs,
+        api_key=api_key,
+        model=model,
+        max_tokens=900,
+        timeout_sec=60,
+        system_prompt="Return ONLY a valid JSON object. Normalized coordinates must be integers in 0..1000.",
+    )
+    if res.get("ok") and isinstance(res.get("data"), dict):
+        d = res["data"]
+        boxes = []
+        for b in (d.get("cabinet_sample_boxes") or []):
+            if isinstance(b, (list, tuple)) and len(b) == 4:
+                try:
+                    coords = [int(round(float(x))) for x in b]
+                    if all(0 <= c <= 1000 for c in coords) and coords[2] > coords[0] + 8 and coords[3] > coords[1] + 8:
+                        boxes.append(coords)
+                except Exception:
+                    continue
+        return {
+            "ok": True,
+            "backend": res.get("backend", "api"),
+            "fidelity_score": int(d.get("fidelity_score") if d.get("fidelity_score") is not None else 85),
+            "geometry_ok": bool(d.get("geometry_ok", True)),
+            "boy_kapak_unsplit": bool(d.get("boy_kapak_unsplit", True)),
+            "glazed_ok": bool(d.get("glazed_ok", True)),
+            "hardware_ok": bool(d.get("hardware_ok", True)),
+            "defects": [str(x).strip() for x in (d.get("defects") or []) if str(x).strip()],
+            "suggested_manual_prompt_fix": str(d.get("suggested_manual_prompt_fix") or "").strip(),
+            "cabinet_sample_boxes": boxes[:5],
+            "color_assessment": str(d.get("color_assessment") or "").strip(),
+        }
+
+    return {
+        "ok": False,
+        "backend": res.get("backend", "api"),
+        "fidelity_score": None,
+        "geometry_ok": True,
+        "boy_kapak_unsplit": True,
+        "glazed_ok": True,
+        "hardware_ok": True,
+        "defects": [],
+        "suggested_manual_prompt_fix": "",
+        "cabinet_sample_boxes": [],
+        "error": str(res.get("error") or "Claude Vision audit unavailable"),
+    }

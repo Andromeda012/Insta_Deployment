@@ -775,14 +775,15 @@
         <span class="dot" id="apiStatusDot"></span>
         <span id="apiStatusText">Motor kontrol ediliyor...</span>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm" id="btnApiKeyToggle" onclick="toggleKeyDrawer()">🔑 API Key</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="btnApiKeyToggle" onclick="toggleKeyDrawer()">🔑 API Anahtarları</button>
       <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadCatalogKit" style="border-color:var(--gold);color:var(--gold);" onclick="downloadCatalogKitZip()">📐 Kapak Katalog Kiti (.zip)</button>
     </div>
   </div>
 
-  <div class="key-drawer" id="keyDrawer">
-    <input type="password" id="geminiKeyInput" class="input" style="flex:1;min-width:240px;" placeholder="AIza... (Google AI Studio Gemini API Key)">
-    <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="saveGeminiKey()">Sunucuya Kaydet</button>
+  <div class="key-drawer" id="keyDrawer" style="flex-wrap:wrap;gap:8px;">
+    <input type="password" id="geminiKeyInput" class="input" style="flex:1;min-width:220px;" placeholder="AIza... (Google AI Studio Gemini API Key)">
+    <input type="password" id="claudeKeyInput" class="input" style="flex:1;min-width:240px;border-color:rgba(217,119,6,0.45);" placeholder="sk-ant-... (Anthropic Claude API Key — Oto-Işık & Kalite Kontrol)">
+    <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="saveApiKeys()">Sunucuya Kaydet</button>
   </div>
 
   <div class="m9-tabs" id="m9TabsBar" role="tablist">
@@ -1440,6 +1441,10 @@
             <input type="checkbox" id="cfForce" checked>
             <span>Sıfırdan yenile (mevcut 3B &amp; AI sahneyi yeniden üret)</span>
           </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:11.5px;color:#fcd34d;" title="3B derinlik analizi, CIELAB oto-ışık kalibrasyonu, Antigravity prompt derleme ve Sayfa 1-2 renk kilidi (oto yeniden üretim yapmaz).">
+            <input type="checkbox" id="cfClaudeQaCheck" checked>
+            <span>Claude AI Oto-Işık &amp; Sayfa 1↔2 Renk/Derinlik Kilidi (Oto tekrar yok)</span>
+          </label>
           <button type="button" id="btnCfRunSingle" class="btn btn-primary" onclick="runCatalogFactorySingle(false, false)">
             🚀 Üret (Blender 3B + Antigravity Mutfak + Kare PDF)
           </button>
@@ -1686,6 +1691,8 @@ async function callModule9Api(action, method = 'GET', bodyObj = null) {
   if (method !== 'GET') headers['Content-Type'] = 'application/json';
   const customKey = document.getElementById('geminiKeyInput')?.value?.trim();
   if (customKey) headers['X-Gemini-Api-Key'] = customKey;
+  const customClaudeKey = document.getElementById('claudeKeyInput')?.value?.trim();
+  if (customClaudeKey) headers['X-Claude-Api-Key'] = customClaudeKey;
   if (window.top?.Clerk?.session) {
     try {
       const tok = await window.top.Clerk.session.getToken();
@@ -1720,16 +1727,20 @@ window.checkApiStatus = async function () {
     _bridgeSupportsFixMode = _isLocalMode ? Boolean(st.supports_fix_mode) : true;
     if (_isLocalMode) {
       if (kitBtn) kitBtn.style.display = 'inline-flex';
-      if (keyBtn) keyBtn.textContent = '🔑 Gemini API Key';
+      if (keyBtn) keyBtn.textContent = '🔑 API Anahtarları';
+      const claudeReady = Boolean(st.claude_ready);
       if (st.comfy_ready && st.image_ready) {
         dot.className = 'dot ok';
-        txt.textContent = `Yerel Köprü + ComfyUI + ${st.vision_ready ? 'Gemini Hazır' : 'Hazır'}`;
-      } else if (st.vision_ready) {
+        txt.textContent = `Yerel Köprü + ComfyUI + ${claudeReady ? 'Claude & ' : ''}${st.vision_ready ? 'Gemini Hazır' : 'Hazır'}`;
+      } else if (st.vision_ready || claudeReady) {
         dot.className = 'dot ok';
-        txt.textContent = 'Yerel Köprü + Gemini AI Hazır';
+        const parts = ['Yerel Köprü'];
+        if (claudeReady) parts.push('Claude AI');
+        if (st.vision_ready) parts.push('Gemini');
+        txt.textContent = `${parts.join(' + ')} Hazır`;
       } else {
         dot.className = 'dot';
-        txt.textContent = 'Yerel Köprü Hazır (🔑 Gemini Key Girin)';
+        txt.textContent = 'Yerel Köprü Hazır (🔑 API Key Girin)';
       }
       return;
     }
@@ -1794,11 +1805,17 @@ window.toggleKeyDrawer = function () {
   document.getElementById('keyDrawer').classList.toggle('open');
 };
 
-window.saveGeminiKey = async function () {
-  const val = document.getElementById('geminiKeyInput').value.trim();
-  if (val.length < 16) return alert('Geçerli bir Google AI Studio Gemini API Key girin.');
+window.saveApiKeys = async function () {
+  const gVal = document.getElementById('geminiKeyInput')?.value?.trim() || '';
+  const cVal = document.getElementById('claudeKeyInput')?.value?.trim() || '';
+  if (gVal.length < 12 && cVal.length < 12) {
+    return alert('Lütfen en az bir geçerli Gemini (AIza...) veya Claude (sk-ant-...) API Key girin.');
+  }
+  const payload = {};
+  if (gVal.length >= 12) payload.gemini_api_key = gVal;
+  if (cVal.length >= 12) payload.claude_api_key = cVal;
   try {
-    await callModule9Api('save-key', 'POST', { gemini_api_key: val });
+    await callModule9Api('save-key', 'POST', payload);
     await window.checkApiStatus();
     if (typeof window.refreshCatalogFactoryStatus === 'function') {
       await window.refreshCatalogFactoryStatus();
@@ -1808,6 +1825,7 @@ window.saveGeminiKey = async function () {
     alert(err.message);
   }
 };
+window.saveGeminiKey = window.saveApiKeys;
 
 async function materializeFileInMemory(file) {
   try {
@@ -4527,6 +4545,9 @@ window.downloadCatalogKitZip = async function () {
       { path: 'utils/series_loader.py', url: '/catalog-factory/utils/series_loader.py', binary: false },
       { path: 'scripts/__init__.py', url: '/catalog-factory/scripts/__init__.py', binary: false },
       { path: 'scripts/blender_render.py', url: '/catalog-factory/scripts/blender_render.py', binary: false },
+      { path: 'scripts/mesh_analyzer.py', url: '/catalog-factory/scripts/mesh_analyzer.py', binary: false },
+      { path: 'scripts/render_metrics.py', url: '/catalog-factory/scripts/render_metrics.py', binary: false },
+      { path: 'scripts/claude_qa.py', url: '/catalog-factory/scripts/claude_qa.py', binary: false },
       { path: 'scripts/antigravity_generate.py', url: '/catalog-factory/scripts/antigravity_generate.py', binary: false },
       { path: 'scripts/gemini_generate.py', url: '/catalog-factory/scripts/gemini_generate.py', binary: false },
       { path: 'scripts/comfy_generate.py', url: '/catalog-factory/scripts/comfy_generate.py', binary: false },
@@ -4625,7 +4646,7 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-const EXPECTED_CATALOG_BRIDGE_VERSION = '2026.12.24-v22';
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2027.01.01-v23';
 const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
 const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
@@ -5673,11 +5694,14 @@ window.refreshCatalogFactoryStatus = async function () {
         : (st.agy_logged_in === false
           ? '⚠️ Antigravity CLI (<code>agy</code>) oturumu kapalı'
           : `⚡ Antigravity CLI hazır (${m7EscapeAttr(st.agy_version || 'kurulu')})`);
+      const cBadge = st.claude_ready
+        ? '🧠 Claude AI: API Hazır (Oto-Işık & Renk Kilidi)'
+        : '🟡 Claude API Key eksik (<a href="#" onclick="toggleKeyDrawer();return false;" style="color:#fcd34d;text-decoration:underline;">🔑 API Anahtarları</a> — sayısal yedek aktif)';
       const isBridgeCurrent = st.bridge_version === EXPECTED_CATALOG_BRIDGE_VERSION;
       const vWarn = !isBridgeCurrent
         ? `<div style="margin-top:6px;padding:7px 10px;border-radius:8px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fde68a;font-size:11.5px;">⚠️ Yerel köprü (<code>bridge.py</code>) eski sürümde (${m7EscapeAttr(st.bridge_version || 'eski')}). Güncel şablonlar için köprüyü kapatıp <strong>2_BASLAT_KATALOG_KOPRUSU.bat</strong> dosyasını yeniden çalıştırın.</div>`
         : '';
-      envInfo.innerHTML = `<span>${fBadge}</span><span>•</span><span>${bBadge}</span><span>•</span><span>${aBadge}</span>${vWarn}`;
+      envInfo.innerHTML = `<span>${fBadge}</span><span>•</span><span>${bBadge}</span><span>•</span><span>${aBadge}</span><span>•</span><span>${cBadge}</span>${vWarn}`;
     }
     if (Array.isArray(st.room_templates) && st.room_templates.length) {
       cfRoomTemplatesCache = st.room_templates;
@@ -5835,6 +5859,7 @@ window.runCatalogFactorySingle = async function (previewOnly, onlyPdf) {
       aiEngine: previewOnly ? 'none' : 'antigravity',
       skipAi: Boolean(previewOnly),
       skipComfy: Boolean(previewOnly),
+      skipClaude: !Boolean(document.getElementById('cfClaudeQaCheck')?.checked ?? true),
       samples: previewOnly ? 128 : 512,
       force: form.force,
       items: itemsPayload

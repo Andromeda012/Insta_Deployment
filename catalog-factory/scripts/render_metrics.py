@@ -1,0 +1,647 @@
+"""Objective CIELAB colorimetry, CNC relief contrast metrics, and Page 1 <-> Page 2 Color Lock.
+
+Uses NumPy + Pillow only (safe across system Python environments).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PIL import Image
+
+
+def parse_hex_rgb(hex_str: str) -> tuple[int, int, int]:
+    s = str(hex_str or "").strip().lstrip("#")
+    if len(s) == 3:
+        s = "".join(c * 2 for c in s)
+    if len(s) != 6:
+        return (216, 220, 224)
+    try:
+        return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+    except ValueError:
+        return (216, 220, 224)
+
+
+def srgb_to_lab_array(rgb_0_255: np.ndarray) -> np.ndarray:
+    """Vectorized sRGB (0..255, float/uint8, shape ...,3) -> CIE L*a*b* float32."""
+    c = np.clip(rgb_0_255.astype(np.float32) / 255.0, 0.0, 1.0)
+    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+    r, g, b = lin[..., 0], lin[..., 1], lin[..., 2]
+    x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047
+    y = (0.2126729 * r + 0.7151522 * g + 0.0721750 * b) / 1.00000
+    z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883
+
+    eps = 216.0 / 24389.0
+    kap = 24389.0 / 27.0
+
+    def _f(t: np.ndarray) -> np.ndarray:
+        return np.where(t > eps, np.cbrt(np.maximum(t, 0.0)), (kap * t + 16.0) / 116.0)
+
+    fx, fy, fz = _f(x), _f(y), _f(z)
+    L = 116.0 * fy - 16.0
+    a = 500.0 * (fx - fy)
+    b_ch = 200.0 * (fy - fz)
+    return np.stack([L, a, b_ch], axis=-1).astype(np.float32)
+
+
+def lab_to_srgb_array(lab: np.ndarray) -> np.ndarray:
+    """Vectorized CIE L*a*b* float -> uint8 sRGB (0..255, shape ...,3)."""
+    L = lab[..., 0].astype(np.float32)
+    a = lab[..., 1].astype(np.float32)
+    b_ch = lab[..., 2].astype(np.float32)
+
+    fy = (L + 16.0) / 116.0
+    fx = a / 500.0 + fy
+    fz = fy - b_ch / 200.0
+
+    eps = 216.0 / 24389.0
+    kap = 24389.0 / 27.0
+
+    xr = np.where(fx ** 3 > eps, fx ** 3, (116.0 * fx - 16.0) / kap)
+    yr = np.where(L > kap * eps, ((L + 16.0) / 116.0) ** 3, L / kap)
+    zr = np.where(fz ** 3 > eps, fz ** 3, (116.0 * fz - 16.0) / kap)
+
+    X = xr * 0.95047
+    Y = yr * 1.00000
+    Z = zr * 1.08883
+
+    r_lin = 3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z
+    g_lin = -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z
+    b_lin = 0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z
+
+    lin = np.stack([r_lin, g_lin, b_lin], axis=-1)
+    lin = np.clip(lin, 0.0, 1.0)
+    srgb = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * (np.maximum(lin, 0.0) ** (1.0 / 2.4)) - 0.055)
+    return np.clip(np.round(srgb * 255.0), 0, 255).astype(np.uint8)
+
+
+def hex_to_lab(hex_str: str) -> tuple[float, float, float]:
+    rgb = np.array(parse_hex_rgb(hex_str), dtype=np.float32)
+    lab = srgb_to_lab_array(rgb)
+    return (float(lab[0]), float(lab[1]), float(lab[2]))
+
+
+def delta_e_2000(lab1: tuple[float, float, float], lab2: tuple[float, float, float]) -> float:
+    """Exact CIEDE2000 color difference between two CIELAB colors."""
+    L1, a1, b1 = float(lab1[0]), float(lab1[1]), float(lab1[2])
+    L2, a2, b2 = float(lab2[0]), float(lab2[1]), float(lab2[2])
+
+    avg_L = 0.5 * (L1 + L2)
+    C1 = math.hypot(a1, b1)
+    C2 = math.hypot(a2, b2)
+    avg_C = 0.5 * (C1 + C2)
+
+    avg_C7 = avg_C ** 7
+    G = 0.5 * (1.0 - math.sqrt(avg_C7 / (avg_C7 + 25.0 ** 7))) if avg_C > 0 else 0.0
+    a1p = (1.0 + G) * a1
+    a2p = (1.0 + G) * a2
+    C1p = math.hypot(a1p, b1)
+    C2p = math.hypot(a2p, b2)
+
+    h1p = (math.degrees(math.atan2(b1, a1p)) % 360.0) if C1p > 1e-9 else 0.0
+    h2p = (math.degrees(math.atan2(b2, a2p)) % 360.0) if C2p > 1e-9 else 0.0
+
+    dLp = L2 - L1
+    dCp = C2p - C1p
+    if C1p * C2p == 0.0:
+        dhp = 0.0
+    elif abs(h2p - h1p) <= 180.0:
+        dhp = h2p - h1p
+    elif h2p - h1p > 180.0:
+        dhp = h2p - h1p - 360.0
+    else:
+        dhp = h2p - h1p + 360.0
+
+    dHp = 2.0 * math.sqrt(max(0.0, C1p * C2p)) * math.sin(math.radians(dhp * 0.5))
+
+    avg_Lp = avg_L
+    avg_Cp = 0.5 * (C1p + C2p)
+    if C1p * C2p == 0.0:
+        avg_hp = h1p + h2p
+    elif abs(h1p - h2p) <= 180.0:
+        avg_hp = 0.5 * (h1p + h2p)
+    elif (h1p + h2p) < 360.0:
+        avg_hp = 0.5 * (h1p + h2p + 360.0)
+    else:
+        avg_hp = 0.5 * (h1p + h2p - 360.0)
+
+    T = (
+        1.0
+        - 0.17 * math.cos(math.radians(avg_hp - 30.0))
+        + 0.24 * math.cos(math.radians(2.0 * avg_hp))
+        + 0.32 * math.cos(math.radians(3.0 * avg_hp + 6.0))
+        - 0.20 * math.cos(math.radians(4.0 * avg_hp - 63.0))
+    )
+
+    d_ro = 30.0 * math.exp(-(((avg_hp - 275.0) / 25.0) ** 2))
+    avg_Cp7 = avg_Cp ** 7
+    RC = 2.0 * math.sqrt(avg_Cp7 / (avg_Cp7 + 25.0 ** 7)) if avg_Cp > 0 else 0.0
+    SL = 1.0 + (0.015 * ((avg_Lp - 50.0) ** 2)) / math.sqrt(20.0 + ((avg_Lp - 50.0) ** 2))
+    SC = 1.0 + 0.045 * avg_Cp
+    SH = 1.0 + 0.015 * avg_Cp * T
+    RT = -math.sin(math.radians(2.0 * d_ro)) * RC
+
+    return float(
+        math.sqrt(
+            (dLp / SL) ** 2
+            + (dCp / SC) ** 2
+            + (dHp / SH) ** 2
+            + RT * (dCp / SC) * (dHp / SH)
+        )
+    )
+
+
+def _erode_opaque_mask(alpha: np.ndarray, pad: int = 5) -> np.ndarray:
+    """Fast numpy erosion on opaque alpha (>= 240) to drop perimeter AA & shadows."""
+    m = alpha >= 240
+    h, w = m.shape
+    if h <= pad * 2 + 4 or w <= pad * 2 + 4:
+        return m
+    out = np.zeros_like(m, dtype=bool)
+    core = m[pad:-pad, pad:-pad].copy()
+    for dy in (-pad, 0, pad):
+        for dx in (-pad, 0, pad):
+            core &= m[pad + dy : h - pad + dy, pad + dx : w - pad + dx]
+    out[pad:-pad, pad:-pad] = core
+    return out
+
+
+def measure_piece_metrics(
+    png_path: Path | str,
+    target_hex: str,
+    variation_type: str,
+    mesh_info: dict[str, Any] | None = None,
+    is_glazed: bool = False,
+) -> dict[str, Any]:
+    """Measure colorimetry (CIELAB / dE2000), perceptual CNC relief contrast, and clip defects."""
+    p = Path(png_path)
+    tgt_rgb = parse_hex_rgb(target_hex)
+    tgt_lab = hex_to_lab(target_hex)
+
+    if not p.exists():
+        return {"variation_type": variation_type, "exists": False, "error": f"Missing {p}"}
+
+    im = Image.open(p).convert("RGBA")
+    # Downsample huge renders to max ~900px side for <40ms consistent gradient calculation
+    w, h = im.size
+    if max(w, h) > 900:
+        scale = 900.0 / float(max(w, h))
+        im = im.resize((max(32, int(round(w * scale))), max(32, int(round(h * scale)))), Image.Resampling.LANCZOS)
+
+    arr = np.asarray(im, dtype=np.uint8)
+    rgb = arr[..., :3]
+    alpha = arr[..., 3]
+
+    mask = _erode_opaque_mask(alpha, pad=4)
+    if int(np.count_nonzero(mask)) < 80:
+        mask = alpha >= 180
+    n_px = int(np.count_nonzero(mask))
+    if n_px < 40:
+        return {"variation_type": variation_type, "exists": True, "error": "Too few opaque pixels"}
+
+    lab = srgb_to_lab_array(rgb)
+    L_img = lab[..., 0]
+
+    # Spatial gradient magnitude in CIE L* units/px
+    gy = np.zeros_like(L_img)
+    gx = np.zeros_like(L_img)
+    gy[1:-1, :] = 0.5 * (L_img[2:, :] - L_img[:-2, :])
+    gx[:, 1:-1] = 0.5 * (L_img[:, 2:] - L_img[:, :-2])
+    grad = np.hypot(gx, gy)
+
+    L_vals = L_img[mask]
+    a_vals = lab[..., 1][mask]
+    b_vals = lab[..., 2][mask]
+    grad_vals = grad[mask]
+    rgb_vals = rgb[mask]
+
+    # Flat door surface selection: low spatial gradient AND exclude extreme specular/deep-groove shadows
+    g_thr = float(np.percentile(grad_vals, 50))
+    L_p35 = float(np.percentile(L_vals, 35))
+    L_p85 = float(np.percentile(L_vals, 85))
+    flat_sel = (grad_vals <= max(g_thr, 0.45)) & (L_vals >= L_p35) & (L_vals <= max(L_p35 + 1.0, L_p85))
+    if int(np.count_nonzero(flat_sel)) < 30:
+        flat_sel = np.ones_like(L_vals, dtype=bool)
+
+    meas_L = float(np.median(L_vals[flat_sel]))
+    meas_a = float(np.median(a_vals[flat_sel]))
+    meas_b = float(np.median(b_vals[flat_sel]))
+    meas_lab = (round(meas_L, 2), round(meas_a, 2), round(meas_b, 2))
+    meas_rgb = tuple(int(round(v)) for v in np.median(rgb_vals[flat_sel], axis=0))
+
+    de00 = delta_e_2000(tgt_lab, meas_lab)
+    dL = meas_L - tgt_lab[0]
+    da = meas_a - tgt_lab[1]
+    db = meas_b - tgt_lab[2]
+
+    # Relief modulation in CIE L* units across door face (p95 - p05 and p90 - p10)
+    mh, mw = mask.shape
+    center_box = np.zeros_like(mask, dtype=bool)
+    y0, y1 = int(mh * 0.12), max(int(mh * 0.12) + 1, int(mh * 0.88))
+    x0, x1 = int(mw * 0.12), max(int(mw * 0.12) + 1, int(mw * 0.88))
+    center_box[y0:y1, x0:x1] = True
+    inner_mask = mask & center_box
+    if int(np.count_nonzero(inner_mask)) < 60:
+        inner_mask = mask
+
+    L_inner = L_img[inner_mask]
+    g_inner = grad[inner_mask]
+    relief_dl_p95_p05 = float(np.percentile(L_inner, 95) - np.percentile(L_inner, 5))
+    relief_dl_p90_p10 = float(np.percentile(L_inner, 90) - np.percentile(L_inner, 10))
+    relief_edge_p95 = float(np.percentile(g_inner, 95))
+    relief_crisp_ratio = float(np.mean(g_inner >= 2.2))
+
+    # Highlight clipping and crushed shadow diagnostics
+    hard_clip_pct = float(np.mean(np.all(rgb_vals >= 253, axis=1)) * 100.0)
+    near_clip_pct = float(np.mean(np.max(rgb_vals, axis=1) >= 250) * 100.0)
+    shadow_crush_pct = float(np.mean(np.min(rgb_vals, axis=1) <= 10) * 100.0) if tgt_lab[0] > 32.0 else 0.0
+
+    # Uniformity across top vs bottom half of tall Boy Kapak / pieces
+    mid_y = mh // 2
+    top_m = mask[:mid_y, :]
+    bot_m = mask[mid_y:, :]
+    top_bot_dl_diff = 0.0
+    if int(np.count_nonzero(top_m)) > 30 and int(np.count_nonzero(bot_m)) > 30:
+        top_bot_dl_diff = abs(float(np.median(L_img[:mid_y, :][top_m])) - float(np.median(L_img[mid_y:, :][bot_m])))
+
+    cutout_pct = float(np.mean(alpha[y0:y1, x0:x1] < 24) * 100.0) if is_glazed else 0.0
+
+    return {
+        "piece_code": str((mesh_info or {}).get("piece_code") or ""),
+        "variation_type": variation_type,
+        "exists": True,
+        "is_glazed": bool(is_glazed),
+        "target_hex": str(target_hex),
+        "target_rgb": list(tgt_rgb),
+        "target_lab": [round(tgt_lab[0], 2), round(tgt_lab[1], 2), round(tgt_lab[2], 2)],
+        "measured_rgb": list(meas_rgb),
+        "measured_lab": list(meas_lab),
+        "delta_e_00": round(de00, 3),
+        "dL": round(dL, 2),
+        "da": round(da, 2),
+        "db": round(db, 2),
+        "relief_dl_p95_p05": round(relief_dl_p95_p05, 2),
+        "relief_dl_p90_p10": round(relief_dl_p90_p10, 2),
+        "relief_edge_p95": round(relief_edge_p95, 2),
+        "relief_crisp_ratio": round(relief_crisp_ratio, 4),
+        "hard_clip_pct": round(hard_clip_pct, 3),
+        "near_clip_pct": round(near_clip_pct, 3),
+        "shadow_crush_pct": round(shadow_crush_pct, 3),
+        "top_bot_dl_diff": round(top_bot_dl_diff, 2),
+        "cutout_pct": round(cutout_pct, 2),
+    }
+
+
+def build_probe_contact_sheet(piece_paths: list[Path], out_path: Path, max_width: int = 1024) -> Path | None:
+    """Create a small horizontal RGB composite over light neutral studio paper for Claude visual review."""
+    imgs = []
+    for p in piece_paths:
+        if not p.exists():
+            continue
+        try:
+            im = Image.open(p).convert("RGBA")
+            bg = Image.new("RGBA", im.size, (245, 244, 240, 255))
+            comp = Image.alpha_composite(bg, im).convert("RGB")
+            imgs.append(comp)
+        except Exception:
+            continue
+    if not imgs:
+        return None
+    target_h = 340
+    resized = []
+    for im in imgs:
+        w, h = im.size
+        nw = max(48, int(round(w * (target_h / float(max(1, h))))))
+        resized.append(im.resize((nw, target_h), Image.Resampling.LANCZOS))
+    pad = 18
+    total_w = sum(i.size[0] for i in resized) + pad * (len(resized) + 1)
+    canvas = Image.new("RGB", (total_w, target_h + pad * 2), (245, 244, 240))
+    x = pad
+    for im in resized:
+        canvas.paste(im, (x, pad))
+        x += im.size[0] + pad
+    if canvas.size[0] > max_width:
+        nh = int(round(canvas.size[1] * (max_width / float(canvas.size[0]))))
+        canvas = canvas.resize((max_width, max(64, nh)), Image.Resampling.LANCZOS)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(out_path, "JPEG", quality=86)
+    return out_path
+
+
+def evaluate_probe_batch(
+    pieces_manifest: list[dict[str, Any]],
+    out_dir: Path | str,
+    target_hex: str,
+    mesh_summary: dict[str, Any] | None = None,
+    finishes: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Evaluate all rendered Blender piece PNGs and score objective render quality."""
+    out_path = Path(out_dir)
+    pieces_meta = (mesh_summary or {}).get("pieces") or {}
+    tgt_lab = hex_to_lab(target_hex)
+    tgt_rgb = parse_hex_rgb(target_hex)
+    is_parlak = bool((finishes or {}).get("parlak"))
+    max_relief_mm = float((mesh_summary or {}).get("max_relief_depth_mm") or 3.5)
+
+    results: list[dict[str, Any]] = []
+    valid_paths: list[Path] = []
+    for item in pieces_manifest:
+        vtype = str(item.get("variation_type") or "standart")
+        rel_png = item.get("png_relpath") or item.get("png_rel_path") or f"pieces/{vtype}.png"
+        png_p = Path(item.get("png_path") or (out_path / rel_png))
+        if not png_p.exists():
+            continue
+        valid_paths.append(png_p)
+        m_info = dict(pieces_meta.get(vtype) or {})
+        if item.get("model_code") and not m_info.get("piece_code"):
+            m_info["piece_code"] = str(item.get("model_code"))
+        is_glazed = bool(item.get("is_glazed") or "camli" in vtype.lower())
+        item_hex = str(item.get("color_hex") or target_hex)
+        m = measure_piece_metrics(png_p, item_hex, vtype, mesh_info=m_info, is_glazed=is_glazed)
+        if m.get("exists") and not m.get("error"):
+            results.append(m)
+
+    if not results:
+        return {
+            "piece_count": 0,
+            "pieces": [],
+            "avg_delta_e_00": 99.0,
+            "max_delta_e_00": 99.0,
+            "mean_measured_lab": [tgt_lab[0], tgt_lab[1], tgt_lab[2]],
+            "quality_score": 0.0,
+            "passed": False,
+            "issues": ["NO_VALID_PIECES"],
+        }
+
+    avg_de = sum(r["delta_e_00"] for r in results) / len(results)
+    max_de = max(r["delta_e_00"] for r in results)
+    mean_dL = sum(r["dL"] for r in results) / len(results)
+    mean_da = sum(r["da"] for r in results) / len(results)
+    mean_db = sum(r["db"] for r in results) / len(results)
+    mean_L = sum(r["measured_lab"][0] for r in results) / len(results)
+    mean_a = sum(r["measured_lab"][1] for r in results) / len(results)
+    mean_b = sum(r["measured_lab"][2] for r in results) / len(results)
+
+    L_list = [r["measured_lab"][0] for r in results]
+    cross_piece_dl = (max(L_list) - min(L_list)) if len(L_list) >= 2 else 0.0
+
+    # Relief stats over carved pieces (ignore glazed if thin mullion frame behaves differently when others exist)
+    carved_subset = [r for r in results if not r["is_glazed"]] or results
+    min_relief_dl = min(r["relief_dl_p95_p05"] for r in carved_subset)
+    mean_relief_dl = sum(r["relief_dl_p95_p05"] for r in carved_subset) / len(carved_subset)
+    mean_edge = sum(r["relief_edge_p95"] for r in carved_subset) / len(carved_subset)
+    max_hard_clip = max(r["hard_clip_pct"] for r in results)
+    max_near_clip = max(r["near_clip_pct"] for r in results)
+    max_shadow_crush = max(r["shadow_crush_pct"] for r in results)
+
+    issues: list[str] = []
+    score = 100.0
+
+    # 1. Color Accuracy (max weight)
+    de_thresh = 2.6 if tgt_lab[0] >= 35.0 else 3.2
+    if avg_de > de_thresh:
+        score -= min(38.0, (avg_de - de_thresh) * 5.2)
+        if mean_dL < -2.0:
+            issues.append(f"TOO_DARK (dL={mean_dL:+.1f})")
+        elif mean_dL > 2.0:
+            issues.append(f"TOO_BRIGHT (dL={mean_dL:+.1f})")
+        if abs(mean_da) > 2.0 or abs(mean_db) > 2.0:
+            issues.append(f"CHROMA_DRIFT (da={mean_da:+.1f}, db={mean_db:+.1f})")
+    else:
+        score -= avg_de * 1.5
+
+    # 2. Relief Definition (must show CNC carvings without muddy darkness)
+    if max_relief_mm >= 1.2:
+        min_expected_relief = 7.5 if not is_parlak else 9.0
+        if tgt_lab[0] > 88.0:
+            min_expected_relief = 6.5
+        if min_relief_dl < min_expected_relief:
+            issues.append(f"LOW_RELIEF_CONTRAST (min={min_relief_dl:.1f} < {min_expected_relief:.1f})")
+            score -= min(28.0, (min_expected_relief - min_relief_dl) * 3.8)
+        elif not is_parlak and mean_relief_dl > 30.0:
+            issues.append(f"HARSH_GROOVE_SHADOWS (mean_relief={mean_relief_dl:.1f})")
+            score -= min(18.0, (mean_relief_dl - 30.0) * 1.5)
+        if mean_edge < 1.25:
+            issues.append(f"SOFT_WASHED_EDGES (edge_p95={mean_edge:.2f})")
+            score -= min(14.0, (1.25 - mean_edge) * 12.0)
+
+    # 3. Blown Highlights (only strictly checked when target isn't nearly pure #FFFFFF)
+    allow_clip = 2.5 if max(tgt_rgb) >= 242 else 0.45
+    if max_hard_clip > allow_clip:
+        issues.append(f"BLOWN_HIGHLIGHTS (hard_clip={max_hard_clip:.2f}%)")
+        score -= min(24.0, (max_hard_clip - allow_clip) * 6.0)
+    if not is_parlak and max(tgt_rgb) < 238 and max_near_clip > 3.5:
+        issues.append(f"HIGHLIGHT_GLARE (near_clip={max_near_clip:.1f}%)")
+        score -= min(12.0, (max_near_clip - 3.5) * 1.2)
+
+    # 4. Shadow Crush
+    if max_shadow_crush > 2.5:
+        issues.append(f"SHADOW_CRUSH ({max_shadow_crush:.1f}%)")
+        score -= min(15.0, (max_shadow_crush - 2.5) * 2.0)
+
+    # 5. Cross-Piece Exposure Consistency (Boy Kapak vs Standart vs Drawer)
+    if cross_piece_dl > 1.8:
+        issues.append(f"PIECE_EXPOSURE_MISMATCH (dL_spread={cross_piece_dl:.2f})")
+        score -= min(16.0, (cross_piece_dl - 1.8) * 4.5)
+
+    score = round(max(0.0, min(100.0, score)), 2)
+    passed = (
+        avg_de <= (de_thresh + 0.2)
+        and cross_piece_dl <= 2.2
+        and (max_hard_clip <= allow_clip + 0.3)
+        and not any("LOW_RELIEF_CONTRAST" in x or "BLOWN_HIGHLIGHTS" in x for x in issues)
+        and score >= 84.0
+    )
+
+    contact_sheet = build_probe_contact_sheet(valid_paths, out_path / "probe_preview.jpg")
+
+    report = {
+        "target_hex": target_hex,
+        "target_lab": [round(tgt_lab[0], 2), round(tgt_lab[1], 2), round(tgt_lab[2], 2)],
+        "piece_count": len(results),
+        "pieces": results,
+        "avg_delta_e_00": round(avg_de, 3),
+        "max_delta_e_00": round(max_de, 3),
+        "mean_measured_lab": [round(mean_L, 2), round(mean_a, 2), round(mean_b, 2)],
+        "mean_dL": round(mean_dL, 2),
+        "mean_da": round(mean_da, 2),
+        "mean_db": round(mean_db, 2),
+        "cross_piece_dl_spread": round(cross_piece_dl, 2),
+        "min_relief_dl": round(min_relief_dl, 2),
+        "mean_relief_dl": round(mean_relief_dl, 2),
+        "mean_edge_p95": round(mean_edge, 2),
+        "max_hard_clip_pct": round(max_hard_clip, 3),
+        "max_near_clip_pct": round(max_near_clip, 3),
+        "max_shadow_crush_pct": round(max_shadow_crush, 3),
+        "quality_score": score,
+        "passed": bool(passed),
+        "issues": issues,
+        "probe_preview_path": str(contact_sheet) if contact_sheet else "",
+    }
+    return report
+
+
+def save_render_metrics(report: dict[str, Any], out_dir: Path | str) -> Path:
+    p = Path(out_dir) / "render_metrics.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return p
+
+
+def _sample_boxes_lab(
+    img_lab: np.ndarray,
+    sample_boxes: list[list[float]] | None,
+    ref_lab: tuple[float, float, float],
+) -> tuple[tuple[float, float, float] | None, np.ndarray | None]:
+    """Extract clean cabinet median CIELAB from Claude ROI boxes or luminance/chroma fallback."""
+    h, w, _ = img_lab.shape
+    samples: list[np.ndarray] = []
+
+    if sample_boxes:
+        for box in sample_boxes:
+            if not isinstance(box, (list, tuple)) or len(box) != 4:
+                continue
+            try:
+                yn0, xn0, yn1, xn1 = [float(v) for v in box]
+            except Exception:
+                continue
+            # Support both 0..1 and 0..1000 normalized boxes
+            scale = 1000.0 if max(abs(yn0), abs(xn0), abs(yn1), abs(xn1)) > 1.5 else 1.0
+            y0 = max(0, min(h - 2, int(round((yn0 / scale) * h))))
+            x0 = max(0, min(w - 2, int(round((xn0 / scale) * w))))
+            y1 = max(y0 + 2, min(h, int(round((yn1 / scale) * h))))
+            x1 = max(x0 + 2, min(w, int(round((xn1 / scale) * w))))
+            patch = img_lab[y0:y1, x0:x1].reshape(-1, 3)
+            if len(patch) >= 25:
+                samples.append(patch)
+
+    if samples:
+        pts = np.concatenate(samples, axis=0)
+        # Keep middle 70% around median to exclude handles/groove shadows inside ROI
+        med = np.median(pts, axis=0)
+        dist = np.linalg.norm(pts - med, axis=1)
+        thr = float(np.percentile(dist, 72))
+        clean = pts[dist <= max(thr, 2.0)]
+        if len(clean) >= 16:
+            pts = clean
+        cab_lab = tuple(float(v) for v in np.median(pts, axis=0))
+        return cab_lab, pts
+
+    # Fallback without boxes: sample middle 75% frame near target CIELAB
+    ry0, ry1 = int(h * 0.10), int(h * 0.90)
+    rx0, rx1 = int(w * 0.05), int(w * 0.95)
+    sub = img_lab[ry0:ry1, rx0:rx1].reshape(-1, 3)
+    ref_vec = np.array(ref_lab, dtype=np.float32)
+    # Weight chroma twice as strongly when matching cabinet paint family
+    diff = sub - ref_vec
+    dist = np.sqrt((diff[:, 0] * 0.65) ** 2 + (diff[:, 1] * 1.15) ** 2 + (diff[:, 2] * 1.15) ** 2)
+    near = sub[dist <= 20.0]
+    if len(near) < max(500, int(len(sub) * 0.015)):
+        return None, None
+    cab_lab = tuple(float(v) for v in np.median(near, axis=0))
+    return cab_lab, near
+
+
+def color_lock_page2_to_page1(
+    kitchen_png: Path | str,
+    page1_measured_lab: tuple[float, float, float] | list[float],
+    sample_boxes: list[list[float]] | None = None,
+    out_path: Path | str | None = None,
+    threshold_de: float = 1.8,
+) -> dict[str, Any]:
+    """Selectively lock Page 2 cabinet door paint CIELAB to Page 1 measured CIELAB.
+
+    Preserves 100% of geometry, CNC carvings, reflections, wood floor, marble veining, and walls
+    using a smooth radial Gaussian weight in CIELAB space around detected cabinet doors.
+    """
+    src = Path(kitchen_png)
+    if not src.exists():
+        return {"applied": False, "error": f"Missing kitchen image: {src}"}
+
+    ref_lab = (float(page1_measured_lab[0]), float(page1_measured_lab[1]), float(page1_measured_lab[2]))
+    im = Image.open(src).convert("RGB")
+    rgb = np.asarray(im, dtype=np.uint8)
+    img_lab = srgb_to_lab_array(rgb)
+
+    cab_lab, _pts = _sample_boxes_lab(img_lab, sample_boxes, ref_lab)
+    if cab_lab is None:
+        return {
+            "applied": False,
+            "reason": "could_not_isolate_cabinet_samples",
+            "page1_lab": [round(v, 2) for v in ref_lab],
+        }
+
+    de_before = delta_e_2000(ref_lab, cab_lab)
+    if de_before <= threshold_de:
+        return {
+            "applied": False,
+            "reason": "already_locked",
+            "page1_lab": [round(v, 2) for v in ref_lab],
+            "page2_lab_before": [round(v, 2) for v in cab_lab],
+            "delta_e_before": round(de_before, 3),
+            "delta_e_after": round(de_before, 3),
+        }
+
+    L2, a2, b2 = cab_lab
+    L_ref, a_ref, b_ref = ref_lab
+    dL_raw = L_ref - L2
+    da_raw = a_ref - a2
+    db_raw = b_ref - b2
+
+    # Compute smooth cabinet membership weight in CIELAB around (L2, a2, b2)
+    cab_chroma = math.hypot(a2, b2)
+    sigma_c = 13.5 if cab_chroma >= 10.0 else 8.5
+    sigma_l = 26.0 if cab_chroma >= 10.0 else 18.0
+
+    dc = np.hypot(img_lab[..., 1] - a2, img_lab[..., 2] - b2)
+    dl = np.abs(img_lab[..., 0] - L2)
+
+    w_chroma = np.exp(-((dc / sigma_c) ** 2))
+    w_lum = np.exp(-((dl / sigma_l) ** 2))
+    # Keep highlights & black appliance cavities pristine
+    w_safe = np.clip((img_lab[..., 0] - 6.0) / 10.0, 0.0, 1.0) * np.clip((98.0 - img_lab[..., 0]) / 6.0, 0.0, 1.0)
+    mask_w = (w_chroma * w_lum * w_safe).astype(np.float32)
+
+    # Guarded shift: chroma locks tightly (0.90), lightness conservatively (0.58, capped +-11) so depth stays crisp
+    shift_L = float(np.clip(dL_raw, -11.0, 11.0)) * 0.58
+    shift_a = float(np.clip(da_raw, -22.0, 22.0)) * 0.90
+    shift_b = float(np.clip(db_raw, -22.0, 22.0)) * 0.90
+
+    shifted_lab = img_lab.copy()
+    shifted_lab[..., 0] = np.clip(shifted_lab[..., 0] + mask_w * shift_L, 0.0, 100.0)
+    shifted_lab[..., 1] = np.clip(shifted_lab[..., 1] + mask_w * shift_a, -120.0, 120.0)
+    shifted_lab[..., 2] = np.clip(shifted_lab[..., 2] + mask_w * shift_b, -120.0, 120.0)
+
+    cab_after, _ = _sample_boxes_lab(shifted_lab, sample_boxes, ref_lab)
+    de_after = delta_e_2000(ref_lab, cab_after) if cab_after else de_before
+
+    if de_after >= de_before - 0.15:
+        return {
+            "applied": False,
+            "reason": "no_improvement",
+            "page1_lab": [round(v, 2) for v in ref_lab],
+            "page2_lab_before": [round(v, 2) for v in cab_lab],
+            "delta_e_before": round(de_before, 3),
+            "delta_e_after": round(de_after, 3),
+        }
+
+    out_rgb = lab_to_srgb_array(shifted_lab)
+    dst = Path(out_path) if out_path else src
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(out_rgb, mode="RGB").save(dst, "PNG")
+
+    return {
+        "applied": True,
+        "output_path": str(dst),
+        "page1_lab": [round(v, 2) for v in ref_lab],
+        "page2_lab_before": [round(v, 2) for v in cab_lab],
+        "page2_lab_after": [round(v, 2) for v in cab_after] if cab_after else None,
+        "delta_e_before": round(de_before, 3),
+        "delta_e_after": round(de_after, 3),
+        "applied_shift_lab": [round(shift_L, 2), round(shift_a, 2), round(shift_b, 2)],
+    }

@@ -405,6 +405,7 @@ def build_antigravity_scene_prompt(
     page1_path: Path | None,
     piece_refs: list[tuple[dict, Path]],
     out_kitchen_path: Path,
+    claude_directives: dict | None = None,
 ) -> tuple[str, str]:
     """1. Sayfa ve en kritik 1-2 3B parça render'ından SIFIRDAN mutfak/davlumbaz üretecek tam + tek-satır talimatları hazırlar."""
     raw_tpl = str(meta.get("template_type") or "A1").strip().upper()
@@ -688,6 +689,24 @@ def build_antigravity_scene_prompt(
 
     target_fwd = str(out_kitchen_path.resolve()).replace("\\", "/")
     visualizer_role = "luxury bedroom & wardrobe catalog hero photograph" if is_bedroom else "luxury kitchen catalog hero photograph"
+
+    claude_dir_full = ""
+    claude_dir_compact = ""
+    if isinstance(claude_directives, dict) and (claude_directives.get("geometry_spec") or claude_directives.get("color_lock_spec")):
+        g_spec = str(claude_directives.get("geometry_spec") or "").strip()
+        c_spec = str(claude_directives.get("color_lock_spec") or "").strip()
+        avoids = [str(x).strip() for x in (claude_directives.get("avoid_mistakes") or []) if str(x).strip()]
+        avoid_inline = " | ".join(avoids)
+        claude_dir_full = (
+            "\n- CLAUDE 3D GEOMETRY & CIELAB COLOR DIRECTIVES:\n"
+            + (f"  * 3D Geometry Lock: {g_spec}\n" if g_spec else "")
+            + (f"  * CIELAB Color Lock: {c_spec}\n" if c_spec else "")
+            + (f"  * Avoid Defects: {avoid_inline}\n" if avoid_inline else "")
+        )
+        claude_dir_compact = _single_line(
+            f" CLAUDE 3D GEOMETRY & CIELAB LOCK: {g_spec} {c_spec} AVOID: {avoid_inline}."
+        )
+
     full_prompt = f"""You are a senior architectural visualizer creating a print-ready {visualizer_role}.
 
 TASK (be fast and direct; do NOT create markdown reports or extra files):
@@ -702,7 +721,7 @@ TASK (be fast and direct; do NOT create markdown reports or extra files):
 {chr(10).join(spec_lines)}
 
 3. Requirements:
-{scene_goal}
+{scene_goal}{claude_dir_full}
 - Photographic Quality: Architectural Digest daylight realism, natural ambient occlusion shadows, authentic natural stone/timber/linen interior surfaces, realistic flooring.
 - Visual Self-Audit before Delivery: Verify 100% match with Page 1 CNC ridge/ornament count, ZERO horizontally split Boy Kapak doors (every tall door MUST be ONE unbroken full-height door), uniform single-module width across all doors & drawers (NO extra-wide double drawers, NO squashed/half-height doors, NO slim filler doors), and intact glazed pane grid.
 - Framing & Cleanliness: {aspect_hint}. ZERO text, ZERO numbers, ZERO watermarks, ZERO logos anywhere in the generated image.
@@ -719,7 +738,7 @@ Reply ONLY with JSON: {{"status": "ok", "output_file": "{target_fwd}"}}
         f"FAST HEADLESS TASK: 1) Call read_file in parallel ONCE on these reference images: [{ref_list_inline}]. "
         f"2) Series {model_code} ({series_name}, {series_group}), Color {color_name} ({color_hex}), {finish_desc}, {handle_desc}. "
         f"STRICT ALLOWED INVENTORY: [{allowed_summary}]. Pieces: {', '.join(compact_specs)}. {('Notes: ' + notes + '. ') if notes else ''}"
-        f"3) {_single_line(scene_goal)} Framing: {aspect_hint}, ZERO text/logos/watermarks. "
+        f"3) {_single_line(scene_goal)}{claude_dir_compact} Framing: {aspect_hint}, ZERO text/logos/watermarks. "
         f"CRITICAL RULE: (A) 100% exact CNC step/ridge/ornament count fidelity (NEVER simplify or drop bevel tiers!). "
         f"(B) NEVER SPLIT BOY KAPAK INTO TWO DOORS: every tall {'wardrobe' if is_bedroom else 'pantry'} door MUST be ONE SINGLE UNBROKEN FULL-HEIGHT DOOR exactly like Page 1 (ZERO horizontal cut seam splitting it into upper+lower doors!). "
         f"(C) ZERO OFF-CATALOG CABINET SIZES: every door and drawer MUST use ONLY exact Page 1 dimensions and uniform 400mm module width (NO extra-wide double drawers, NO slim narrow filler strips, NO short square/half-height doors, NO splitting glazed frames). "
@@ -994,6 +1013,7 @@ def run_antigravity_scene_generation(
     out_dir: Path,
     agy_exe_override: str | None = None,
     force: bool = True,
+    claude_directives: dict | None = None,
 ) -> Path:
     meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
     out_kitchen = out_dir / "kitchen_scene.png"
@@ -1027,6 +1047,7 @@ def run_antigravity_scene_generation(
         page1_path if page1_path.exists() else None,
         piece_refs,
         target_tmp,
+        claude_directives=claude_directives,
     )
     prompt_file = out_dir / "agy_scene_prompt.txt"
     prompt_file.write_text(full_prompt, encoding="utf-8")

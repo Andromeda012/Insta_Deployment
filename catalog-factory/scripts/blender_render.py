@@ -33,6 +33,15 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT_DIR = SCRIPT_DIR.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+try:
+    from mesh_analyzer import analyze_blender_object_relief, save_mesh_analysis, summarize_series_geometry
+except Exception:
+    analyze_blender_object_relief = None
+    save_mesh_analysis = None
+    summarize_series_geometry = None
 
 from config import (
     ASSETS_DIR,
@@ -61,6 +70,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lens-mm", type=float, default=STUDIO_RENDER_SETTINGS.get("camera_lens_mm", 135.0))
     parser.add_argument("--only-doors-rgba", action="store_true", help="Yalnızca kitchen_doors_rgba.png üret (Depth/Canny atla)")
     parser.add_argument("--skip-kitchen-maps", action="store_true", help="Mutfak ön-giydirme ve haritaları atla (yalnızca stüdyo parça renderları üret)")
+    parser.add_argument("--tuning-json", default=None, help="Claude AI ışık/materyal optimizasyon JSON dosyası")
+    parser.add_argument("--probe-only", action="store_true", help="Hızlı kalibrasyon probe geçişi: yalnızca stüdyo parça PNG'leri + 3B derinlik analizi")
     return parser.parse_args(argv)
 
 
@@ -1039,8 +1050,10 @@ def build_door_pbr_material(
     color_hex_override: str | None = None,
     finishes_override: dict | None = None,
     mat_name_suffix: str = "",
+    tuning: dict | None = None,
 ) -> bpy.types.Material:
     """meta.json veya parça bazlı renk (color_hex) ve yüzey bitişlerine göre Soft Touch / Parlak / Hareli PBR materyal üretir."""
+    t = tuning or {}
     finishes = finishes_override if finishes_override is not None else (meta.get("finishes") or {})
     is_parlak = bool(finishes.get("parlak", False))
     is_hareli = bool(finishes.get("hareli", False))
@@ -1048,6 +1061,17 @@ def build_door_pbr_material(
 
     eff_hex = str(color_hex_override or meta.get("color_hex") or "#D8DCE0").strip() or "#D8DCE0"
     base_rgba = hex_to_linear_rgba(eff_hex)
+    l_comp = float(t.get("albedo_l_comp", 1.0))
+    c_comp = float(t.get("albedo_chroma_comp", 1.0))
+    if abs(l_comp - 1.0) > 1e-4 or abs(c_comp - 1.0) > 1e-4:
+        r0, g0, b0, a0 = base_rgba
+        lum = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0
+        base_rgba = (
+            max(0.0, min(1.0, (lum + (r0 - lum) * c_comp) * l_comp)),
+            max(0.0, min(1.0, (lum + (g0 - lum) * c_comp) * l_comp)),
+            max(0.0, min(1.0, (lum + (b0 - lum) * c_comp) * l_comp)),
+            a0,
+        )
     mat_code = re.sub(r"[^A-Za-z0-9_-]+", "_", str(meta.get("model_code") or "GKM")).strip("_") or "GKM"
     mat = bpy.data.materials.new(name=f"DoorFinish_{mat_code}{mat_name_suffix}")
     nt = ensure_node_tree(mat)
@@ -1159,11 +1183,17 @@ def build_door_pbr_material(
 
     else:
         # Gerçek canlı kadifemsi Soft Touch membran/mat lake (plastik parlama yapmadan net CNC kabartma okunurluğu)
-        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), 0.25 if is_soft else 0.34)
+        spec_lvl = float(t.get("specular_ior_level", 0.25)) if "specular_ior_level" in t else (0.25 if is_soft else 0.34)
+        sheen_w = float(t.get("sheen_weight", 0.08)) if "sheen_weight" in t else (0.08 if is_soft else 0.03)
+        r_off = float(t.get("roughness_offset", 0.0))
+        ao_fac = float(t.get("crevice_ao_factor", 0.36))
+        ao_min = float(t.get("crevice_ao_min_shade", 0.68))
+
+        set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), spec_lvl)
         set_bsdf_input(bsdf, ("IOR",), 1.45 if is_soft else 1.47)
         set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.0)
         set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.35)
-        set_bsdf_input(bsdf, ("Sheen Weight", "Sheen"), 0.08 if is_soft else 0.03)
+        set_bsdf_input(bsdf, ("Sheen Weight", "Sheen"), sheen_w)
         set_bsdf_input(bsdf, ("Sheen Roughness",), 0.65 if is_soft else 0.55)
         if "Sheen Tint" in bsdf.inputs:
             st_inp = bsdf.inputs["Sheen Tint"]
@@ -1181,12 +1211,14 @@ def build_door_pbr_material(
         micro_noise.inputs["Roughness"].default_value = 0.55
         links.new(tex_coord.outputs["Object"], micro_noise.inputs["Vector"])
 
+        r_lo = max(0.24, min(0.75, (0.46 if is_soft else 0.38) + r_off))
+        r_hi = max(r_lo + 0.02, min(0.80, (0.54 if is_soft else 0.46) + r_off))
         rough_map = nodes.new("ShaderNodeMapRange")
         rough_map.clamp = True
         rough_map.inputs["From Min"].default_value = 0.25
         rough_map.inputs["From Max"].default_value = 0.75
-        rough_map.inputs["To Min"].default_value = 0.46 if is_soft else 0.38
-        rough_map.inputs["To Max"].default_value = 0.54 if is_soft else 0.46
+        rough_map.inputs["To Min"].default_value = r_lo
+        rough_map.inputs["To Max"].default_value = r_hi
         links.new(micro_noise.outputs["Fac"], rough_map.inputs["Value"])
 
         _attach_crevice_ao(
@@ -1195,10 +1227,10 @@ def build_door_pbr_material(
             tone_ramp.outputs["Color"],
             bsdf,
             base_roughness_socket_or_val=rough_map.outputs["Result"],
-            factor=0.36,
+            factor=ao_fac,
             distance=0.012,
             crevice_rough_boost=0.05,
-            ao_min_shade=0.68,
+            ao_min_shade=ao_min,
         )
 
         bump = nodes.new("ShaderNodeBump")
@@ -1211,8 +1243,9 @@ def build_door_pbr_material(
     return mat
 
 
-def _build_studio_hdri_world(scene: bpy.types.Scene) -> None:
+def _build_studio_hdri_world(scene: bpy.types.Scene, tuning: dict | None = None) -> None:
     """Harici veya prosedürel softbox HDRI dünya ortamı kurar; kamera ışını saf beyaz/şeffaf kalır."""
+    t = tuning or {}
     world = bpy.data.worlds.new("StudioHDRIWorld")
     wnt = ensure_node_tree(world)
     wnt.nodes.clear()
@@ -1281,12 +1314,16 @@ def _build_studio_hdri_world(scene: bpy.types.Scene) -> None:
         # - Ön yarıküre kontrollü ve sade (0.36) -> mat CNC kabartma gölgelerini soldurmaz, net 3B derinlik bırakır
         # - Sağ-üst hafif yansıtıcı panel -> sağ-üst ana ışık yönüyle uyumlu doğal mat yüzey geçişi
         # - Arka yarıküre (+Y) parlak beyaz yansıtıcı (+0.95) -> ön yüzü hiç soldurmadan yalnızca camlı kapakların 18mm iç duvarlarını aydınlatır!
-        acc = (0.36, 0.36, 0.36)
-        acc = add_studio_panel(acc, (0.62, -0.72, 0.35), 0.10, 0.92, (1.0, 1.0, 1.0), 0.16)
-        acc = add_studio_panel(acc, (0.0, 1.0, 0.0), 0.0, 0.85, (1.0, 1.0, 1.0), 0.95)
+        f_base = float(t.get("hdri_front_base", 0.36))
+        p_int = float(t.get("hdri_panel_intensity", 0.16))
+        b_boost = float(t.get("hdri_back_glass_boost", 0.95))
+        bg_str = float(t.get("hdri_bg_strength", 0.48))
+        acc = (f_base, f_base, f_base)
+        acc = add_studio_panel(acc, (0.62, -0.72, 0.35), 0.10, 0.92, (1.0, 1.0, 1.0), p_int)
+        acc = add_studio_panel(acc, (0.0, 1.0, 0.0), 0.0, 0.85, (1.0, 1.0, 1.0), b_boost)
 
         bg_light = wnt.nodes.new("ShaderNodeBackground")
-        bg_light.inputs[1].default_value = 0.48
+        bg_light.inputs[1].default_value = bg_str
         wnt.links.new(acc, bg_light.inputs["Color"])
 
     mix_sh = wnt.nodes.new("ShaderNodeMixShader")
@@ -1319,9 +1356,10 @@ def _configure_color_management(scene: bpy.types.Scene, look_name: str = "None",
         scene.view_settings.use_curve_mapping = False
 
 
-def _ensure_scale_invariant_studio_rig() -> None:
+def _ensure_scale_invariant_studio_rig(tuning: dict | None = None) -> None:
     """Ölçekten tamamen bağımsız (sıfır mesafe düşümlü) geniş açılı stüdyo softbox ışık rigi kurar.
     200mm çekmece, 600mm standart/camlı ve 1800mm boy kapak her milimetrede %100 özdeş ışık ve kontrast alır."""
+    t = tuning or {}
     # Eski ışık objeleri kalmışsa temizle
     for old_name in (
         "Area_Key_Grazing_UpperLeft",
@@ -1335,23 +1373,26 @@ def _ensure_scale_invariant_studio_rig() -> None:
             bpy.data.objects.remove(old_obj, do_unlink=True)
 
     origin = Vector((0.0, 0.0, 0.0))
+    az = math.radians(float(t.get("key_azimuth_deg", 60.1)))
+    el = math.radians(float(t.get("key_elevation_deg", 32.15)))
+    key_from = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
+    key_energy = float(t.get("key_energy", 6.85))
+    key_angle = float(t.get("key_angle_deg", 11.8))
+    fill_energy = float(t.get("fill_energy", 0.72))
+    fill_angle = float(t.get("fill_angle_deg", 55.0))
     specs = (
-        # 1. Güçlü & Net Yönlü Mat Kabartma Ana Softbox'ı (Sağ-Üst ~65° açı, 11.8° net-yumuşak gölge penumbrası, nötr 5500K beyaz)
-        # Referans katalog estetiğine birebir uyumlu: sağ-üstten gelen yönlü stüdyo ışığı CNC kademelerini net 3B oyar,
-        # kapak gölgesini doğal olarak sol-alta düşürür ve mat Soft Touch dokuyu parlamadan korur.
         (
             "Studio_Softbox_Key_UpperRight",
-            Vector((0.80, -0.46, 0.58)),
-            6.85,
-            11.8,
+            key_from,
+            key_energy,
+            key_angle,
             (1.0, 1.0, 1.0),
         ),
-        # 2. Kontrollü Karşı Dolgu (Sol-Alt-Ön, 55° geniş yayılım -> gölgeyi soldurmadan renkli tutar, cam iç duvarını destekler)
         (
             "Studio_Softbox_Fill_LowerLeft",
             Vector((-0.78, -0.50, -0.58)),
-            0.72,
-            55.0,
+            fill_energy,
+            fill_angle,
             (1.0, 1.0, 1.0),
         ),
     )
@@ -1381,15 +1422,21 @@ def _ensure_studio_grazing_area_rig(center_z: float = 0.35, target_h: float = 0.
     _ensure_scale_invariant_studio_rig()
 
 
-def _setup_studio_lights_and_world(scene: bpy.types.Scene, samples: int, transparent_bg: bool = True) -> None:
+def _setup_studio_lights_and_world(
+    scene: bpy.types.Scene,
+    samples: int,
+    transparent_bg: bool = True,
+    tuning: dict | None = None,
+) -> None:
     """Cycles + AgX Base + Beyaz Işık Çadırı HDRI + ölçekten bağımsız geniş softbox ışık kurulumu uygular."""
+    t = tuning or {}
     configure_render_engine(scene, samples=samples, prefer_cycles=True)
-    _build_studio_hdri_world(scene)
-    _configure_color_management(scene, look_name="None", exposure=0.0)
+    _build_studio_hdri_world(scene, tuning=t)
+    _configure_color_management(scene, look_name="None", exposure=float(t.get("exposure", 0.0)))
     scene.render.film_transparent = bool(transparent_bg)
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
-    _ensure_scale_invariant_studio_rig()
+    _ensure_scale_invariant_studio_rig(tuning=t)
 
 
 def _clear_lights_and_cameras() -> None:
@@ -1405,6 +1452,8 @@ def prepare_and_render_variation_items(
     samples: int,
     max_px: int = 2400,
     lens_mm: float = 135.0,
+    tuning: dict | None = None,
+    probe_only: bool = False,
 ) -> tuple[list[dict], dict[str, list[tuple[bpy.types.Object, list[bpy.types.Object]]]]]:
     """meta['items'] içindeki her varyasyonu/modeli ayrı şeffaf stüdyo PNG olarak render eder
     ve mutfak yerleştirme için varyasyon tipine göre gruplanmış 3D objeleri döndürür."""
@@ -1418,6 +1467,7 @@ def prepare_and_render_variation_items(
         old_png.unlink(missing_ok=True)
     mat_cache: dict[tuple[str, bool, bool, bool], bpy.types.Material] = {}
     piece_transforms = dict(meta.get("piece_transforms") or {})
+    mesh_records: list[dict] = []
 
     # Önce tüm 3D objeleri oluştur ve stüdyoda gizli tut (tek seferde tek obje görünür)
     built_items: list[tuple[int, dict, bpy.types.Object | None, list[bpy.types.Object]]] = []
@@ -1440,6 +1490,7 @@ def prepare_and_render_variation_items(
                 color_hex_override=item_hex,
                 finishes_override=item_fin,
                 mat_name_suffix=f"_{len(mat_cache) + 1}",
+                tuning=tuning,
             )
         door_mat = mat_cache[mat_key]
         w_mm = float(it.get("width_mm") or VARIATION_SPECS.get(vtype, VARIATION_SPECS["kapak"])["width_mm"])
@@ -1511,6 +1562,19 @@ def prepare_and_render_variation_items(
         else:
             obj.data.materials[0] = door_mat
         obj.location = (0.0, 0.0, 0.0)
+        if analyze_blender_object_relief is not None and not (out_dir / "mesh_analysis.json").exists():
+            try:
+                is_glz = "camli" in vtype.lower() or "karecam" in vtype.lower()
+                rec = analyze_blender_object_relief(
+                    obj,
+                    variation_type=vtype,
+                    target_hex=item_hex,
+                    is_glazed=is_glz,
+                    piece_code=str(it.get("model_code") or meta.get("model_code") or ""),
+                )
+                mesh_records.append(rec)
+            except Exception as exc:
+                print(f"[MeshAnalyzer] Uyarı ({vtype}): {exc}", flush=True)
         obj.hide_render = True
         for ex in extras:
             ex.hide_render = True
@@ -1519,9 +1583,17 @@ def prepare_and_render_variation_items(
         by_type.setdefault(vtype, []).append((obj, extras))
         print(f"[Blender] Varyasyon hazır ({idx + 1}/{len(items)}: {vtype} | {int(w_mm)}x{int(h_mm)}mm | {len(obj.data.vertices)}v/{len(obj.data.polygons)}f)", flush=True)
 
+    if mesh_records and save_mesh_analysis is not None and summarize_series_geometry is not None:
+        try:
+            mesh_sum = summarize_series_geometry(mesh_records, meta)
+            save_mesh_analysis(mesh_sum, out_dir)
+            print(f"[MeshAnalyzer] 3B rölyef analizi kaydedildi: max={mesh_sum.get('max_relief_depth_mm')}mm, kademe={mesh_sum.get('dominant_frame_tiers')}, sinif={mesh_sum.get('depth_class')}", flush=True)
+        except Exception as exc:
+            print(f"[MeshAnalyzer] Özet kayıt hatası: {exc}", flush=True)
+
     # Stüdyo HDRI ve ışıkları kur
     _clear_lights_and_cameras()
-    _setup_studio_lights_and_world(scene, samples=samples, transparent_bg=True)
+    _setup_studio_lights_and_world(scene, samples=samples, transparent_bg=True, tuning=tuning)
 
     tpl_code_upper = str(meta.get("template_type") or "").strip().upper()
     is_angled_e1 = tpl_code_upper in {"E", "E1"}
@@ -1538,7 +1610,7 @@ def prepare_and_render_variation_items(
     scene.camera = cam_obj
 
     manifest_items: list[dict] = []
-    max_px_val = max(600, int(max_px or 2400))
+    max_px_val = max(480 if probe_only else 600, int(max_px or (900 if probe_only else 2400)))
 
     for idx, it, obj, extras in built_items:
         item_id = str(it.get("id") or f"v{idx + 1}")
@@ -2164,6 +2236,14 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     meta = json.loads(Path(args.series_json).read_text(encoding="utf-8-sig"))
 
+    tuning = None
+    if args.tuning_json and Path(args.tuning_json).exists():
+        try:
+            tuning = json.loads(Path(args.tuning_json).read_text(encoding="utf-8-sig"))
+            print(f"[Blender] Claude Tuning JSON yüklendi: {args.tuning_json}", flush=True)
+        except Exception as exc:
+            print(f"[Blender] Tuning JSON okunamadı, varsayılan ışık kullanılıyor: {exc}", flush=True)
+
     scene = reset_scene("StudioScene")
     _manifest_items, by_type = prepare_and_render_variation_items(
         scene,
@@ -2172,7 +2252,13 @@ def main() -> None:
         args.samples,
         max_px=args.max_px,
         lens_mm=args.lens_mm,
+        tuning=tuning,
+        probe_only=bool(args.probe_only),
     )
+
+    if args.probe_only:
+        print("[Blender] Probe-only geçişi tamamlandı (mutfak haritaları atlandı).", flush=True)
+        return
 
     tpl_type = str(meta.get("template_type") or "A").upper()
     items = list(meta.get("items") or [])

@@ -261,6 +261,18 @@ GEMINI_CONFIG = {
     "enable_vision_qa": os.environ.get("CATALOG_GEMINI_QA", "1").strip() != "0",
 }
 
+CLAUDE_QA_CONFIG = {
+    "enable": os.environ.get("CATALOG_CLAUDE_QA", "1").strip() != "0",
+    "api_key_env": "ANTHROPIC_API_KEY",
+    "model": os.environ.get("CLAUDE_QA_MODEL", "claude-sonnet-4-5-20250929").strip() or "claude-sonnet-4-5-20250929",
+    "max_probe_iters": int(os.environ.get("CLAUDE_MAX_PROBE_ITERS", "3")),
+    "probe_samples": int(os.environ.get("CLAUDE_PROBE_SAMPLES", "64")),
+    "probe_max_px": int(os.environ.get("CLAUDE_PROBE_MAX_PX", "900")),
+    "calibration_cache_file": str(BASE_DIR / "calibration_cache.json"),
+    "enable_page2_color_lock": os.environ.get("CATALOG_PAGE2_COLOR_LOCK", "1").strip() != "0",
+    "auto_retry_antigravity": False,  # Strict rule: never auto-rerun Antigravity
+}
+
 ROOM_DISPLAY_META = {
     "mutfak_01_ada_vitrin": {"label": "Modern Ada & Vitrin", "is_primary": True, "order": 1},
     "mutfak_02_loft_mese": {"label": "Endüstriyel Loft & Meşe", "is_primary": True, "order": 2},
