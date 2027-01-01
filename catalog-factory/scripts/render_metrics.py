@@ -557,11 +557,14 @@ def calibrate_piece_png_to_hex(
     b_flat = float(np.median(b_vals[flat_sel]))
     de_before = delta_e_2000(tgt_lab, (L_flat, a_flat, b_flat))
 
-    # Also check if light matte door has excessive bevel glare spikes
+    # Check if light matte door has excessive bevel glare spikes or washed-out CNC groove shadows
     L_p99 = float(np.percentile(L_vals, 99))
+    L_p03 = float(np.percentile(L_vals, 3))
+    groove_drop = max(0.0, L_flat - L_p03)
     has_glare_spike = (not is_parlak) and (tgt_lab[0] >= 74.0) and (L_p99 > min(96.5, tgt_lab[0] + 6.5))
+    needs_groove_relief = (not is_parlak) and (tgt_lab[0] >= 76.0) and (3.0 <= groove_drop < 16.5)
 
-    if de_before <= 0.35 and not has_glare_spike:
+    if de_before <= 0.35 and not has_glare_spike and not needs_groove_relief:
         return {
             "applied": False,
             "reason": "already_exact",
@@ -578,11 +581,18 @@ def calibrate_piece_png_to_hex(
     rel_L = L_img[active] - L_flat
 
     if not is_parlak and L_tgt >= 74.0:
-        # Soft-roll bright bevel highlights on light Soft-Touch finishes so they never glare white
-        max_headroom = max(2.8, min(6.5, 96.2 - L_tgt))
+        # Soft-roll bright bevel highlights so they never glare white, while preserving crisp 3D groove shadow depth on light doors
+        max_headroom = max(2.8, min(6.0, 96.0 - L_tgt))
         pos_rel = np.maximum(0.0, rel_L)
         neg_rel = np.minimum(0.0, rel_L)
-        shaped_rel = neg_rel + max_headroom * np.tanh(pos_rel / max_headroom)
+        if L_tgt >= 76.0 and 3.0 <= groove_drop < 18.5:
+            # Expand carved groove shadows below -0.55 L* in a single idempotent pass so flat faces stay locked at L_tgt while grooves read sculpturally
+            shadow_gain = float(np.clip(18.25 / max(2.45, groove_drop - 0.55), 1.0, 2.75))
+            neg_core = np.minimum(0.0, neg_rel + 0.55)
+            shaped_neg = np.maximum(neg_rel, -0.55) + neg_core * shadow_gain
+        else:
+            shaped_neg = neg_rel
+        shaped_rel = shaped_neg + max_headroom * np.tanh(pos_rel / max_headroom)
     else:
         shaped_rel = rel_L
 
@@ -698,6 +708,71 @@ def _sample_boxes_lab(
     return cab_lab, near
 
 
+def _smooth_masked_lab_envelope(
+    img_lab: np.ndarray,
+    mask_w: np.ndarray,
+    fallback_lab: tuple[float, float, float],
+    grid_w: int = 36,
+    grid_h: int = 34,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Compute a smooth low-frequency spatial illumination envelope of cabinet CIELAB via normalized convolution.
+
+    Non-cabinet pixels (dark walls, black marble, white ceilings, oak floors) have mask_w ~ 0 and therefore
+    contribute zero bleed into cabinet edges while smoothly tracking left-to-right side-window exposure gradients.
+    """
+    h, w, _ = img_lab.shape
+    gw = max(8, min(grid_w, w // 4))
+    gh = max(8, min(grid_h, h // 4))
+
+    def _down(arr2d: np.ndarray) -> np.ndarray:
+        im_f = Image.fromarray(arr2d.astype(np.float32), mode="F").resize((gw, gh), Image.Resampling.BILINEAR)
+        return np.asarray(im_f, dtype=np.float32)
+
+    def _box3(g: np.ndarray) -> np.ndarray:
+        p = np.pad(g, 1, mode="edge")
+        return (
+            p[:-2, :-2] + p[:-2, 1:-1] + p[:-2, 2:]
+            + p[1:-1, :-2] + p[1:-1, 1:-1] + p[1:-1, 2:]
+            + p[2:, :-2] + p[2:, 1:-1] + p[2:, 2:]
+        ) / 9.0
+
+    w_small = _down(mask_w)
+    wL_small = _down(mask_w * img_lab[..., 0])
+    wa_small = _down(mask_w * img_lab[..., 1])
+    wb_small = _down(mask_w * img_lab[..., 2])
+
+    for _ in range(2):
+        w_small = _box3(w_small)
+        wL_small = _box3(wL_small)
+        wa_small = _box3(wa_small)
+        wb_small = _box3(wb_small)
+
+    valid = w_small > 1e-3
+    L_small = np.where(valid, wL_small / np.maximum(w_small, 1e-3), float(fallback_lab[0]))
+    a_small = np.where(valid, wa_small / np.maximum(w_small, 1e-3), float(fallback_lab[1]))
+    b_small = np.where(valid, wb_small / np.maximum(w_small, 1e-3), float(fallback_lab[2]))
+
+    # Propagate valid cabinet values into empty grid cells before upsampling so boundary interpolation stays clean
+    for _ in range(3):
+        if np.all(valid):
+            break
+        v_f = valid.astype(np.float32)
+        v_cnt = _box3(v_f)
+        fill = (~valid) & (v_cnt > 0.05)
+        if not np.any(fill):
+            break
+        L_small = np.where(fill, _box3(L_small * v_f) / np.maximum(v_cnt, 1e-3), L_small)
+        a_small = np.where(fill, _box3(a_small * v_f) / np.maximum(v_cnt, 1e-3), a_small)
+        b_small = np.where(fill, _box3(b_small * v_f) / np.maximum(v_cnt, 1e-3), b_small)
+        valid = valid | fill
+
+    def _up(g: np.ndarray) -> np.ndarray:
+        im_u = Image.fromarray(g.astype(np.float32), mode="F").resize((w, h), Image.Resampling.BILINEAR)
+        return np.asarray(im_u, dtype=np.float32)
+
+    return _up(L_small), _up(a_small), _up(b_small)
+
+
 def color_lock_page2_to_page1(
     kitchen_png: Path | str,
     page1_measured_lab: tuple[float, float, float] | list[float],
@@ -705,10 +780,10 @@ def color_lock_page2_to_page1(
     out_path: Path | str | None = None,
     threshold_de: float = 1.0,
 ) -> dict[str, Any]:
-    """Selectively lock Page 2 cabinet door paint CIELAB to Page 1 measured CIELAB.
+    """Selectively lock Page 2 cabinet door paint CIELAB to Page 1 measured CIELAB & equalize side-window glare.
 
-    Preserves 100% of geometry, CNC carvings, reflections, wood floor, marble veining, and walls
-    using a smooth radial Gaussian weight in CIELAB space around detected cabinet doors.
+    Preserves 100% of geometry, high-frequency 3D CNC carvings, wood floor, marble veining, and walls
+    while neutralizing both global paint drift and uneven left-to-right window overexposure on light cabinets.
     """
     src = Path(kitchen_png)
     if not src.exists():
@@ -730,8 +805,66 @@ def color_lock_page2_to_page1(
     de_before = delta_e_2000(ref_lab, cab_lab)
     L2, a2, b2 = cab_lab
     L_ref, a_ref, b_ref = ref_lab
-    cab_p95_L = float(np.percentile(_pts[:, 0], 95)) if (_pts is not None and len(_pts) >= 16) else L2
-    has_cabinet_glare = (L_ref >= 74.0) and (cab_p95_L > min(94.8, L_ref + 3.4))
+    cab_chroma = math.hypot(a2, b2)
+    ref_chroma = math.hypot(a_ref, b_ref)
+    eff_chroma = max(cab_chroma, ref_chroma)
+
+    if L_ref >= 78.0 and ref_chroma >= 4.5:
+        sigma_c = max(7.5, min(13.5, 7.2 + eff_chroma * 0.22))
+        sigma_l = 22.0
+    else:
+        sigma_c = max(9.0, min(16.0, 8.5 + eff_chroma * 0.22))
+        sigma_l = 24.0 if eff_chroma >= 6.0 else 18.0
+
+    dc = np.hypot(img_lab[..., 1] - a2, img_lab[..., 2] - b2)
+    # Capture sunlit/glare-bleached light cabinets whose hue aligns radially with (a_ref, b_ref)
+    if L_ref >= 74.0 and ref_chroma >= 4.8:
+        ux = a_ref / ref_chroma
+        uy = b_ref / ref_chroma
+        proj = img_lab[..., 1] * ux + img_lab[..., 2] * uy
+        perp = np.abs(img_lab[..., 1] * uy - img_lab[..., 2] * ux)
+        in_glare_cone = (img_lab[..., 0] >= L_ref - 3.0) & (proj >= max(2.2, ref_chroma * 0.22)) & (proj <= ref_chroma * 1.28)
+        dc_radial = np.hypot(perp * 1.55, np.maximum(0.0, proj - ref_chroma * 1.12))
+        dc = np.where(in_glare_cone, np.minimum(dc, dc_radial), dc)
+
+    dl = np.abs(img_lab[..., 0] - L2)
+    w_chroma = np.exp(-((dc / sigma_c) ** 2))
+    w_lum = np.exp(-((dl / sigma_l) ** 2))
+
+    has_neutral_shield = (ref_chroma >= 5.0) and (max(cab_chroma, ref_chroma * 0.5) >= 3.0)
+    if L_ref >= 78.0 and has_neutral_shield:
+        hi_ceil, hi_span = 100.5, 2.0
+    elif L_ref >= 80.0:
+        hi_ceil, hi_span = 98.5, 6.5
+    else:
+        hi_ceil, hi_span = max(91.5, L2 + 6.5), 4.5
+    w_safe = np.clip((img_lab[..., 0] - 6.0) / 10.0, 0.0, 1.0) * np.clip((hi_ceil - img_lab[..., 0]) / hi_span, 0.0, 1.0)
+    if has_neutral_shield:
+        pix_chroma = np.hypot(img_lab[..., 1], img_lab[..., 2])
+        c_ramp = max(2.0, min(4.6, max(cab_chroma, ref_chroma * 0.5) * 0.52))
+        neutral_white_shield = np.where(
+            img_lab[..., 0] >= 91.0,
+            np.clip((pix_chroma - 1.7) / c_ramp, 0.0, 1.0),
+            1.0,
+        )
+        w_safe = w_safe * neutral_white_shield
+    mask_w = (w_chroma * w_lum * w_safe).astype(np.float32)
+
+    cab_px_mask = mask_w >= 0.48
+    if int(np.count_nonzero(cab_px_mask)) >= 200:
+        cab_L_all = img_lab[..., 0][cab_px_mask]
+        cab_p95_L = float(np.percentile(cab_L_all, 95))
+        cab_spread_L = float(np.percentile(cab_L_all, 92) - np.percentile(cab_L_all, 15))
+    elif _pts is not None and len(_pts) >= 16:
+        cab_p95_L = float(np.percentile(_pts[:, 0], 95))
+        cab_spread_L = float(np.percentile(_pts[:, 0], 90) - np.percentile(_pts[:, 0], 15))
+    else:
+        cab_p95_L = L2
+        cab_spread_L = 0.0
+
+    has_cabinet_glare = (L_ref >= 74.0) and (
+        cab_p95_L > min(94.2, L_ref + 2.4) or cab_spread_L > 5.2
+    )
 
     if de_before <= threshold_de and not has_cabinet_glare:
         return {
@@ -747,62 +880,56 @@ def color_lock_page2_to_page1(
     da_raw = a_ref - a2
     db_raw = b_ref - b2
 
-    # Wide cabinet lightness envelope while keeping neutral white ceilings/marble/oak strictly clean
-    cab_chroma = math.hypot(a2, b2)
-    ref_chroma = math.hypot(a_ref, b_ref)
-    eff_chroma = max(cab_chroma, ref_chroma)
-    if L_ref >= 78.0 and ref_chroma >= 4.5:
-        # Light warm cream/pastel (e.g. Soft Aytaşı): tighter chroma gate keeps white Carrara marble & white plaster untouched
-        sigma_c = max(7.5, min(13.5, 7.2 + eff_chroma * 0.22))
-        sigma_l = 22.0
-    else:
-        sigma_c = max(9.0, min(16.0, 8.5 + eff_chroma * 0.22))
-        sigma_l = 24.0 if eff_chroma >= 6.0 else 18.0
-
-    dc = np.hypot(img_lab[..., 1] - a2, img_lab[..., 2] - b2)
-    dl = np.abs(img_lab[..., 0] - L2)
-
-    w_chroma = np.exp(-((dc / sigma_c) ** 2))
-    w_lum = np.exp(-((dl / sigma_l) ** 2))
-    # Strongly shield bright plaster ceilings & marble highlights unless chromatic light cabinet + neutral_white_shield is active
-    has_neutral_shield = (ref_chroma >= 5.5) and (cab_chroma >= 3.0)
-    if L_ref >= 78.0 and has_neutral_shield:
-        hi_ceil, hi_span = 100.5, 2.0
-    elif L_ref >= 80.0:
-        hi_ceil, hi_span = 98.5, 6.5
-    else:
-        hi_ceil, hi_span = max(91.5, L2 + 6.5), 4.5
-    w_safe = np.clip((img_lab[..., 0] - 6.0) / 10.0, 0.0, 1.0) * np.clip((hi_ceil - img_lab[..., 0]) / hi_span, 0.0, 1.0)
-    # When target cabinet paint is chromatic (e.g. warm cream Soft Aytaşı), strictly shield achromatic bright white marble/plaster
-    if has_neutral_shield:
-        pix_chroma = np.hypot(img_lab[..., 1], img_lab[..., 2])
-        c_ramp = max(2.0, min(4.8, cab_chroma * 0.55))
-        neutral_white_shield = np.where(
-            img_lab[..., 0] >= 91.0,
-            np.clip((pix_chroma - 1.6) / c_ramp, 0.0, 1.0),
-            1.0,
-        )
-        w_safe = w_safe * neutral_white_shield
-    mask_w = (w_chroma * w_lum * w_safe).astype(np.float32)
-
-    # Strong accurate CIELAB lock (sunlight wash-out shifts down/up to match Page 1 richness while preserving 3D shadows)
-    shift_L = float(np.clip(dL_raw, -22.0, 22.0)) * 0.88
-    shift_a = float(np.clip(da_raw, -28.0, 28.0)) * 0.96
-    shift_b = float(np.clip(db_raw, -28.0, 28.0)) * 0.96
-
     shifted_lab = img_lab.copy()
-    shifted_lab[..., 0] = np.clip(shifted_lab[..., 0] + mask_w * shift_L, 0.0, 100.0)
-    # Softly tame hot diagonal sunbeam glare streaks on light matte cabinets (L_ref >= 74)
     glare_reduced = False
-    if L_ref >= 74.0:
-        glare_cap = min(94.5, L_ref + 3.0)
-        glare_excess = np.maximum(0.0, shifted_lab[..., 0] - glare_cap)
-        glare_delta = mask_w * glare_excess * 0.62
-        if float(np.max(glare_delta)) >= 0.6:
+
+    if L_ref >= 74.0 and int(np.count_nonzero(cab_px_mask)) >= 200:
+        # Spatially-adaptive low-frequency illumination equalization + 3D CNC detail preservation
+        L_env, a_env, b_env = _smooth_masked_lab_envelope(img_lab, mask_w, cab_lab)
+        L_detail = img_lab[..., 0] - L_env
+        a_detail = img_lab[..., 1] - a_env
+        b_detail = img_lab[..., 2] - b_env
+
+        # Stronger pull down on overexposed glare zones (e.g. side-lit tall tower / island), gentler lift on shaded side
+        dL_env = L_ref - L_env
+        gain_L = np.where(dL_env < 0.0, 0.97, 0.78).astype(np.float32)
+        local_shift_L = np.clip(dL_env * gain_L, -22.0, 22.0)
+
+        # Restore groove shadow micro-contrast where side-window glare washed out negative detail
+        over_amt = np.clip((L_env - L_ref) / 3.6, 0.0, 1.0)
+        detail_gain = np.where(L_detail < -0.15, 1.0 + 0.55 * over_amt, 1.0).astype(np.float32)
+        L_target = L_env + local_shift_L + L_detail * detail_gain
+
+        # Soft cap remaining hot glare above L_ref + 1.1
+        glare_cap = min(92.8, L_ref + 1.1)
+        L_target = np.where(L_target > glare_cap, glare_cap + (L_target - glare_cap) * 0.25, L_target)
+
+        local_shift_a = np.clip((a_ref - a_env) * 0.94, -28.0, 28.0)
+        local_shift_b = np.clip((b_ref - b_env) * 0.94, -28.0, 28.0)
+        a_target = a_env + local_shift_a + a_detail * 0.85
+        b_target = b_env + local_shift_b + b_detail * 0.85
+
+        L_new = np.clip(img_lab[..., 0] * (1.0 - mask_w) + L_target * mask_w, 0.0, 100.0)
+        a_new = np.clip(img_lab[..., 1] * (1.0 - mask_w) + a_target * mask_w, -120.0, 120.0)
+        b_new = np.clip(img_lab[..., 2] * (1.0 - mask_w) + b_target * mask_w, -120.0, 120.0)
+
+        max_glare_drop = float(np.percentile((img_lab[..., 0] - L_new)[cab_px_mask], 96))
+        if max_glare_drop >= 0.7:
             glare_reduced = True
-        shifted_lab[..., 0] = np.clip(shifted_lab[..., 0] - glare_delta, 0.0, 100.0)
-    shifted_lab[..., 1] = np.clip(shifted_lab[..., 1] + mask_w * shift_a, -120.0, 120.0)
-    shifted_lab[..., 2] = np.clip(shifted_lab[..., 2] + mask_w * shift_b, -120.0, 120.0)
+
+        shifted_lab[..., 0] = L_new
+        shifted_lab[..., 1] = a_new
+        shifted_lab[..., 2] = b_new
+        shift_L = float(np.median((L_new - img_lab[..., 0])[cab_px_mask]))
+        shift_a = float(np.median((a_new - img_lab[..., 1])[cab_px_mask]))
+        shift_b = float(np.median((b_new - img_lab[..., 2])[cab_px_mask]))
+    else:
+        shift_L = float(np.clip(dL_raw, -22.0, 22.0)) * 0.88
+        shift_a = float(np.clip(da_raw, -28.0, 28.0)) * 0.96
+        shift_b = float(np.clip(db_raw, -28.0, 28.0)) * 0.96
+        shifted_lab[..., 0] = np.clip(shifted_lab[..., 0] + mask_w * shift_L, 0.0, 100.0)
+        shifted_lab[..., 1] = np.clip(shifted_lab[..., 1] + mask_w * shift_a, -120.0, 120.0)
+        shifted_lab[..., 2] = np.clip(shifted_lab[..., 2] + mask_w * shift_b, -120.0, 120.0)
 
     cab_after, _ = _sample_boxes_lab(shifted_lab, sample_boxes, ref_lab)
     de_after = delta_e_2000(ref_lab, cab_after) if cab_after else de_before

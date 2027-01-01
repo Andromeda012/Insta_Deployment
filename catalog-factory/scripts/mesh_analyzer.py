@@ -222,22 +222,29 @@ def _extract_molding_cross_section(profile: list[float], half_width_mm: float = 
     max_d = max(sm) if sm else 0.0
     if trend == 1 and best_val - center_d >= 0.40:
         extrema.append(("GROOVE", round(best_val, 1), best_idx))
+    elif (
+        trend == 1
+        and extrema
+        and extrema[-1][0] == "RAISED_BEAD"
+        and center_d - extrema[-1][1] >= 0.40
+    ):
+        # GK-710 Country style: outer groove -> PROUD RAISED BEAD -> inner step-down onto flat recessed center panel!
+        step_ix = min(n - 4, max(extrema[-1][2] + 1, best_idx))
+        extrema.append(("INNER_STEP", round(max(best_val, center_d), 1), step_ix))
 
     # Do not count tiny end-zone before center twice
     cleaned = []
     for kind, dv, ix in extrema:
         if ix < n - 3:
             cleaned.append((kind, dv, ix))
-        elif kind == "GROOVE":
+        elif kind in {"GROOVE", "INNER_STEP"}:
             cleaned.append((kind, dv, ix))
 
-    # Count concave grooves & internal raised proud beads (excluding just rising onto the flat inner center field at the very end)
-    groove_valleys = sum(1 for k, _dv, _ix in cleaned if k == "GROOVE")
+    # Every emitted RAISED_BEAD already stepped back down >=0.35mm on its inner side (line 215), so every one is a true proud bead!
+    groove_valleys = sum(1 for k, _dv, _ix in cleaned if k in {"GROOVE", "INNER_STEP"})
     if groove_valleys == 0 and max_d >= 0.8:
         groove_valleys = 1
-    raised_beads = sum(1 for j, (k, _dv, _ix) in enumerate(cleaned) if k == "RAISED_BEAD" and j < len(cleaned) - 1)
-    if raised_beads == 0 and any(k == "RAISED_BEAD" for k, _, _ in cleaned) and groove_valleys >= 2:
-        raised_beads = 1
+    raised_beads = sum(1 for k, _dv, _ix in cleaned if k == "RAISED_BEAD")
 
     if max_d < 0.7:
         center_type = "flush_flat"
@@ -252,8 +259,10 @@ def _extract_molding_cross_section(profile: list[float], half_width_mm: float = 
     for kind, dv, _ix in cleaned[:6]:
         if kind == "GROOVE":
             tokens.append(f"recessed CNC groove (-{dv:.1f}mm)")
+        elif kind == "INNER_STEP":
+            tokens.append(f"inner stepped rebate drop (-{dv:.1f}mm)")
         else:
-            tokens.append(f"PROUD RAISED INTERMEDIATE BEAD LIP (-{dv:.1f}mm)")
+            tokens.append(f"PROUD RAISED INTERMEDIATE BEAD MOLDING (-{dv:.1f}mm)")
     if center_type == "raised_pillow_flush_with_frame":
         tokens.append("raised center panel level with outer frame")
     elif center_type == "raised_stepped_center_panel":

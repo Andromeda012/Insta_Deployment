@@ -376,23 +376,28 @@ def build_initial_tuning_for_series(mesh_summary: dict[str, Any], finishes: dict
         t["crevice_ao_factor"] = 0.42
 
     if b_class == "very_light":
-        # Prevent AgX highlight desaturation & milky white specular glare on light creams/whites (e.g. Soft Aytaşı)
-        t["exposure"] = -0.14
+        # Crisp directional groove shadows + zero milky sheen on light creams/whites (e.g. Soft Aytaşı, Saten Beyaz)
+        t["exposure"] = -0.10
         t["albedo_l_comp"] = 0.94
-        t["key_energy"] = min(t["key_energy"], 5.40)
-        t["fill_energy"] = min(t["fill_energy"], 0.72)
-        t["hdri_front_base"] = 0.30
+        t["key_energy"] = min(t["key_energy"], 6.55)
+        t["key_angle_deg"] = min(t["key_angle_deg"], 10.5)
+        t["fill_energy"] = min(t["fill_energy"], 0.44)
+        t["hdri_front_base"] = 0.22
+        t["crevice_ao_factor"] = max(t["crevice_ao_factor"], 0.46)
+        t["crevice_ao_min_shade"] = min(t["crevice_ao_min_shade"], 0.58)
         if not is_parlak:
-            t["specular_ior_level"] = 0.12
-            t["sheen_weight"] = 0.01
+            t["specular_ior_level"] = 0.11
+            t["sheen_weight"] = 0.0
         if chroma >= 4.0:
-            t["albedo_chroma_comp"] = 1.28
+            t["albedo_chroma_comp"] = 1.24
     elif b_class == "light":
         t["exposure"] = -0.06
-        t["key_energy"] = min(t["key_energy"], 6.10)
+        t["key_energy"] = min(t["key_energy"], 6.75)
+        t["fill_energy"] = min(t["fill_energy"], 0.56)
+        t["crevice_ao_factor"] = max(t["crevice_ao_factor"], 0.40)
         if not is_parlak:
-            t["specular_ior_level"] = 0.16
-            t["sheen_weight"] = 0.02
+            t["specular_ior_level"] = 0.15
+            t["sheen_weight"] = 0.01
         if chroma >= 6.0:
             t["albedo_chroma_comp"] = 1.18
     elif b_class == "dark":
@@ -447,24 +452,30 @@ def deterministic_tuning_step(
         nxt["albedo_chroma_comp"] = nxt["albedo_chroma_comp"] * (0.35 + 0.65 * ratio)
         notes.append(f"albedo_chroma_comp={nxt['albedo_chroma_comp']:.3f}")
 
-    # 3. Blown highlight suppression
-    if hard_clip > 0.5 or (not is_parlak and near_clip > 3.5):
-        nxt["key_energy"] *= 0.86
-        nxt["key_angle_deg"] += 5.0
-        nxt["specular_ior_level"] = max(0.14, nxt["specular_ior_level"] - 0.06)
-        nxt["exposure"] -= 0.07
+    # 3. Blown highlight suppression (account for naturally high R/G values on L*>=84 light creams/whites)
+    tgt_L = float(tgt_lab[0])
+    near_clip_thr = 16.0 if tgt_L >= 84.0 else (8.0 if tgt_L >= 75.0 else 3.5)
+    hard_clip_thr = 1.2 if tgt_L >= 86.0 else 0.5
+    if hard_clip > hard_clip_thr or (not is_parlak and near_clip > near_clip_thr):
+        nxt["key_energy"] *= 0.90
+        nxt["key_angle_deg"] += 2.5
+        nxt["specular_ior_level"] = max(0.10, nxt["specular_ior_level"] - 0.05)
+        nxt["exposure"] -= 0.05
         notes.append("suppressed highlight glare")
 
-    # 4. Relief contrast visibility
+    # 4. Relief contrast visibility (light doors need stronger groove shadow depth so Page 1 & macro crop never wash out)
+    min_relief_target = 14.5 if tgt_L >= 78.0 else 10.5
     if max_relief_mm >= 1.2:
-        if min_relief < 8.5:
-            # Too flat -> graze side key more obliquely + tighten cone slightly + gently deepen crevice AO
-            nxt["key_azimuth_deg"] += 5.0
-            nxt["key_elevation_deg"] -= 4.0
+        if min_relief < min_relief_target:
+            # Too flat -> graze side key more obliquely + lower ambient fill wash + deepen crevice AO
+            nxt["key_azimuth_deg"] += 4.5
+            nxt["key_elevation_deg"] -= 3.5
             nxt["key_angle_deg"] = max(7.5, nxt["key_angle_deg"] - 2.0)
-            nxt["key_energy"] *= 1.12
-            nxt["fill_energy"] *= 0.86
-            nxt["crevice_ao_factor"] = min(0.58, nxt["crevice_ao_factor"] + 0.08)
+            nxt["key_energy"] *= 1.10
+            nxt["fill_energy"] *= 0.80
+            nxt["hdri_front_base"] = max(0.16, nxt["hdri_front_base"] - 0.04)
+            nxt["crevice_ao_factor"] = min(0.58, nxt["crevice_ao_factor"] + 0.09)
+            nxt["crevice_ao_min_shade"] = max(0.52, nxt["crevice_ao_min_shade"] - 0.05)
             notes.append("enhanced carving contrast")
         elif not is_parlak and mean_relief > 29.0:
             # Harsh shadows -> open fill & lift AO floor
@@ -678,9 +689,9 @@ def compile_antigravity_directives(
         "color_lock_spec": (
             f"EXACT Page 1 Swatch Paint Lock: HEX {target_hex} ({color_name}), CIELAB L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}. "
             + (
-                "ANTI-GLARE FOR LIGHT FINISH: Use ONLY soft, even, indirect diffused showroom daylight -- ZERO direct sunbeams, ZERO diagonal window light streaks, and ZERO blown white glare patches on any cabinet door so warm cream/pastel saturation stays 100% identical to the Page 1 swatch!"
+                "ANTI-GLARE & LEFT-TO-RIGHT UNIFORM EXPOSURE FOR LIGHT FINISH: Use ONLY soft, even, indirect showroom daylight across the ENTIRE room -- ZERO direct sunbeams, ZERO off-screen right/left side-window glare blasting one tall Boy Kapak tower or the island into glowing white! Left tall doors, center wall doors, right tall doors, and island doors MUST share the exact same uniform matte brightness and saturation as the Page 1 swatch."
                 if float(meas_lab[0]) >= 73.0
-                else "Maintain true medium-rich pigment value without washing doors out to pale ivory/cream under window light; use balanced indirect architectural side lighting so every multi-groove shadow stays crisp."
+                else "Maintain true medium-rich pigment value uniformly from left to right without washing doors out to pale ivory/cream under side window light; use balanced indirect architectural lighting so every multi-groove shadow stays crisp."
             )
         ),
         "avoid_mistakes": [

@@ -451,6 +451,26 @@ def build_cnc_macro_reference_sheet(piece_refs: list[tuple[dict, Path]], out_dir
     macro_path: Path | None = None
     glazed_path: Path | None = None
     bg_color = (245, 244, 240)
+    border_color = (195, 192, 184)
+    divider_color = (205, 202, 194)
+
+    from PIL import ImageDraw, ImageFilter, ImageStat
+
+    # Detect light door finishes (e.g. Soft Aytaşı, Saten Beyaz, Beyaz Huş) so macro reference card uses high-contrast slate backdrop
+    probe_item = solid_item or glazed_item
+    is_light_door = False
+    if probe_item is not None:
+        try:
+            _pim = Image.open(probe_item[1]).convert("RGBA")
+            _pa = _pim.getchannel("A")
+            _st = ImageStat.Stat(_pim.convert("L"), mask=_pa)
+            if _st.count and _st.count[0] > 40 and float(_st.mean[0]) >= 182.0:
+                is_light_door = True
+                bg_color = (78, 82, 88)
+                border_color = (128, 133, 142)
+                divider_color = (118, 122, 130)
+        except Exception:
+            pass
 
     def _to_opaque_rgb(src_p: Path) -> Image.Image:
         im = Image.open(src_p).convert("RGBA")
@@ -470,7 +490,7 @@ def build_cnc_macro_reference_sheet(piece_refs: list[tuple[dict, Path]], out_dir
                 canvas_w, canvas_h = 1360, 920
                 canvas = Image.new("RGB", (canvas_w, canvas_h), bg_color)
 
-                # Left column: full door proportionally fitted
+                # Left column: full door proportionally fitted (100% unsharpened true color)
                 left_max_w, left_max_h = 540, 840
                 sc = min(left_max_w / float(dw), left_max_h / float(dh))
                 fw, fh = max(40, int(round(dw * sc))), max(40, int(round(dh * sc)))
@@ -480,9 +500,8 @@ def build_cnc_macro_reference_sheet(piece_refs: list[tuple[dict, Path]], out_dir
                 canvas.paste(full_resized, (lx, ly))
 
                 # Subtle vertical Hairline Divider
-                from PIL import ImageDraw
                 draw = ImageDraw.Draw(canvas)
-                draw.line([(608, 36), (608, canvas_h - 36)], fill=(205, 202, 194), width=2)
+                draw.line([(608, 36), (608, canvas_h - 36)], fill=divider_color, width=2)
 
                 # Right Top: 3.2x Upper-Left Corner & Stepped Molding Macro Crop (x: 0..48%, y: 0..40%)
                 c1_w = max(40, int(round(dw * 0.48)))
@@ -492,10 +511,12 @@ def build_cnc_macro_reference_sheet(piece_refs: list[tuple[dict, Path]], out_dir
                 c1_sc = min(q_w / float(c1_w), q_h / float(c1_h))
                 c1_rw, c1_rh = int(round(c1_w * c1_sc)), int(round(c1_h * c1_sc))
                 corner_zoom = corner_crop.resize((c1_rw, c1_rh), Image.Resampling.LANCZOS)
+                if is_light_door:
+                    corner_zoom = corner_zoom.filter(ImageFilter.UnsharpMask(radius=2.2, percent=135, threshold=2))
                 qx = 632 + (q_w - c1_rw) // 2
                 qy = 36 + (q_h - c1_rh) // 2
                 canvas.paste(corner_zoom, (qx, qy))
-                draw.rectangle([qx - 1, qy - 1, qx + c1_rw + 1, qy + c1_rh + 1], outline=(195, 192, 184), width=1)
+                draw.rectangle([qx - 1, qy - 1, qx + c1_rw + 1, qy + c1_rh + 1], outline=border_color, width=1)
 
                 # Right Bottom: Middle-Left Cross-Section Stile -> Center Crop (x: 0..55%, y: 34..66%)
                 y2_0 = max(0, min(dh - 40, int(round(dh * 0.34))))
@@ -505,10 +526,12 @@ def build_cnc_macro_reference_sheet(piece_refs: list[tuple[dict, Path]], out_dir
                 c2_sc = min(q_w / float(band_crop.size[0]), q_h / float(band_crop.size[1]))
                 c2_rw, c2_rh = int(round(band_crop.size[0] * c2_sc)), int(round(band_crop.size[1] * c2_sc))
                 band_zoom = band_crop.resize((c2_rw, c2_rh), Image.Resampling.LANCZOS)
+                if is_light_door:
+                    band_zoom = band_zoom.filter(ImageFilter.UnsharpMask(radius=2.2, percent=135, threshold=2))
                 bx = 632 + (q_w - c2_rw) // 2
                 by = 472 + (q_h - c2_rh) // 2
                 canvas.paste(band_zoom, (bx, by))
-                draw.rectangle([bx - 1, by - 1, bx + c2_rw + 1, by + c2_rh + 1], outline=(195, 192, 184), width=1)
+                draw.rectangle([bx - 1, by - 1, bx + c2_rw + 1, by + c2_rh + 1], outline=border_color, width=1)
 
                 macro_out = out_dir / "ref_cnc_macro.png"
                 canvas.save(macro_out, "PNG")
@@ -783,7 +806,7 @@ def build_antigravity_scene_prompt(
             else "luxury European kitchen showroom photograph"
         )
         glazed_rule = (
-            f"Glazed vitrine {'wardrobe/cabinet' if is_bedroom else 'upper cabinet'} doors MUST repeat ONLY complete units with the EXACT pane muntin grid visible on Page 1: "
+            f"GLAZED CABINET SYMMETRY & MOLDED FRAME RULE: Glazed vitrine {'wardrobe/cabinet' if is_bedroom else 'upper cabinet'} doors MUST be placed in an EVEN symmetrical hinged pair (e.g. 2 matching 400x600mm Camlı Kapak doors side-by-side, NEVER 3 odd asymmetrical glazed doors!), preserving the FULL wide outer stile/rail thickness and multi-stepped CNC perimeter molding around the glass opening visible in Page 1 02 CAMLI KAPAK (NEVER draw razor-thin unmolded glass frames!): "
             + " | ".join(glazed_locks)
             + ". NEVER slice a 2-column glazed frame in half into narrow 1-column doors!"
             if has_glazed
@@ -819,13 +842,20 @@ def build_antigravity_scene_prompt(
             f"Every visible cabinet door and drawer in the {room_noun} MUST belong EXCLUSIVELY to this exact Page 1 module inventory & ratio list: [{ratio_summary}]. "
             f"{forbidden_clause}"
             f"ALL cabinet modules (Boy Kapak, Standart Kapak, Camlı Kapak, Çekmece) MUST share the EXACT SAME uniform single-module width (400 mm)! "
-            f"UPPER WALL CABINET 2:3 ASPECT LOCK: Upper wall cabinets (Standart Kapak & Camlı Kapak, 400x600 mm) MUST maintain their true compact 2:3 vertical proportion (height = 1.5x width) — leave clean plaster wall or architectural soffit space above the 600mm upper cabinets rather than stretching upper doors vertically to the ceiling (NO elongated 1:2.2+ skinny upper doors!). "
+            f"UPPER WALL CABINET 2:3 STEP-DOWN LOCK: Every upper wall door (Standart Kapak & Camlı Kapak, 400x600 mm) MUST have the EXACT SAME 400x600mm (2:3 vertical ratio) size as ONE lower base Standart Kapak door — when tall Boy Kapak towers (2200mm) are present, step the upper wall cabinets' top line DOWN ~200-250mm below the Boy Kapak top crown (or place a clean solid plaster/wood soffit above the 600mm upper cabinets) so upper doors NEVER stretch into 1:2.0 skinny vertical strips! "
+            f"ZERO AMERICAN DRAWER-OVER-DOOR BASE CABINETS: Every 600mm-high lower base or island column MUST be EITHER one full-height 400x600mm (2:3) Standart Kapak door (from toe-kick all the way to countertop with ONE vertical handle on its side stile — NEVER place a horizontal pull along the top of a base door and NEVER put a shallow top drawer above a short half-door!) OR a stack of 3 equal 400x200mm (2:1) Çekmece drawers! "
             f"STRICTLY FORBIDDEN (ZERO TOLERANCE): "
             f"(1) NEVER split Boy Kapak horizontally into two stacked separate doors or crop flanking Boy Kapak columns off at the left/right image border; "
             f"(2) NEVER invent extra-wide double drawers (drawers MUST match ONE 400mm Standart Kapak width, 2:1 ratio ONLY; 3 stacked drawers = 1 adjacent 400x600mm Standart Kapak); "
-            f"(3) NEVER invent squat 1:1 square island doors, narrow slim filler doors, half-height doors, or stretched ceiling-tall 1:2.3 wall doors; "
-            f"(4) NEVER stretch, squash, or invent any cabinet size not shown on Page 1 — repeat identical equal-width 400mm Page 1 modules only and end runs cleanly with plain plaster/stone wall or wood architectural framing!"
+            f"(3) NEVER invent squat 1:1 square island doors, 1-drawer-over-short-door combo base units, odd 3-door glazed sets, or stretched 1:2.0+ skinny wall doors; "
+            f"(4) NEVER simplify island Standart Kapak doors or Boy Kapak doors into a 1-line Shaker groove when ref_cnc_macro.png shows a stepped outer groove + proud raised frame bead!"
         )
+        if _hex_to_lightness(color_hex) >= 73.0 and kitchen_atmosphere == "moody_luxury" and not is_bedroom:
+            atmosphere_rule = (
+                "ATMOSPHERE & LIGHTING — WARM ARCHITECTURAL SHOWROOM (BALANCED FOR LIGHT CABINETRY): "
+                "Warm medium-tone travertine or natural stone backsplash/counters, soft indirect recessed 3000K lighting, warm oak flooring, "
+                "and balanced diffused ambient room illumination (avoid dark-cave walls or harsh HDR contrast so light matte cabinets never glow or blow out to white)."
+            )
         scene_goal = (
             f"Generate ONE brand-new 27:26 near-square horizontal catalog page (270x260 mm) ultra-photorealistic {room_hero_desc} COMPLETELY FROM SCRATCH. "
             f"{camera_rule} {island_rule} {atmosphere_rule} "
@@ -841,14 +871,14 @@ def build_antigravity_scene_prompt(
     is_light_finish = color_L >= 73.0
     if is_light_finish:
         hero_lighting_full = (
-            f"- ANTI-GLARE DIFFUSED LIGHTING FOR LIGHT FINISH ({color_name} {color_hex}, CIE L*={color_L:.0f}): "
-            f"Light the scene ONLY with soft, even, indirect architectural showroom daylight — STRICTLY FORBID direct sunbeams, diagonal window light streaks, harsh specular hotspots, or blown-out glowing white patches on any tall door, wall door, or island front! "
-            f"Every door across left, center, right, and foreground island MUST retain its uniform true matte pigment ({color_hex}) with gentle micro-shadows inside every CNC groove."
+            f"- ANTI-GLARE & LEFT-TO-RIGHT UNIFORM EXPOSURE FOR LIGHT FINISH ({color_name} {color_hex}, CIE L*={color_L:.0f}): "
+            f"Light the ENTIRE room evenly with soft, indirect diffused showroom daylight — STRICTLY FORBID direct sunbeams, diagonal window light streaks, OR an off-screen right/left side window blasting one tall Boy Kapak tower or the foreground island into glowing white! "
+            f"Left tall doors, center upper/base doors, right tall doors, and foreground island doors MUST all share the EXACT SAME uniform matte brightness and warm pigment ({color_hex}) with crisp micro-shadows inside every stepped CNC groove and raised bead."
         )
         hero_lighting_compact = (
-            f"ANTI-GLARE LIGHT-FINISH LIGHTING ({color_name} {color_hex}): Use SOFT EVEN INDIRECT DIFFUSED SHOWROOM DAYLIGHT ONLY "
-            f"(ZERO direct sunbeams, ZERO diagonal window light streaks, ZERO white glare hotspots on tall or island doors!) "
-            f"so every door keeps uniform {color_hex} matte pigment and clear multi-groove micro-shadows without blowing out to white."
+            f"ANTI-GLARE & UNIFORM LEFT-TO-RIGHT EXPOSURE ({color_name} {color_hex}): Use SOFT EVEN INDIRECT DIFFUSED SHOWROOM DAYLIGHT across the whole room "
+            f"(ZERO direct sunbeams, ZERO right/left side-window glare blasting one tall Boy Kapak tower or island into glowing white!) "
+            f"so left tall, upper, right tall, and island doors all share the exact same uniform {color_hex} matte pigment and clear multi-groove + raised-bead shadows."
         )
     else:
         hero_lighting_full = (
