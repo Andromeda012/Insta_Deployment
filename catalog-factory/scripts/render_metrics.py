@@ -239,11 +239,11 @@ def measure_piece_metrics(
     da = meas_a - tgt_lab[1]
     db = meas_b - tgt_lab[2]
 
-    # Relief modulation in CIE L* units across door face (p95 - p05 and p90 - p10)
+    # Relief modulation in CIE L* units across door interior (0.04..0.96 preserves all CNC pocket edges)
     mh, mw = mask.shape
     center_box = np.zeros_like(mask, dtype=bool)
-    y0, y1 = int(mh * 0.12), max(int(mh * 0.12) + 1, int(mh * 0.88))
-    x0, x1 = int(mw * 0.12), max(int(mw * 0.12) + 1, int(mw * 0.88))
+    y0, y1 = int(mh * 0.04), max(int(mh * 0.04) + 1, int(mh * 0.96))
+    x0, x1 = int(mw * 0.04), max(int(mw * 0.04) + 1, int(mw * 0.96))
     center_box[y0:y1, x0:x1] = True
     inner_mask = mask & center_box
     if int(np.count_nonzero(inner_mask)) < 60:
@@ -252,7 +252,15 @@ def measure_piece_metrics(
     L_inner = L_img[inner_mask]
     g_inner = grad[inner_mask]
     relief_dl_p95_p05 = float(np.percentile(L_inner, 95) - np.percentile(L_inner, 5))
+    relief_dl_p98_p02 = float(np.percentile(L_inner, 98) - np.percentile(L_inner, 2))
     relief_dl_p90_p10 = float(np.percentile(L_inner, 90) - np.percentile(L_inner, 10))
+    carved_mask = g_inner >= 0.70
+    carved_band_dl = (
+        float(np.percentile(L_inner[carved_mask], 95) - np.percentile(L_inner[carved_mask], 5))
+        if int(np.count_nonzero(carved_mask)) >= 25
+        else relief_dl_p98_p02
+    )
+    relief_effective_dl = round(max(relief_dl_p95_p05, relief_dl_p98_p02 * 0.55), 2)
     relief_edge_p95 = float(np.percentile(g_inner, 95))
     relief_crisp_ratio = float(np.mean(g_inner >= 2.2))
 
@@ -286,6 +294,9 @@ def measure_piece_metrics(
         "da": round(da, 2),
         "db": round(db, 2),
         "relief_dl_p95_p05": round(relief_dl_p95_p05, 2),
+        "relief_dl_p98_p02": round(relief_dl_p98_p02, 2),
+        "relief_effective_dl": relief_effective_dl,
+        "carved_band_dl": round(carved_band_dl, 2),
         "relief_dl_p90_p10": round(relief_dl_p90_p10, 2),
         "relief_edge_p95": round(relief_edge_p95, 2),
         "relief_crisp_ratio": round(relief_crisp_ratio, 4),
@@ -392,8 +403,8 @@ def evaluate_probe_batch(
 
     # Relief stats over carved pieces (ignore glazed if thin mullion frame behaves differently when others exist)
     carved_subset = [r for r in results if not r["is_glazed"]] or results
-    min_relief_dl = min(r["relief_dl_p95_p05"] for r in carved_subset)
-    mean_relief_dl = sum(r["relief_dl_p95_p05"] for r in carved_subset) / len(carved_subset)
+    min_relief_dl = min(r.get("relief_effective_dl", r["relief_dl_p95_p05"]) for r in carved_subset)
+    mean_relief_dl = sum(r.get("relief_effective_dl", r["relief_dl_p95_p05"]) for r in carved_subset) / len(carved_subset)
     mean_edge = sum(r["relief_edge_p95"] for r in carved_subset) / len(carved_subset)
     max_hard_clip = max(r["hard_clip_pct"] for r in results)
     max_near_clip = max(r["near_clip_pct"] for r in results)
@@ -423,9 +434,9 @@ def evaluate_probe_batch(
         if min_relief_dl < min_expected_relief:
             issues.append(f"LOW_RELIEF_CONTRAST (min={min_relief_dl:.1f} < {min_expected_relief:.1f})")
             score -= min(28.0, (min_expected_relief - min_relief_dl) * 3.8)
-        elif not is_parlak and mean_relief_dl > 30.0:
+        elif not is_parlak and mean_relief_dl > 34.0:
             issues.append(f"HARSH_GROOVE_SHADOWS (mean_relief={mean_relief_dl:.1f})")
-            score -= min(18.0, (mean_relief_dl - 30.0) * 1.5)
+            score -= min(18.0, (mean_relief_dl - 34.0) * 1.5)
         if mean_edge < 1.25:
             issues.append(f"SOFT_WASHED_EDGES (edge_p95={mean_edge:.2f})")
             score -= min(14.0, (1.25 - mean_edge) * 12.0)

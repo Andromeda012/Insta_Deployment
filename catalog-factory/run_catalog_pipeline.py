@@ -416,6 +416,7 @@ def main() -> int:
         os.environ["ANTHROPIC_API_KEY"] = eff_claude_key
     claude_enabled = bool(CLAUDE_QA_CONFIG.get("enable", True)) and not bool(args.skip_claude)
     claude_model = str(CLAUDE_QA_CONFIG.get("model") or "")
+    claude_fast_model = str(CLAUDE_QA_CONFIG.get("fast_model") or "")
     color_lock_enabled = bool(CLAUDE_QA_CONFIG.get("enable_page2_color_lock", True))
 
     in_dir = Path(args.input_dir).resolve()
@@ -549,7 +550,7 @@ def main() -> int:
                             probe_max_px=int(CLAUDE_QA_CONFIG.get("probe_max_px", 900)),
                             lens_mm=float(args.lens_mm),
                             claude_api_key=eff_claude_key,
-                            claude_model=claude_model,
+                            claude_model=claude_fast_model,
                         )
                     except Exception as t_exc:
                         print(f"[UYARI-CLAUDE] Oto-kalibrasyon atlandı, standart Blender ışığı kullanılıyor: {t_exc}")
@@ -652,7 +653,7 @@ def main() -> int:
                                 mesh_sum_eff,
                                 render_metrics=final_metrics,
                                 api_key=eff_claude_key,
-                                model=claude_model,
+                                model=claude_fast_model,
                             )
                             print(f"[ClaudeQA-PromptCompiler] Antigravity talimatları hazırlandı ({claude_directives.get('backend', 'heuristic')}).")
                         except Exception as d_exc:

@@ -24,7 +24,24 @@ from typing import Any
 from PIL import Image
 
 
-DEFAULT_MODEL = os.environ.get("CLAUDE_QA_MODEL", "claude-sonnet-4-5-20250929").strip() or "claude-sonnet-4-5-20250929"
+DEFAULT_VISION_MODEL = os.environ.get("CLAUDE_QA_MODEL", "claude-sonnet-4-6").strip() or "claude-sonnet-4-6"
+DEFAULT_FAST_MODEL = os.environ.get("CLAUDE_FAST_MODEL", "claude-haiku-4-5").strip() or "claude-haiku-4-5"
+DEFAULT_MODEL = DEFAULT_VISION_MODEL
+
+_VISION_CANDIDATES = (
+    "claude-sonnet-4-6",
+    "claude-sonnet-5-6",
+    "claude-sonnet-5-5",
+    "claude-haiku-4-5",
+)
+_FAST_CANDIDATES = (
+    "claude-haiku-4-5",
+    "claude-haiku-4-5-20251001",
+    "claude-haiku-5-5",
+    "claude-sonnet-4-6",
+)
+_MODEL_DISCOVERY_CACHE: dict[str, dict[str, Any]] = {}
+_CLAUDE_QUOTA_EXHAUSTED = False
 
 TUNING_BOUNDS: dict[str, tuple[float, float]] = {
     "key_energy": (3.2, 12.5),
@@ -100,7 +117,7 @@ def has_claude_backend(api_key: str = "") -> str:
     return "heuristic"
 
 
-def _encode_image_b64_jpeg(path: Path, max_side: int = 1024, quality: int = 84) -> tuple[str, str] | None:
+def _encode_image_b64_jpeg(path: Path, max_side: int = 896, quality: int = 80) -> tuple[str, str] | None:
     if not path.exists():
         return None
     try:
@@ -114,6 +131,65 @@ def _encode_image_b64_jpeg(path: Path, max_side: int = 1024, quality: int = 84) 
         return ("image/jpeg", base64.b64encode(buf.getvalue()).decode("ascii"))
     except Exception:
         return None
+
+
+def discover_claude_models_zero_cost(api_key: str) -> dict[str, Any]:
+    """Query GET /v1/models at $0 / 0-token cost to pick active non-retired Anthropic models."""
+    eff_key = (api_key or "").strip()
+    if not eff_key:
+        return {"ok": False, "models": [], "vision": DEFAULT_VISION_MODEL, "fast": DEFAULT_FAST_MODEL, "error": "empty key"}
+    cache_id = eff_key[:14] + "_" + eff_key[-4:]
+    cached = _MODEL_DISCOVERY_CACHE.get(cache_id)
+    if cached and (time.time() - float(cached.get("ts", 0))) < 600.0:
+        return cached
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/models?limit=40",
+        method="GET",
+        headers={"x-api-key": eff_key, "anthropic-version": "2023-06-01"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        ids = [str(m.get("id") or "") for m in (data.get("data") or []) if m.get("id")]
+        v_pick = next((c for c in _VISION_CANDIDATES if c in ids), "")
+        if not v_pick:
+            v_pick = next((mid for mid in ids if "sonnet" in mid.lower()), DEFAULT_VISION_MODEL)
+        f_pick = next((c for c in _FAST_CANDIDATES if c in ids), "")
+        if not f_pick:
+            f_pick = next((mid for mid in ids if "haiku" in mid.lower()), v_pick or DEFAULT_FAST_MODEL)
+        res = {"ok": True, "models": ids, "vision": v_pick, "fast": f_pick, "error": "", "ts": time.time()}
+        _MODEL_DISCOVERY_CACHE[cache_id] = res
+        return res
+    except urllib.error.HTTPError as e:
+        err_txt = ""
+        try:
+            err_txt = e.read().decode("utf-8", errors="ignore")[:240]
+        except Exception:
+            pass
+        return {"ok": False, "models": [], "vision": DEFAULT_VISION_MODEL, "fast": DEFAULT_FAST_MODEL, "error": f"HTTP {e.code}: {err_txt}"}
+    except Exception as e:
+        return {"ok": False, "models": [], "vision": DEFAULT_VISION_MODEL, "fast": DEFAULT_FAST_MODEL, "error": str(e)}
+
+
+def _build_model_try_chain(eff_key: str, explicit_model: str = "", prefer_fast: bool = False) -> list[str]:
+    disc = discover_claude_models_zero_cost(eff_key)
+    avail = set(disc.get("models") or [])
+    chain: list[str] = []
+    if explicit_model and "20250929" not in explicit_model:
+        chain.append(explicit_model)
+    if prefer_fast:
+        candidates = [disc.get("fast", ""), *_FAST_CANDIDATES, disc.get("vision", ""), DEFAULT_VISION_MODEL]
+    else:
+        candidates = [disc.get("vision", ""), *_VISION_CANDIDATES]
+    for c in candidates:
+        c = str(c or "").strip()
+        if c and c not in chain:
+            if avail and c not in avail:
+                continue
+            chain.append(c)
+    if not chain:
+        chain = list(_FAST_CANDIDATES if prefer_fast else _VISION_CANDIDATES)
+    return chain[:3]
 
 
 def _extract_json_object(text: str) -> dict[str, Any] | None:
@@ -147,13 +223,17 @@ def call_claude_json(
     images: list[tuple[str, Path]] | None = None,
     api_key: str = "",
     model: str = "",
-    max_tokens: int = 1200,
+    max_tokens: int = 900,
     timeout_sec: int = 50,
     system_prompt: str = "",
+    prefer_fast: bool = False,
 ) -> dict[str, Any]:
     """Call Anthropic Messages API (or optional CLI) and return {ok, data, backend, error}."""
+    global _CLAUDE_QUOTA_EXHAUSTED
     eff_key = (api_key or os.environ.get("ANTHROPIC_API_KEY", "")).strip()
-    eff_model = (model or os.environ.get("CLAUDE_QA_MODEL", "") or DEFAULT_MODEL).strip()
+
+    if eff_key and _CLAUDE_QUOTA_EXHAUSTED:
+        return {"ok": False, "data": {}, "backend": "heuristic", "error": "Anthropic credit/quota exhausted earlier in this run"}
 
     content_blocks: list[dict[str, Any]] = []
     if images:
@@ -172,51 +252,62 @@ def call_claude_json(
     content_blocks.append({"type": "text", "text": prompt})
 
     if eff_key:
-        payload: dict[str, Any] = {
-            "model": eff_model,
-            "max_tokens": int(max_tokens),
-            "temperature": 0.1,
-            "messages": [{"role": "user", "content": content_blocks}],
-        }
-        if system_prompt:
-            payload["system"] = system_prompt
-        req = urllib.request.Request(
-            "https://api.anthropic.com/v1/messages",
-            data=json.dumps(payload).encode("utf-8"),
-            method="POST",
-            headers={
-                "x-api-key": eff_key,
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
-                resp_data = json.loads(resp.read().decode("utf-8"))
-            txt_parts = [
-                blk.get("text", "")
-                for blk in (resp_data.get("content") or [])
-                if isinstance(blk, dict) and blk.get("type") == "text"
-            ]
-            full_text = "\n".join(txt_parts).strip()
-            parsed = _extract_json_object(full_text)
-            return {
-                "ok": parsed is not None,
-                "data": parsed or {},
-                "raw_text": full_text,
-                "backend": "api",
+        model_chain = _build_model_try_chain(eff_key, explicit_model=model or os.environ.get("CLAUDE_QA_MODEL", ""), prefer_fast=prefer_fast)
+        last_err = ""
+        for eff_model in model_chain:
+            payload: dict[str, Any] = {
                 "model": eff_model,
-                "error": "" if parsed else "Claude response did not contain valid JSON",
+                "max_tokens": int(max_tokens),
+                "temperature": 0.1,
+                "messages": [{"role": "user", "content": content_blocks}],
             }
-        except urllib.error.HTTPError as e:
-            err_body = ""
+            if system_prompt:
+                payload["system"] = system_prompt
+            req = urllib.request.Request(
+                "https://api.anthropic.com/v1/messages",
+                data=json.dumps(payload).encode("utf-8"),
+                method="POST",
+                headers={
+                    "x-api-key": eff_key,
+                    "anthropic-version": "2023-06-01",
+                    "content-type": "application/json",
+                },
+            )
             try:
-                err_body = e.read().decode("utf-8", errors="ignore")[:300]
-            except Exception:
-                pass
-            return {"ok": False, "data": {}, "backend": "api", "error": f"HTTP {e.code}: {err_body}"}
-        except Exception as e:
-            return {"ok": False, "data": {}, "backend": "api", "error": str(e)}
+                with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+                    resp_data = json.loads(resp.read().decode("utf-8"))
+                txt_parts = [
+                    blk.get("text", "")
+                    for blk in (resp_data.get("content") or [])
+                    if isinstance(blk, dict) and blk.get("type") == "text"
+                ]
+                full_text = "\n".join(txt_parts).strip()
+                parsed = _extract_json_object(full_text)
+                return {
+                    "ok": parsed is not None,
+                    "data": parsed or {},
+                    "raw_text": full_text,
+                    "backend": "api",
+                    "model": eff_model,
+                    "error": "" if parsed else "Claude response did not contain valid JSON",
+                }
+            except urllib.error.HTTPError as e:
+                err_body = ""
+                try:
+                    err_body = e.read().decode("utf-8", errors="ignore")[:300]
+                except Exception:
+                    pass
+                last_err = f"HTTP {e.code} ({eff_model}): {err_body}"
+                low = err_body.lower()
+                if any(tok in low for tok in ("credit balance", "insufficient", "billing", "payment", "rate_limit")):
+                    _CLAUDE_QUOTA_EXHAUSTED = True
+                    return {"ok": False, "data": {}, "backend": "api", "error": last_err}
+                if e.code in (400, 404) and any(tok in low for tok in ("not_found", "model", "deprecated")):
+                    continue
+                return {"ok": False, "data": {}, "backend": "api", "error": last_err}
+            except Exception as e:
+                return {"ok": False, "data": {}, "backend": "api", "error": str(e)}
+        return {"ok": False, "data": {}, "backend": "api", "error": last_err or "No valid Anthropic model"}
 
     if os.environ.get("CLAUDE_ALLOW_CLI_FALLBACK", "0").strip() == "1" and shutil.which("claude"):
         try:
@@ -427,7 +518,7 @@ def propose_blender_tuning(
             "variation_type": p.get("variation_type"),
             "delta_e_00": p.get("delta_e_00"),
             "dL": p.get("dL"),
-            "relief_dl": p.get("relief_dl_p95_p05"),
+            "relief_dl": p.get("relief_effective_dl", p.get("relief_dl_p95_p05")),
             "hard_clip_pct": p.get("hard_clip_pct"),
             "top_bot_dl_diff": p.get("top_bot_dl_diff"),
         }
@@ -464,19 +555,23 @@ def propose_blender_tuning(
         "Return ONLY valid JSON containing the updated numeric keys from CURRENT TUNING JSON plus a short `reasoning` string."
     )
 
+    # Attach probe composite image ONLY when glare/washout visual inspection is genuinely needed (saves ~90% tokens)
+    issues_str = " ".join(str(x) for x in (render_metrics.get("issues") or []))
     imgs = []
-    preview_str = str(render_metrics.get("probe_preview_path") or "").strip()
-    if preview_str and Path(preview_str).exists():
-        imgs.append(("Probe Composite Pieces", Path(preview_str)))
+    if any(tok in issues_str for tok in ("BLOWN_HIGHLIGHTS", "HIGHLIGHT_GLARE", "HARSH_GROOVE_SHADOWS", "LOW_RELIEF")):
+        preview_str = str(render_metrics.get("probe_preview_path") or "").strip()
+        if preview_str and Path(preview_str).exists():
+            imgs.append(("Probe Composite Pieces", Path(preview_str)))
 
     res = call_claude_json(
         prompt=prompt,
         images=imgs,
         api_key=api_key,
         model=model,
-        max_tokens=700,
-        timeout_sec=45,
+        max_tokens=550,
+        timeout_sec=40,
         system_prompt="Respond strictly with a single valid JSON object. No prose outside JSON.",
+        prefer_fast=True,
     )
     if res.get("ok") and isinstance(res.get("data"), dict):
         merged = clamp_tuning(res["data"], base=current_tuning)
@@ -579,20 +674,16 @@ def compile_antigravity_directives(
         "- `avoid_mistakes`: array of 3 short high-impact negative rules specific to this model geometry."
     )
 
-    imgs = []
-    if render_metrics and render_metrics.get("probe_preview_path"):
-        pp = Path(str(render_metrics["probe_preview_path"]))
-        if pp.exists():
-            imgs.append(("Page 1 Rendered Pieces", pp))
-
+    # Text-only compilation on fast Haiku (~$0.0005/call) since mesh_analyzer already extracted all 3D geometry numerically
     res = call_claude_json(
         prompt=prompt,
-        images=imgs,
+        images=None,
         api_key=api_key,
         model=model,
-        max_tokens=650,
-        timeout_sec=40,
+        max_tokens=520,
+        timeout_sec=35,
         system_prompt="Return ONLY a valid JSON object matching the requested schema.",
+        prefer_fast=True,
     )
     if res.get("ok") and isinstance(res.get("data"), dict):
         d = res["data"]
@@ -665,9 +756,10 @@ def audit_page2_scene(
         images=imgs,
         api_key=api_key,
         model=model,
-        max_tokens=900,
-        timeout_sec=60,
+        max_tokens=750,
+        timeout_sec=55,
         system_prompt="Return ONLY a valid JSON object. Normalized coordinates must be integers in 0..1000.",
+        prefer_fast=False,
     )
     if res.get("ok") and isinstance(res.get("data"), dict):
         d = res["data"]

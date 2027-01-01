@@ -280,9 +280,37 @@ async function callGeminiImageModel(apiKey, parts, aspectRatio = '1:1', preferHi
   throw apiError(lastError, 502);
 }
 
+async function verifyClaudeKeyZeroCost(claudeKey) {
+  const ck = String(claudeKey || '').trim();
+  if (ck.length < 15) return { configured: false, verified: false, model: '', error: '' };
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/models?limit=25', {
+      headers: { 'x-api-key': ck, 'anthropic-version': '2023-06-01' }
+    });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) {
+      return {
+        configured: true,
+        verified: false,
+        httpStatus: r.status,
+        model: '',
+        error: r.status === 401 || r.status === 403 ? 'Anthropic API key geçersiz (401)' : (j?.error?.message || `HTTP ${r.status}`)
+      };
+    }
+    const ids = (j?.data || []).map(m => String(m?.id || '')).filter(Boolean);
+    const pref = ['claude-sonnet-4-6', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-4-5'].find(c => ids.includes(c))
+      || ids.find(id => id.toLowerCase().includes('claude'))
+      || 'claude-sonnet-4-6';
+    return { configured: true, verified: true, httpStatus: 200, model: pref, error: '' };
+  } catch (err) {
+    return { configured: true, verified: null, httpStatus: 0, model: '', error: err?.message || '' };
+  }
+}
+
 async function handleStatus(req, res) {
   const [apiKey, claudeKey] = await Promise.all([resolveGeminiKey(req), resolveClaudeKey(req)]);
-  const claudeReady = Boolean(claudeKey);
+  const cVer = await verifyClaudeKeyZeroCost(claudeKey);
+  const claudeReady = Boolean(claudeKey) && cVer.verified !== false;
   if (!apiKey) {
     return res.status(200).json({
       ok: true,
@@ -291,6 +319,9 @@ async function handleStatus(req, res) {
       vision_ready: false,
       image_ready: false,
       claude_ready: claudeReady,
+      claude_verified: cVer.verified,
+      claude_model: cVer.model || '',
+      claude_error: cVer.error || '',
       message: 'GEMINI_API_KEY tanımlı değil. Aşağıdan Google AI Studio API anahtarınızı girebilirsiniz.'
     });
   }
@@ -306,6 +337,9 @@ async function handleStatus(req, res) {
         vision_ready: false,
         image_ready: false,
         claude_ready: claudeReady,
+        claude_verified: cVer.verified,
+        claude_model: cVer.model || '',
+        claude_error: cVer.error || '',
         message: j?.error?.message || `Gemini API key kontrolü HTTP ${r.status}`
       });
     }
@@ -320,6 +354,9 @@ async function handleStatus(req, res) {
       vision_ready: hasVision,
       image_ready: hasImg31 || hasImg25,
       claude_ready: claudeReady,
+      claude_verified: cVer.verified,
+      claude_model: cVer.model || '',
+      claude_error: cVer.error || '',
       active_image_model: hasImg31 ? 'gemini-3.1-flash-image-preview' : (hasImg25 ? 'gemini-2.5-flash-image' : ''),
       message: 'Gemini API bağlantısı hazır.'
     });
@@ -331,6 +368,9 @@ async function handleStatus(req, res) {
       vision_ready: false,
       image_ready: false,
       claude_ready: claudeReady,
+      claude_verified: cVer.verified,
+      claude_model: cVer.model || '',
+      claude_error: cVer.error || '',
       message: err?.message || 'Gemini erişim hatası'
     });
   }
@@ -344,6 +384,14 @@ async function handleSaveKey(req, res) {
   const hasC = cIn.length >= 12;
   if (!hasG && !hasC) {
     return res.status(400).json({ ok: false, error: 'Geçerli bir Gemini veya Claude API anahtarı girin.' });
+  }
+
+  let cCheck = { verified: false, model: '', error: '' };
+  if (hasC) {
+    cCheck = await verifyClaudeKeyZeroCost(cIn);
+    if (cCheck.verified === false && (cCheck.httpStatus === 401 || cCheck.httpStatus === 403)) {
+      return res.status(400).json({ ok: false, error: cCheck.error || 'Anthropic API key geçersiz.' });
+    }
   }
 
   const prev = await readSavedSettings();
@@ -368,6 +416,8 @@ async function handleSaveKey(req, res) {
     saved: true,
     gemini_saved: hasG,
     claude_saved: hasC,
+    claude_verified: cCheck.verified,
+    claude_model: cCheck.model || '',
     message: `${savedLabels.join(' ve ')} API anahtarı Modül 9 ayarlarına kaydedildi.`
   });
 }

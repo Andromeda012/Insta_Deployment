@@ -417,6 +417,44 @@ def save_gemini_key(key: str) -> None:
     save_local_keys(gemini_key=key)
 
 
+_CLAUDE_VERIFY_CACHE: dict[str, dict] = {}
+
+
+def verify_claude_key_zero_cost(key: str, force: bool = False) -> dict:
+    """Validate Anthropic key via GET /v1/models ($0 / 0 tokens). Cached 10 min."""
+    ck = (key or "").strip()
+    if len(ck) < 15:
+        return {"ok": False, "verified": False, "model": "", "error": ""}
+    cid = ck[:14] + "_" + ck[-4:]
+    cached = _CLAUDE_VERIFY_CACHE.get(cid)
+    if not force and cached and (time.time() - float(cached.get("ts", 0))) < 600.0:
+        return cached
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/models?limit=30",
+        method="GET",
+        headers={"x-api-key": ck, "anthropic-version": "2023-06-01"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        ids = [str(m.get("id") or "") for m in (data.get("data") or []) if m.get("id")]
+        pref = next((c for c in ("claude-sonnet-4-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-4-5") if c in ids), "")
+        if not pref:
+            pref = next((m for m in ids if "claude" in m.lower()), "claude-sonnet-4-6")
+        res = {"ok": True, "verified": True, "model": pref, "error": "", "ts": time.time()}
+        _CLAUDE_VERIFY_CACHE[cid] = res
+        return res
+    except urllib.error.HTTPError as e:
+        err = f"HTTP {e.code}"
+        if e.code in (401, 403):
+            err = "Anthropic API key geçersiz (401)"
+        res = {"ok": False, "verified": False, "model": "", "error": err, "http_code": e.code, "ts": time.time()}
+        _CLAUDE_VERIFY_CACHE[cid] = res
+        return res
+    except Exception as exc:
+        return {"ok": True, "verified": None, "model": "", "error": str(exc)[:120], "ts": time.time()}
+
+
 def strip_data_url(raw: str):
     s = str(raw or "").strip()
     m = re.match(r"^data:([^;]+);base64,(.+)$", s, flags=re.IGNORECASE | re.DOTALL)
@@ -1269,7 +1307,7 @@ def inspect_agy_cli_local() -> dict:
     return {"agy_ready": True, "agy_installed": True, "agy_logged_in": logged_in, "agy_exe": found_exe, "agy_version": ver or "kurulu"}
 
 
-CATALOG_BRIDGE_VERSION = "2027.01.01-v23"
+CATALOG_BRIDGE_VERSION = "2027.01.01-v24"
 CATALOG_MODEL_EXTS = (".stl", ".glb", ".gltf", ".obj", ".fbx", ".ply")
 CATALOG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -1281,12 +1319,16 @@ def build_catalog_status(req_gemini_key: str = "", req_claude_key: str = ""):
     agy_info = inspect_agy_cli_local()
     effective_gkey = (req_gemini_key or "").strip() or load_saved_gemini_key() or os.environ.get("GEMINI_API_KEY", "").strip()
     effective_ckey = (req_claude_key or "").strip() or load_saved_claude_key() or os.environ.get("ANTHROPIC_API_KEY", "").strip()
-    claude_ready = len(effective_ckey) > 15
+    c_ver = verify_claude_key_zero_cost(effective_ckey) if len(effective_ckey) > 15 else {"verified": False, "model": "", "error": ""}
+    claude_ready = len(effective_ckey) > 15 and (c_ver.get("verified") is not False)
     gemini_info = {
         "bridge_version": CATALOG_BRIDGE_VERSION,
         "gemini_ready": len(effective_gkey) > 10,
         "gemini_model": "gemini-3.1-flash-image-preview",
         "claude_ready": claude_ready,
+        "claude_verified": c_ver.get("verified"),
+        "claude_model": c_ver.get("model") or "claude-sonnet-4-6",
+        "claude_error": c_ver.get("error") or "",
         "claude_mode": "api" if claude_ready else "heuristic",
         "ai_engine_default": "antigravity",
     }
@@ -2121,6 +2163,12 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                 if len(g_in) < 12 and len(c_in) < 12:
                     self.send_json(400, {"ok": False, "error": "En az bir geçerli Gemini veya Claude API anahtarı girin."})
                     return
+                c_check = {"verified": False, "model": "", "error": ""}
+                if len(c_in) >= 12:
+                    c_check = verify_claude_key_zero_cost(c_in, force=True)
+                    if c_check.get("verified") is False and c_check.get("http_code") in (401, 403):
+                        self.send_json(400, {"ok": False, "error": c_check.get("error") or "Anthropic Claude API key geçersiz."})
+                        return
                 save_local_keys(
                     gemini_key=g_in if len(g_in) >= 12 else None,
                     claude_key=c_in if len(c_in) >= 12 else None,
@@ -2130,6 +2178,8 @@ class Module9LocalHandler(BaseHTTPRequestHandler):
                     "saved": True,
                     "gemini_saved": len(g_in) >= 12,
                     "claude_saved": len(c_in) >= 12,
+                    "claude_verified": c_check.get("verified"),
+                    "claude_model": c_check.get("model") or "",
                 })
                 return
 

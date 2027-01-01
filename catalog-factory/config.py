@@ -264,7 +264,8 @@ GEMINI_CONFIG = {
 CLAUDE_QA_CONFIG = {
     "enable": os.environ.get("CATALOG_CLAUDE_QA", "1").strip() != "0",
     "api_key_env": "ANTHROPIC_API_KEY",
-    "model": os.environ.get("CLAUDE_QA_MODEL", "claude-sonnet-4-5-20250929").strip() or "claude-sonnet-4-5-20250929",
+    "model": os.environ.get("CLAUDE_QA_MODEL", "claude-sonnet-4-6").strip() or "claude-sonnet-4-6",
+    "fast_model": os.environ.get("CLAUDE_FAST_MODEL", "claude-haiku-4-5").strip() or "claude-haiku-4-5",
     "max_probe_iters": int(os.environ.get("CLAUDE_MAX_PROBE_ITERS", "3")),
     "probe_samples": int(os.environ.get("CLAUDE_PROBE_SAMPLES", "64")),
     "probe_max_px": int(os.environ.get("CLAUDE_PROBE_MAX_PX", "900")),

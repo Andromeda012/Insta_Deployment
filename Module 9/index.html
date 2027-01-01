@@ -1722,7 +1722,7 @@ async function callModule9Api(action, method = 'GET', bodyObj = null) {
   return json;
 }
 
-function updateKeyStatePills(geminiOk, claudeOk) {
+function updateKeyStatePills(geminiOk, claudeOk, claudeVerified, claudeModel, claudeErr) {
   const gp = document.getElementById('geminiKeyStatePill');
   const cp = document.getElementById('claudeKeyStatePill');
   if (gp) {
@@ -1730,8 +1730,16 @@ function updateKeyStatePills(geminiOk, claudeOk) {
     gp.className = `key-state-pill${geminiOk ? ' ok' : ''}`;
   }
   if (cp) {
-    cp.textContent = claudeOk ? 'Claude: ✓ Kayıtlı' : 'Claude: Girilmedi (Opsiyonel)';
-    cp.className = `key-state-pill${claudeOk ? ' ok' : ''}`;
+    if (claudeVerified === false && claudeErr) {
+      cp.textContent = `Claude: ❌ ${claudeErr}`;
+      cp.className = 'key-state-pill';
+    } else if (claudeOk) {
+      cp.textContent = `Claude: ✓ Bağlı${claudeModel ? ' (' + claudeModel.replace('claude-', '') + ')' : ''}`;
+      cp.className = 'key-state-pill ok';
+    } else {
+      cp.textContent = 'Claude: Girilmedi (Opsiyonel)';
+      cp.className = 'key-state-pill';
+    }
   }
 }
 
@@ -1750,7 +1758,7 @@ window.checkApiStatus = async function () {
     _bridgeSupportsFixMode = _isLocalMode ? Boolean(st.supports_fix_mode) : true;
     const gReady = _isLocalMode ? Boolean(st.vision_ready) : Boolean(st.key_valid || st.key_configured);
     const cReady = Boolean(st.claude_ready);
-    updateKeyStatePills(gReady, cReady);
+    updateKeyStatePills(gReady, cReady, st.claude_verified, st.claude_model, st.claude_error);
     if (_isLocalMode) {
       if (kitBtn) kitBtn.style.display = 'inline-flex';
       if (keyBtn) keyBtn.textContent = '🔑 API Anahtarları';
@@ -4696,7 +4704,7 @@ window.downloadCatalogKitZip = async function () {
   }
 };
 
-const EXPECTED_CATALOG_BRIDGE_VERSION = '2027.01.01-v23';
+const EXPECTED_CATALOG_BRIDGE_VERSION = '2027.01.01-v24';
 const CF_MODEL_EXT_RE = /\.(stl|glb|gltf|obj|fbx|ply|png|jpg|jpeg|webp)$/i;
 const CF_IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const CF_UNSUPPORTED_CAD_RE = /\.(step|stp|igs|iges|dwg|dxf|3ds|skp)$/i;
@@ -5745,8 +5753,10 @@ window.refreshCatalogFactoryStatus = async function () {
           ? '⚠️ Antigravity CLI (<code>agy</code>) oturumu kapalı'
           : `⚡ Antigravity CLI hazır (${m7EscapeAttr(st.agy_version || 'kurulu')})`);
       const cBadge = st.claude_ready
-        ? '🧠 Claude AI: API Hazır (Oto-Işık & Renk Kilidi)'
-        : '🟡 Claude API Key eksik (<a href="#" onclick="toggleKeyDrawer();return false;" style="color:#fcd34d;text-decoration:underline;">🔑 API Anahtarları</a> — sayısal yedek aktif)';
+        ? `🧠 Claude AI: ${st.claude_verified ? 'Doğrulandı (' + m7EscapeAttr(String(st.claude_model || 'sonnet-4-6').replace('claude-', '')) + ') ✓' : 'API Anahtarı Hazır'}`
+        : (st.claude_error
+          ? `❌ Claude: ${m7EscapeAttr(st.claude_error)} (<a href="#" onclick="toggleKeyDrawer();return false;" style="color:#fca5a5;text-decoration:underline;">Düzelt</a>)`
+          : '🟡 Yerel Claude Key eksik (<a href="#" onclick="toggleKeyDrawer();return false;" style="color:#fcd34d;text-decoration:underline;">🔑 API Anahtarları</a> — sayısal yedek aktif)');
       const isBridgeCurrent = st.bridge_version === EXPECTED_CATALOG_BRIDGE_VERSION;
       const vWarn = !isBridgeCurrent
         ? `<div style="margin-top:6px;padding:7px 10px;border-radius:8px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fde68a;font-size:11.5px;">⚠️ Yerel köprü (<code>bridge.py</code>) eski sürümde (${m7EscapeAttr(st.bridge_version || 'eski')}). Güncel şablonlar için köprüyü kapatıp <strong>2_BASLAT_KATALOG_KOPRUSU.bat</strong> dosyasını yeniden çalıştırın.</div>`
