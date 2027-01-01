@@ -5676,6 +5676,19 @@ function renderCatalogPreparedModels(seriesList) {
         const subMeta = isMultiModelBTemplate(tpl)
           ? [sName, swList ? swList.map(sw => sw.color_name).filter(Boolean).slice(0, 4).join(', ') : cName].filter(Boolean).join(' • ')
           : [sName, cName].filter(Boolean).join(' • ');
+        const q = s.qa_summary;
+        let qaHtml = '';
+        if (q) {
+          const qaParts = [];
+          if (q.claude_backend) qaParts.push(`Claude: ${m7EscapeAttr(q.claude_backend)}`);
+          if (q.page1_score != null) qaParts.push(`S1: ${q.page1_score}/100 (dE ${q.page1_de ?? '-'})`);
+          if (q.fidelity_score != null) qaParts.push(`S2 Sadakat: ${q.fidelity_score}/100`);
+          if (q.color_lock_before != null) qaParts.push(`Renk Kilidi: dE ${q.color_lock_before}→${q.color_lock_after}`);
+          const defectWarn = (Array.isArray(q.defects) && q.defects.length)
+            ? `<div style="color:#fcd34d;">⚠️ ${m7EscapeAttr(q.defects.join(' | '))}</div>`
+            : '';
+          qaHtml = `<div style="font-size:10.5px;color:#93c5fd;line-height:1.35;">🧠 ${qaParts.join(' • ')}${defectWarn}</div>`;
+        }
         return `
           <div class="cf-prepared-item">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
@@ -5690,6 +5703,7 @@ function renderCatalogPreparedModels(seriesList) {
                   ${swatchHtml}
                 </div>
                 <div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${subMeta || m7EscapeAttr(s.folder_name)}</div>
+                ${qaHtml}
               </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">

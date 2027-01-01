@@ -414,7 +414,7 @@ def evaluate_probe_batch(
     score = 100.0
 
     # 1. Color Accuracy (max weight)
-    de_thresh = 2.6 if tgt_lab[0] >= 35.0 else 3.2
+    de_thresh = 2.0 if tgt_lab[0] >= 35.0 else 2.8
     if avg_de > de_thresh:
         score -= min(38.0, (avg_de - de_thresh) * 5.2)
         if mean_dL < -2.0:
@@ -543,15 +543,14 @@ def _sample_boxes_lab(
         cab_lab = tuple(float(v) for v in np.median(pts, axis=0))
         return cab_lab, pts
 
-    # Fallback without boxes: sample middle 75% frame near target CIELAB
+    # Fallback without boxes: sample middle 75% frame near target hue/chroma (wide lightness allowance for sunlit doors)
     ry0, ry1 = int(h * 0.10), int(h * 0.90)
     rx0, rx1 = int(w * 0.05), int(w * 0.95)
     sub = img_lab[ry0:ry1, rx0:rx1].reshape(-1, 3)
     ref_vec = np.array(ref_lab, dtype=np.float32)
-    # Weight chroma twice as strongly when matching cabinet paint family
     diff = sub - ref_vec
-    dist = np.sqrt((diff[:, 0] * 0.65) ** 2 + (diff[:, 1] * 1.15) ** 2 + (diff[:, 2] * 1.15) ** 2)
-    near = sub[dist <= 20.0]
+    dist = np.sqrt((diff[:, 0] * 0.45) ** 2 + (diff[:, 1] * 1.25) ** 2 + (diff[:, 2] * 1.25) ** 2)
+    near = sub[dist <= 18.0]
     if len(near) < max(500, int(len(sub) * 0.015)):
         return None, None
     cab_lab = tuple(float(v) for v in np.median(near, axis=0))
@@ -563,7 +562,7 @@ def color_lock_page2_to_page1(
     page1_measured_lab: tuple[float, float, float] | list[float],
     sample_boxes: list[list[float]] | None = None,
     out_path: Path | str | None = None,
-    threshold_de: float = 1.8,
+    threshold_de: float = 1.0,
 ) -> dict[str, Any]:
     """Selectively lock Page 2 cabinet door paint CIELAB to Page 1 measured CIELAB.
 
@@ -604,24 +603,26 @@ def color_lock_page2_to_page1(
     da_raw = a_ref - a2
     db_raw = b_ref - b2
 
-    # Compute smooth cabinet membership weight in CIELAB around (L2, a2, b2)
+    # Wide cabinet lightness envelope while keeping neutral white ceilings/marble/oak strictly clean
     cab_chroma = math.hypot(a2, b2)
-    sigma_c = 13.5 if cab_chroma >= 10.0 else 8.5
-    sigma_l = 26.0 if cab_chroma >= 10.0 else 18.0
+    sigma_c = max(9.0, min(16.0, 8.5 + cab_chroma * 0.22))
+    sigma_l = 24.0 if cab_chroma >= 6.0 else 18.0
 
     dc = np.hypot(img_lab[..., 1] - a2, img_lab[..., 2] - b2)
     dl = np.abs(img_lab[..., 0] - L2)
 
     w_chroma = np.exp(-((dc / sigma_c) ** 2))
     w_lum = np.exp(-((dl / sigma_l) ** 2))
-    # Keep highlights & black appliance cavities pristine
-    w_safe = np.clip((img_lab[..., 0] - 6.0) / 10.0, 0.0, 1.0) * np.clip((98.0 - img_lab[..., 0]) / 6.0, 0.0, 1.0)
+    # Strongly shield bright plaster ceilings & marble highlights unless cabinet paint itself is pure white (L_ref >= 86)
+    hi_ceil = 98.5 if L_ref >= 86.0 else max(91.5, L2 + 6.5)
+    hi_span = 6.5 if L_ref >= 86.0 else 4.5
+    w_safe = np.clip((img_lab[..., 0] - 6.0) / 10.0, 0.0, 1.0) * np.clip((hi_ceil - img_lab[..., 0]) / hi_span, 0.0, 1.0)
     mask_w = (w_chroma * w_lum * w_safe).astype(np.float32)
 
-    # Guarded shift: chroma locks tightly (0.90), lightness conservatively (0.58, capped +-11) so depth stays crisp
-    shift_L = float(np.clip(dL_raw, -11.0, 11.0)) * 0.58
-    shift_a = float(np.clip(da_raw, -22.0, 22.0)) * 0.90
-    shift_b = float(np.clip(db_raw, -22.0, 22.0)) * 0.90
+    # Strong accurate CIELAB lock (sunlight wash-out shifts down/up to match Page 1 richness while preserving 3D shadows)
+    shift_L = float(np.clip(dL_raw, -22.0, 22.0)) * 0.88
+    shift_a = float(np.clip(da_raw, -28.0, 28.0)) * 0.96
+    shift_b = float(np.clip(db_raw, -28.0, 28.0)) * 0.96
 
     shifted_lab = img_lab.copy()
     shifted_lab[..., 0] = np.clip(shifted_lab[..., 0] + mask_w * shift_L, 0.0, 100.0)

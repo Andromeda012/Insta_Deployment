@@ -1168,6 +1168,28 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
         except Exception:
             pass
 
+    qa_summary = None
+    qa_f = out_dir / "qa_report.json"
+    if qa_f.exists():
+        try:
+            qdata = json.loads(qa_f.read_text(encoding="utf-8-sig"))
+            p1m = qdata.get("page1_render_metrics") or {}
+            p2a = qdata.get("page2_audit") or {}
+            cl = qdata.get("page2_color_lock") or {}
+            qa_summary = {
+                "claude_backend": qdata.get("claude_backend") or p2a.get("backend") or "",
+                "page1_score": p1m.get("quality_score"),
+                "page1_de": p1m.get("avg_delta_e_00"),
+                "fidelity_score": p2a.get("fidelity_score"),
+                "defects": p2a.get("defects") or [],
+                "manual_fix": p2a.get("suggested_manual_prompt_fix") or "",
+                "color_lock_applied": bool(cl.get("applied")),
+                "color_lock_before": cl.get("delta_e_before"),
+                "color_lock_after": cl.get("delta_e_after"),
+            }
+        except Exception:
+            qa_summary = None
+
     return {
         "slug": slug,
         "template_type": tpl_type,
@@ -1177,6 +1199,7 @@ def build_catalog_series_urls(factory_dir: Path, folder_name: str, slug_override
         "color_hex": color_hex,
         "item_swatches": item_swatches,
         "updated_ts": updated_ts,
+        "qa_summary": qa_summary,
         "studio_url": rel_url("studio_doors.png"),
         "precomp_url": rel_url("kitchen_precomp.png"),
         "kitchen_url": rel_url("kitchen_scene.png"),

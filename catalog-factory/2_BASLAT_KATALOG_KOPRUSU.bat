@@ -73,7 +73,12 @@ if exist "%TEMP%\m9_bridge_sync.py" (
   del /Q "%TEMP%\m9_bridge_sync.py" >nul 2>&1
 )
 
-if not exist "%FACTORY_DIR%..\.git" (
+if exist "%FACTORY_DIR%..\.git" (
+  echo       Git reposu algilandi; son guncellemeler cekiliyor ^(git pull^)...
+  pushd "%FACTORY_DIR%.." >nul
+  git pull --ff-only >nul 2>&1
+  popd >nul
+) else (
   for %%F in (
     "2_URET_KATALOG_PDF.bat"
     "config.py"

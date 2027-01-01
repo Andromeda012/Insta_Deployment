@@ -750,6 +750,11 @@ def main() -> int:
                     f"dE_once={color_lock_res.get('delta_e_before')} -> dE_sonra={color_lock_res.get('delta_e_after')} "
                     f"({color_lock_res.get('reason', '')})"
                 )
+                if color_lock_res.get("applied") and kitchen_print_png.exists():
+                    try:
+                        kitchen_print_png.unlink(missing_ok=True)
+                    except Exception:
+                        pass
 
             qa_report = {
                 "model_code": meta.get("model_code"),
