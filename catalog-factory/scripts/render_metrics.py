@@ -858,21 +858,22 @@ def color_lock_page2_to_page1(
     w_safe = np.clip((img_lab[..., 0] - 6.0) / 10.0, 0.0, 1.0) * np.clip((hi_ceil - img_lab[..., 0]) / hi_span, 0.0, 1.0)
     if has_neutral_shield:
         pix_chroma = np.hypot(img_lab[..., 1], img_lab[..., 2])
-        min_wall_c = max(1.9, min(3.4, ref_chroma * 0.32))
-        c_ramp = max(2.0, min(4.6, max(cab_chroma, ref_chroma * 0.5) * 0.52))
-        # Notr beyaz/acik gri duvarlar, tavanlar ve gri mermer damarlari renk sizmasina karsi tamamen korunur
-        wall_threshold_L = 76.0 if L_ref < 82.0 else 86.0
+        min_wall_c = max(2.2, min(6.8, ref_chroma * 0.46))
+        c_ramp = max(1.8, min(3.8, eff_chroma * 0.30))
+        # Notr beyaz/acik gri/krem duvarlar, tavanlar ve gri mermer damarlari renk sizmasina karsi tamamen korunur
+        wall_threshold_L = 74.0 if L_ref < 82.0 else 80.0
         neutral_white_shield = np.where(
             img_lab[..., 0] >= wall_threshold_L,
             np.clip((pix_chroma - min_wall_c) / c_ramp, 0.0, 1.0),
             1.0,
         )
         w_safe = w_safe * neutral_white_shield
-    if L_ref < 91.5:
+    if L_ref < 92.0:
         # Saf beyaz tavan/isik alanlari asla kapak boyasi almaz
-        ceiling_cap = np.clip((94.8 - img_lab[..., 0]) / 2.4, 0.0, 1.0)
+        ceiling_cap = np.clip((94.4 - img_lab[..., 0]) / 2.2, 0.0, 1.0)
         w_safe = w_safe * ceiling_cap
     mask_w = (w_chroma * w_lum * w_safe).astype(np.float32)
+    mask_w = np.where(mask_w < 0.14, 0.0, mask_w).astype(np.float32)
 
     cab_px_mask = mask_w >= 0.48
     if int(np.count_nonzero(cab_px_mask)) >= 200:
@@ -920,10 +921,13 @@ def color_lock_page2_to_page1(
         gain_L = np.where(dL_env < 0.0, 0.97, 0.78).astype(np.float32)
         local_shift_L = np.clip(dL_env * gain_L, -22.0, 22.0)
 
-        # Restore groove shadow micro-contrast where side-window glare washed out negative detail
+        # Restore groove shadow micro-contrast cleanly with deadband so smooth paint texture never gets grainy
         over_amt = np.clip((L_env - L_ref) / 3.6, 0.0, 1.0)
-        base_groove_boost = 0.28 if ref_chroma <= 15.0 else 0.10
-        detail_gain = np.where(L_detail < -0.15, 1.0 + base_groove_boost + 0.55 * over_amt, 1.0).astype(np.float32)
+        base_groove_boost = 0.20 if ref_chroma <= 15.0 else 0.10
+        neg_d = np.maximum(0.0, -L_detail)
+        t_gate = np.clip((neg_d - 0.85) / 1.50, 0.0, 1.0)
+        smooth_g = t_gate * t_gate * (3.0 - 2.0 * t_gate)
+        detail_gain = (1.0 + (base_groove_boost + 0.40 * over_amt) * smooth_g).astype(np.float32)
         L_target = L_env + local_shift_L + L_detail * detail_gain
 
         # Soft cap remaining hot glare above L_ref + 1.1

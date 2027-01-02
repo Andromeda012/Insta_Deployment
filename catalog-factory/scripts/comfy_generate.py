@@ -218,7 +218,7 @@ def _inspect_color_match_nodes(object_info: dict) -> dict | None:
         if method_key:
             choices, default_val = _extract_input_choices(all_keys[method_key])
             low_map = {c.lower(): c for c in choices}
-            for pref in ("hm-mkl-hm", "hm", "mkl", "reinhard", "mvgd"):
+            for pref in ("mkl", "reinhard", "hm-mkl-hm", "hm", "mvgd"):
                 if pref in low_map:
                     method_val = low_map[pref]
                     break
@@ -276,7 +276,7 @@ def attach_hex_color_match_nodes(
     nid_blend = str(node_base_id + 2)
     nid_comp = str(node_base_id + 3)
 
-    eff_s = max(0.15, min(0.45, float(strength if strength is not None else 0.35)))
+    eff_s = max(0.08, min(0.22, float(strength if strength is not None else 0.15)))
     cm_inputs: dict = {
         cm["ref_key"]: [nid_swatch, 0],
         cm["tgt_key"]: target_img_ref,
@@ -377,6 +377,7 @@ def apply_hex_swatch_color_match_to_image(
             if m_pil.size != (w, h):
                 m_pil = m_pil.resize((w, h), Image.Resampling.BILINEAR)
             mask_w = (np.asarray(m_pil, dtype=np.float32) / 255.0).clip(0.0, 1.0)
+            mask_w = np.where(mask_w < 0.12, 0.0, mask_w).astype(np.float32)
             core_sel = mask_w >= 0.65
             if int(np.count_nonzero(core_sel)) < 60:
                 return image_pil, {"applied": False, "reason": "empty_mask"}
@@ -391,6 +392,15 @@ def apply_hex_swatch_color_match_to_image(
             med_a = float(np.median(core_pts[:, 1]))
             med_b = float(np.median(core_pts[:, 2]))
             de_before = delta_e_2000(swatch_lab, (med_L, med_a, med_b))
+            p95_L = float(np.percentile(core_pts[:, 0], 95))
+            if de_before <= 0.65 and p95_L <= min(94.2, swatch_lab[0] + 2.2):
+                return image_pil, {
+                    "applied": False,
+                    "reason": "already_matched",
+                    "swatch_lab": [round(v, 2) for v in swatch_lab],
+                    "delta_e_before": round(de_before, 3),
+                    "delta_e_after": round(de_before, 3),
+                }
 
             L_env, a_env, b_env = _smooth_masked_lab_envelope(img_lab, mask_w, (med_L, med_a, med_b))
             L_detail = img_lab[..., 0] - L_env
@@ -418,6 +428,7 @@ def apply_hex_swatch_color_match_to_image(
             out_lab[..., 2] = np.clip(img_lab[..., 2] * (1.0 - eff_mask) + b_tgt * eff_mask, -120.0, 120.0)
 
             out_rgb = lab_to_srgb_array(out_lab)
+            out_rgb = np.where((mask_w <= 0.008)[..., None], rgb_arr, out_rgb)
             after_pts = out_lab[core_sel]
             if swatch_lab[0] > 35.0 and int(np.count_nonzero(after_pts[:, 0] >= max(24.0, swatch_lab[0] * 0.42))) >= 40:
                 after_pts = after_pts[after_pts[:, 0] >= max(24.0, swatch_lab[0] * 0.42)]
@@ -513,8 +524,8 @@ def build_cabinet_segmentation_mask(
     anc_chroma = math.hypot(a_anc, b_anc)
     eff_chroma = max(ref_chroma, anc_chroma)
 
-    sigma_c = max(8.8, min(14.0, 8.2 + eff_chroma * 0.24))
-    sigma_l = 21.0 if L_ref >= 72.0 else 22.0
+    sigma_c = max(5.6, min(9.2, 4.8 + eff_chroma * 0.22))
+    sigma_l = 18.0 if L_ref >= 72.0 else 20.0
 
     dc = np.hypot(img_lab[..., 1] - a_anc, img_lab[..., 2] - b_anc)
     if L_ref >= 74.0 and ref_chroma >= 4.5:
@@ -522,28 +533,30 @@ def build_cabinet_segmentation_mask(
         uy = b_ref / ref_chroma
         proj = img_lab[..., 1] * ux + img_lab[..., 2] * uy
         perp = np.abs(img_lab[..., 1] * uy - img_lab[..., 2] * ux)
-        in_glare_cone = (img_lab[..., 0] >= L_ref - 3.5) & (proj >= max(2.0, ref_chroma * 0.24)) & (proj <= ref_chroma * 1.25)
-        dc_radial = np.hypot(perp * 1.6, np.maximum(0.0, proj - ref_chroma * 1.12))
+        in_glare_cone = (img_lab[..., 0] >= L_ref - 3.5) & (proj >= max(2.8, ref_chroma * 0.38)) & (proj <= ref_chroma * 1.25)
+        dc_radial = np.hypot(perp * 1.75, np.maximum(0.0, proj - ref_chroma * 1.10))
         dc = np.where(in_glare_cone, np.minimum(dc, dc_radial), dc)
 
     dl = np.abs(img_lab[..., 0] - L_anc)
     w_col = np.exp(-((dc / sigma_c) ** 2)) * np.exp(-((dl / sigma_l) ** 2))
 
-    # Notr duvar, tavan ve acik mermer kalkanlari
+    # Notr beyaz, krem siva duvar, tavan ve acik mermer kalkanlari (duvarlarda kumlanma/leke olusumunu onler)
     pix_chroma = np.hypot(img_lab[..., 1], img_lab[..., 2])
     if ref_chroma >= 4.2:
-        min_c = max(2.0, min(3.4, ref_chroma * 0.34))
-        c_ramp = max(2.0, min(4.5, eff_chroma * 0.50))
-        wall_L = 76.0 if L_ref < 82.0 else 86.0
+        min_c = max(2.2, min(6.8, ref_chroma * 0.46))
+        c_ramp = max(1.8, min(3.8, eff_chroma * 0.30))
+        wall_L = 74.0 if L_ref < 82.0 else 80.0
         neutral_shield = np.where(img_lab[..., 0] >= wall_L, np.clip((pix_chroma - min_c) / c_ramp, 0.0, 1.0), 1.0)
         w_col = w_col * neutral_shield
-    if L_ref < 91.5:
-        w_col = w_col * np.clip((94.6 - img_lab[..., 0]) / 2.2, 0.0, 1.0)
+    if L_ref < 92.0:
+        w_col = w_col * np.clip((94.4 - img_lab[..., 0]) / 2.2, 0.0, 1.0)
 
+    # Zayif kenar/siva gurultulerini maske disinda tut
+    w_col = np.where(w_col < 0.16, 0.0, w_col)
     raw_u8 = np.clip(w_col * 255.0, 0.0, 255.0).astype(np.uint8)
     mask_im = Image.fromarray(raw_u8, mode="L")
-    # Kucuk duvar/mermer gurultulerini temizle ve kapak kenarlarini yumusak tut
-    mask_im = mask_im.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(1.6))
+    # Siva/duvar noktasal gurultulerini acma (opening) filtresi ile temizle, kapak kenarlarini yumusak tut
+    mask_im = mask_im.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1.4))
     return mask_im
 
 
@@ -553,9 +566,11 @@ def apply_masked_local_groove_contrast(
     target_hex: str = "",
     strength: float | None = None,
 ) -> tuple[Image.Image, dict]:
-    """Acik/pastel kapaklarda yalnizca maske icindeki CNC derz ve oyuk derinligini belirginlestirir.
+    """Acik/pastel kapaklarda yalnizca maske icindeki derin CNC derzlerini kumlanma olmadan netlestirir.
 
-    Kapagin genel boya rengini (ortalama L*a*b*) ve maske disindaki duvar/tavan/mermeri hic degistirmez.
+    32-bit kayan nokta (float32) taban haritasi ve puruz deadband egri gecisi kullanir:
+    duz boya yuzeylerindeki mikro-dokuya/kuma (%0 kumlanma) ve duvarlara dokunmaz, yalnizca gercek
+    derin derz golgelerini yumusakca belirginlestirir.
     """
     if target_hex and not is_light_color(target_hex):
         return image_pil, {"applied": False, "reason": "not_light_color"}
@@ -563,8 +578,8 @@ def apply_masked_local_groove_contrast(
     eff_s = max(
         0.0,
         min(
-            0.85,
-            float(strength if strength is not None else LIGHT_COLOR_CONFIG.get("comfy_local_contrast_strength", 0.38)),
+            0.55,
+            float(strength if strength is not None else LIGHT_COLOR_CONFIG.get("comfy_local_contrast_strength", 0.22)),
         ),
     )
     if eff_s <= 0.02:
@@ -587,6 +602,7 @@ def apply_masked_local_groove_contrast(
         m_pil = m_pil.resize((w, h), Image.Resampling.BILINEAR)
 
     mask_w = (np.asarray(m_pil, dtype=np.float32) / 255.0).clip(0.0, 1.0)
+    mask_w = np.where(mask_w < 0.10, 0.0, mask_w).astype(np.float32)
     core_sel = mask_w >= 0.50
     if int(np.count_nonzero(core_sel)) < 80:
         return image_pil, {"applied": False, "reason": "empty_mask"}
@@ -595,44 +611,54 @@ def apply_masked_local_groove_contrast(
     img_lab = srgb_to_lab_array(rgb_arr)
     L_orig = img_lab[..., 0].astype(np.float32)
 
-    # Mekansal alt-frekans taban haritasi (yuzey golgesini bozmadan sadece yerel oyuk/kordon detayi cikarir)
-    l_u8 = np.clip(L_orig * 2.55, 0.0, 255.0).astype(np.uint8)
-    radius_px = max(4.0, min(28.0, min(w, h) * 0.011))
-    l_blur_u8 = np.asarray(Image.fromarray(l_u8, mode="L").filter(ImageFilter.GaussianBlur(radius=radius_px)), dtype=np.float32)
-    L_base = l_blur_u8 / 2.55
+    # Saf 32-bit float alt-frekans taban haritasi (8-bit kuantizasyon banding ve cizirtiyi %100 onler)
+    ds = max(4.0, min(14.0, min(w, h) / 110.0))
+    bw = max(16, int(round(w / ds)))
+    bh = max(16, int(round(h / ds)))
+    l_small = np.asarray(Image.fromarray(L_orig, mode="F").resize((bw, bh), Image.Resampling.BILINEAR), dtype=np.float32)
+    for _ in range(3):
+        p = np.pad(l_small, 1, mode="edge")
+        l_small = (
+            p[:-2, :-2] + p[:-2, 1:-1] + p[:-2, 2:]
+            + p[1:-1, :-2] + p[1:-1, 1:-1] + p[1:-1, 2:]
+            + p[2:, :-2] + p[2:, 1:-1] + p[2:, 2:]
+        ) / 9.0
+    L_base = np.asarray(Image.fromarray(l_small, mode="F").resize((w, h), Image.Resampling.BICUBIC), dtype=np.float32)
     L_detail = L_orig - L_base
 
-    # Derz/oyuk (negatif L_detail) golgesini derinlestir; kenar vurgu patlamasini engelle
-    neg_gain = 1.0 + 1.45 * eff_s
-    pos_gain = 1.0 + 0.45 * eff_s
-    L_detail_enh = np.where(L_detail < -0.25, L_detail * neg_gain, L_detail * pos_gain)
-    L_enh = L_base + np.clip(L_detail_enh, -20.0, 12.0)
+    # Yumusak deadband (coring): mikro-noise/doku (|L_detail| <= 0.85 L*) 1.0x korunur,
+    # yalniz gercek derin CNC derzleri puruzsuz C1 egriyle belirginlestirilir (kumlanma uretmez)
+    neg_depth = np.maximum(0.0, -L_detail)
+    t_ramp = np.clip((neg_depth - 0.85) / 1.40, 0.0, 1.0)
+    smooth_gate = t_ramp * t_ramp * (3.0 - 2.0 * t_ramp)
+    groove_gain = 1.0 + (0.95 * eff_s) * smooth_gate
+    L_enh = L_base + np.clip(L_detail * groove_gain, -18.0, 12.0)
 
-    # Genel kapak rengini/parlakligini kilitle: duz yuzey ortanca kaymasini sifirla
-    flat_core = core_sel & (np.abs(L_detail) <= 2.2) & (L_orig >= 24.0)
+    # Genel kapak rengini/parlakligini kilitle: yalniz duz yuzey (smooth_gate==0) piksellerini koru
+    flat_core = core_sel & (smooth_gate <= 0.01) & (L_orig >= 24.0)
     if int(np.count_nonzero(flat_core)) >= 40:
         mean_drift = float(np.median(L_enh[flat_core] - L_orig[flat_core]))
         L_enh = L_enh - mean_drift
 
-    # Beyaz patlama tavani & siyah kulp korumasi
     target_l = float(hex_to_lab(target_hex)[0]) if target_hex else float(np.median(L_orig[core_sel]))
     L_cap = min(94.8, target_l + 3.2) if target_l >= 70.0 else 95.5
     L_enh = np.where(L_enh > L_cap, L_cap + (L_enh - L_cap) * 0.25, L_enh)
     L_enh = np.clip(L_enh, 0.0, 100.0)
 
-    # Koyu kulp/golge icini ezme; yalniz maske ici uygula
+    # Koyu kulp/golge icini ezme; yalniz maske ve derin derz icinde uygula (duz yuzeyde 0 mudahale -> 0 kumlanma)
     hw_guard = np.clip((L_orig - 14.0) / 14.0, 0.20, 1.0)
-    eff_mask = (mask_w * hw_guard).astype(np.float32)
+    eff_mask = (mask_w * hw_guard * smooth_gate).astype(np.float32)
 
+    preserve_2d = (mask_w <= 0.008) | (smooth_gate <= 0.001)
     out_lab = img_lab.copy()
-    out_lab[..., 0] = np.clip(L_orig * (1.0 - eff_mask) + L_enh * eff_mask, 0.0, 100.0)
-    # Maske disindaki piksel degerlerini bit-duzeyinde koru
+    L_final = np.where(preserve_2d, L_orig, np.clip(L_orig * (1.0 - eff_mask) + L_enh * eff_mask, 0.0, 100.0))
+    out_lab[..., 0] = L_final
+    # Maske disindaki VE duz panel piksellerini bit-duzeyinde koru
     out_rgb = lab_to_srgb_array(out_lab)
-    raw_hard_mask = (mask_w <= 0.008)[..., None]
-    out_rgb = np.where(raw_hard_mask, rgb_arr, out_rgb)
+    out_rgb = np.where(preserve_2d[..., None], rgb_arr, out_rgb)
 
-    groove_before = float(np.percentile(L_orig[core_sel], 92) - np.percentile(L_orig[core_sel], 8))
-    groove_after = float(np.percentile(out_lab[..., 0][core_sel], 92) - np.percentile(out_lab[..., 0][core_sel], 8))
+    groove_before = float(np.percentile(L_orig[core_sel], 96) - np.percentile(L_orig[core_sel], 3))
+    groove_after = float(np.percentile(L_final[core_sel], 96) - np.percentile(L_final[core_sel], 3))
 
     out_pil = Image.fromarray(out_rgb, mode="RGB")
     if is_rgba and alpha_orig is not None:
@@ -2231,7 +2257,7 @@ def build_comfy_print_upscale_workflow(
     last_img_ref: list = ["10", 0]
 
     def _wire_mask_color_match(img_ref: list) -> list:
-        if not (mask_img_name and "ImageToMask" in object_info):
+        if not (mask_img_name and cm_active and swatch_img_name and "ImageToMask" in object_info):
             return img_ref
         mask_chan_choices = extract_node_choices(object_info, "ImageToMask", "channel")
         mask_chan = "red" if ("red" in mask_chan_choices or not mask_chan_choices) else mask_chan_choices[0]
@@ -2243,55 +2269,27 @@ def build_comfy_print_upscale_workflow(
         if not i2m_ok:
             return img_ref
 
-        cur_ref: list = img_ref
-        wired_mask = False
+        # Yalnizca yumusak ColorMatch uygula; ust uste binen ekstra ImageSharpen dugumu (75) kumlanmaya yol actigi icin kaldirildi
+        wf["68"] = {"class_type": "LoadImage", "inputs": {"image": mask_img_name}}
+        wf["69"] = {"class_type": "ImageToMask", "inputs": i2m_inputs}
+        cm_strength = 0.14 if light_mode else 0.20
+        after_cm = attach_hex_color_match_nodes(
+            wf,
+            object_info,
+            target_img_ref=img_ref,
+            swatch_img_name=swatch_img_name,
+            mask_ref=["69", 0],
+            strength=cm_strength,
+            node_base_id=70,
+        )
+        if after_cm != img_ref:
+            return after_cm
+        wf.pop("68", None)
+        wf.pop("69", None)
+        return img_ref
 
-        if light_mode and has_sharpen and "ImageCompositeMasked" in object_info:
-            sharp_inputs, sharp_ok = _populate_node_required_defaults(
-                "ImageSharpen",
-                {"image": cur_ref, "sharpen_radius": 3, "sigma": 1.65, "alpha": 0.34},
-                object_info,
-            )
-            comp_inputs, comp_ok = _populate_node_required_defaults(
-                "ImageCompositeMasked",
-                {
-                    "destination": cur_ref,
-                    "source": ["75", 0],
-                    "x": 0,
-                    "y": 0,
-                    "resize_source": True,
-                    "mask": ["69", 0],
-                },
-                object_info,
-            )
-            if sharp_ok and comp_ok:
-                wf["68"] = {"class_type": "LoadImage", "inputs": {"image": mask_img_name}}
-                wf["69"] = {"class_type": "ImageToMask", "inputs": i2m_inputs}
-                wf["75"] = {"class_type": "ImageSharpen", "inputs": sharp_inputs}
-                wf["76"] = {"class_type": "ImageCompositeMasked", "inputs": comp_inputs}
-                cur_ref = ["76", 0]
-                wired_mask = True
-
-        if cm_active and swatch_img_name:
-            if not wired_mask:
-                wf["68"] = {"class_type": "LoadImage", "inputs": {"image": mask_img_name}}
-                wf["69"] = {"class_type": "ImageToMask", "inputs": i2m_inputs}
-            after_cm = attach_hex_color_match_nodes(
-                wf,
-                object_info,
-                target_img_ref=cur_ref,
-                swatch_img_name=swatch_img_name,
-                mask_ref=["69", 0],
-                strength=0.35,
-                node_base_id=70,
-            )
-            if after_cm != cur_ref:
-                cur_ref = after_cm
-                wired_mask = True
-            elif not wired_mask:
-                wf.pop("68", None)
-                wf.pop("69", None)
-        return cur_ref
+    sharp_alpha = 0.10 if light_mode else 0.22
+    sharp_sigma = 0.45 if light_mode else 0.55
 
     if up_info is not None:
         wf["20"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": up_info["upscale_model"]}}
@@ -2312,7 +2310,7 @@ def build_comfy_print_upscale_workflow(
         if has_sharpen:
             wf["23"] = {
                 "class_type": "ImageSharpen",
-                "inputs": {"image": last_img_ref, "sharpen_radius": 1, "sigma": 0.55, "alpha": 0.22},
+                "inputs": {"image": last_img_ref, "sharpen_radius": 1, "sigma": sharp_sigma, "alpha": sharp_alpha},
             }
             last_img_ref = ["23", 0]
         last_img_ref = _wire_mask_color_match(last_img_ref)
@@ -2353,7 +2351,7 @@ def build_comfy_print_upscale_workflow(
         if has_sharpen:
             wf["56"] = {
                 "class_type": "ImageSharpen",
-                "inputs": {"image": tail_ref, "sharpen_radius": 1, "sigma": 0.60, "alpha": 0.25},
+                "inputs": {"image": tail_ref, "sharpen_radius": 1, "sigma": sharp_sigma, "alpha": sharp_alpha},
             }
             tail_ref = ["56", 0]
         tail_ref = _wire_mask_color_match(tail_ref)
@@ -2369,7 +2367,7 @@ def build_comfy_print_upscale_workflow(
         if has_sharpen:
             wf["23"] = {
                 "class_type": "ImageSharpen",
-                "inputs": {"image": last_img_ref, "sharpen_radius": 1, "sigma": 0.62, "alpha": 0.26},
+                "inputs": {"image": last_img_ref, "sharpen_radius": 1, "sigma": sharp_sigma, "alpha": sharp_alpha},
             }
             last_img_ref = ["23", 0]
         last_img_ref = _wire_mask_color_match(last_img_ref)

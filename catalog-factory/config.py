@@ -254,7 +254,7 @@ LIGHT_COLOR_CONFIG = {
     "raking_key_azimuth_deg": float(os.environ.get("BLENDER_LIGHT_KEY_AZIMUTH_DEG", "36.0")),
     "raking_key_elevation_deg": float(os.environ.get("BLENDER_LIGHT_KEY_ELEVATION_DEG", "22.0")),
     "exposure_offset": float(os.environ.get("BLENDER_LIGHT_EXPOSURE_OFFSET", "-0.38")),
-    "comfy_local_contrast_strength": float(os.environ.get("COMFY_LIGHT_LOCAL_CONTRAST", "0.38")),
+    "comfy_local_contrast_strength": float(os.environ.get("COMFY_LIGHT_LOCAL_CONTRAST", "0.22")),
 }
 
 # Varsayılan sahne üretim motoru ('antigravity' | 'comfy' | 'gemini')
