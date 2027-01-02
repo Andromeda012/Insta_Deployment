@@ -1429,7 +1429,7 @@ def start_catalog_job(
     script_path = factory_dir / "run_catalog_pipeline.py"
 
     resolved_samples = int(samples) if samples and int(samples) > 0 else (128 if skip_comfy else 512)
-    cmd = [py_exe, str(script_path), "--ai-engine", ai_engine or "antigravity", "--samples", str(resolved_samples)]
+    cmd = [py_exe, str(script_path), "--ai-engine", ai_engine or "antigravity", "--samples", str(resolved_samples), "--comfy-url", COMFY_BASE]
     if target_series:
         cmd.extend(["--series", target_series])
     if blender_exe:
@@ -1466,6 +1466,7 @@ def start_catalog_job(
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
+        env["COMFY_URL"] = COMFY_BASE
         if blender_exe:
             env["BLENDER_EXE"] = blender_exe
         if effective_key:
@@ -1792,6 +1793,7 @@ def start_catalog_merge_job(
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
+        env["COMFY_URL"] = COMFY_BASE
         try:
             chk = subprocess.run([py_exe, "-c", "import pypdf"], capture_output=True, text=True, env=env, timeout=15)
             if chk.returncode != 0:

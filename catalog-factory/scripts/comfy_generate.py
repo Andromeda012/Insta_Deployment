@@ -77,8 +77,129 @@ def generate_hex_swatch_image(
     return swatch_im, saved_path
 
 
+def _extract_input_choices(spec: Any) -> tuple[list[str], Any]:
+    """ComfyUI legacy ([[choices], meta]) ve V3 (['COMBO', {'options': [...]}]) şema seçeneklerini okur."""
+    if not isinstance(spec, list) or not spec:
+        return [], None
+    first = spec[0]
+    meta = spec[1] if len(spec) > 1 and isinstance(spec[1], dict) else {}
+    if isinstance(first, list):
+        return [str(x) for x in first], meta.get("default")
+    if isinstance(first, str) and first.upper() == "COMBO":
+        opts = meta.get("options") if isinstance(meta.get("options"), list) else []
+        return [str(x) for x in opts], meta.get("default")
+    return [], meta.get("default")
+
+
+def _sanitize_comfy_upload_name(dest_name: str, fallback: str = "upload.png") -> str:
+    raw = Path(str(dest_name or fallback)).name
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(raw).stem)
+    stem = re.sub(r"_+", "_", stem).strip("._-") or "upload"
+    ext = Path(raw).suffix.lower()
+    if ext not in {".png", ".jpg", ".jpeg", ".webp"}:
+        ext = ".png"
+    return f"{stem[:96]}{ext}"
+
+
+def _populate_node_required_defaults(
+    node_type: str,
+    base_inputs: dict,
+    object_info: dict,
+    hint_strength: float | None = None,
+) -> tuple[dict, bool]:
+    """ComfyUI object_info şemasına göre tüm zorunlu girişleri doldurur ve sayısal/COMBO sınırlarını doğrular."""
+    spec = object_info.get(node_type)
+    if spec is None:
+        return dict(base_inputs), False
+    if not isinstance(spec, dict):
+        return dict(base_inputs), True
+
+    inp = spec.get("input") or {}
+    req = inp.get("required") or {}
+    opt = inp.get("optional") or {}
+    all_specs = {**req, **opt}
+    out = dict(base_inputs)
+
+    resource_types = {
+        "IMAGE", "MASK", "LATENT", "MODEL", "CLIP", "VAE", "CONDITIONING",
+        "CONTROL_NET", "UPSCALE_MODEL", "STYLE_MODEL", "CLIP_VISION",
+    }
+
+    def _coerce_scalar(val: Any, fspec: Any) -> Any:
+        if isinstance(val, list):
+            return val
+        choices, default_val = _extract_input_choices(fspec)
+        if choices:
+            sval = str(val)
+            if sval in choices:
+                return sval
+            low_map = {c.lower(): c for c in choices}
+            if sval.lower() in low_map:
+                return low_map[sval.lower()]
+            if default_val is not None and str(default_val) in choices:
+                return str(default_val)
+            return choices[0]
+        if not (isinstance(fspec, list) and fspec and isinstance(fspec[0], str)):
+            return val
+        ftype = fspec[0].upper()
+        meta = fspec[1] if len(fspec) > 1 and isinstance(fspec[1], dict) else {}
+        if ftype == "BOOLEAN":
+            return bool(val)
+        if ftype == "STRING":
+            return str(val)
+        if ftype in {"INT", "FLOAT"}:
+            try:
+                num = float(val)
+            except Exception:
+                num = float(meta.get("default", 0))
+            if "min" in meta and meta["min"] is not None:
+                num = max(float(meta["min"]), num)
+            if "max" in meta and meta["max"] is not None:
+                num = min(float(meta["max"]), num)
+            if ftype == "INT":
+                return int(round(num))
+            return round(num, 4)
+        return val
+
+    for rk, rspec in req.items():
+        if rk in out and out[rk] is not None:
+            out[rk] = _coerce_scalar(out[rk], rspec)
+            continue
+        choices, default_val = _extract_input_choices(rspec)
+        if choices:
+            if default_val is not None and str(default_val) in choices:
+                out[rk] = str(default_val)
+            else:
+                out[rk] = choices[0]
+            continue
+        if isinstance(rspec, list) and rspec and isinstance(rspec[0], str):
+            rtype = rspec[0].upper()
+            meta = rspec[1] if len(rspec) > 1 and isinstance(rspec[1], dict) else {}
+            if rtype in resource_types:
+                return out, False
+            if rk in {"strength", "factor", "weight", "blend", "blend_factor", "opacity", "alpha", "mult"} and rtype in {"INT", "FLOAT"} and hint_strength is not None:
+                rmax = float(meta.get("max", 1.0)) if meta.get("max") is not None else 1.0
+                cand = float(hint_strength) * 100.0 if (rtype == "INT" and rmax > 2.0) else float(hint_strength)
+                out[rk] = _coerce_scalar(cand, rspec)
+            elif "default" in meta and meta["default"] is not None:
+                out[rk] = _coerce_scalar(meta["default"], rspec)
+            elif rtype == "BOOLEAN":
+                out[rk] = False
+            elif rtype == "STRING":
+                out[rk] = ""
+            elif rtype in {"INT", "FLOAT"}:
+                out[rk] = _coerce_scalar(meta.get("min", 0), rspec)
+            else:
+                return out, False
+
+    for k in list(out.keys()):
+        if k in all_specs and out[k] is not None:
+            out[k] = _coerce_scalar(out[k], all_specs[k])
+    return out, True
+
+
 def _inspect_color_match_nodes(object_info: dict) -> dict | None:
-    """ComfyUI içinde kurulu Color Match / Histogram Matching düğümünü algılar."""
+    """ComfyUI içinde kurulu Color Match / Histogram Matching düğümünü algılar (legacy + V3 COMBO uyumlu)."""
     candidates = ("ColorMatch", "ImageHistogramMatch", "HistogramMatch", "ColorTransfer", "ImageColorMatch")
     for cname in candidates:
         spec = object_info.get(cname)
@@ -89,20 +210,28 @@ def _inspect_color_match_nodes(object_info: dict) -> dict | None:
         opt = inp.get("optional") or {}
         all_keys = {**req, **opt}
         ref_key = next((k for k in ("image_ref", "ref_image", "reference", "source", "color_ref") if k in all_keys), "")
-        tgt_key = next((k for k in ("image_target", "target_image", "image", "destination") if k in all_keys), "")
+        tgt_key = next((k for k in ("image_target", "target_image", "target", "image", "destination") if k in all_keys), "")
         if not (ref_key and tgt_key):
             continue
         method_key = "method" if "method" in all_keys else ("mode" if "mode" in all_keys else "")
         method_val = None
         if method_key:
-            m_spec = all_keys[method_key]
-            choices = m_spec[0] if isinstance(m_spec, list) and m_spec and isinstance(m_spec[0], list) else []
+            choices, default_val = _extract_input_choices(all_keys[method_key])
+            low_map = {c.lower(): c for c in choices}
             for pref in ("hm-mkl-hm", "hm", "mkl", "reinhard", "mvgd"):
-                if pref in choices:
-                    method_val = pref
+                if pref in low_map:
+                    method_val = low_map[pref]
                     break
             if method_val is None and choices:
-                method_val = choices[0]
+                method_val = str(default_val) if (default_val is not None and str(default_val) in choices) else choices[0]
+
+        probe_inputs: dict = {ref_key: ["0", 0], tgt_key: ["0", 0]}
+        if method_key and method_val is not None:
+            probe_inputs[method_key] = method_val
+        _, req_ok = _populate_node_required_defaults(cname, probe_inputs, object_info, hint_strength=0.35)
+        if not req_ok:
+            continue
+
         return {
             "node_type": cname,
             "ref_key": ref_key,
@@ -138,7 +267,7 @@ def attach_hex_color_match_nodes(
         return target_img_ref
 
     # Düz 0-varyanslı swatch doğrudan maskesiz uygulanırsa tüm sahnenin mermer/duvarını kaydırır;
-    # yalnızca maske varsa veya ColorMatch güvenli güçte kullanılabiliyorsa grafik içine ekle.
+    # yalnızca maske varsa ve ImageCompositeMasked destekliyorsa grafik içine ekle.
     if mask_ref is None or not cm["has_composite_masked"]:
         return target_img_ref
 
@@ -147,7 +276,6 @@ def attach_hex_color_match_nodes(
     nid_blend = str(node_base_id + 2)
     nid_comp = str(node_base_id + 3)
 
-    wf[nid_swatch] = {"class_type": "LoadImage", "inputs": {"image": swatch_img_name}}
     eff_s = max(0.15, min(0.45, float(strength if strength is not None else 0.35)))
     cm_inputs: dict = {
         cm["ref_key"]: [nid_swatch, 0],
@@ -160,33 +288,48 @@ def attach_hex_color_match_nodes(
     elif cm["has_mult"]:
         cm_inputs["mult"] = eff_s
 
-    wf[nid_cm] = {"class_type": cm["node_type"], "inputs": cm_inputs}
-    matched_ref: list = [nid_cm, 0]
+    cm_inputs, cm_valid = _populate_node_required_defaults(cm["node_type"], cm_inputs, object_info, hint_strength=eff_s)
+    if not cm_valid:
+        return target_img_ref
 
-    # Node'da strength parametresi yoksa CNC gölge kontrastını ezmemek için ImageBlend ile harmanla
-    if not cm["has_strength"] and not cm["has_mult"] and cm["has_image_blend"]:
-        wf[nid_blend] = {
-            "class_type": "ImageBlend",
-            "inputs": {
-                "image1": target_img_ref,
-                "image2": matched_ref,
-                "blend_factor": eff_s,
-                "blend_mode": "normal",
-            },
-        }
-        matched_ref = [nid_blend, 0]
-
-    wf[nid_comp] = {
-        "class_type": "ImageCompositeMasked",
-        "inputs": {
+    comp_inputs, comp_valid = _populate_node_required_defaults(
+        "ImageCompositeMasked",
+        {
             "destination": target_img_ref,
-            "source": matched_ref,
+            "source": [nid_cm, 0],
             "x": 0,
             "y": 0,
             "resize_source": True,
             "mask": mask_ref,
         },
-    }
+        object_info,
+    )
+    if not comp_valid:
+        return target_img_ref
+
+    wf[nid_swatch] = {"class_type": "LoadImage", "inputs": {"image": swatch_img_name}}
+    wf[nid_cm] = {"class_type": cm["node_type"], "inputs": cm_inputs}
+    matched_ref: list = [nid_cm, 0]
+
+    # Node'da strength parametresi yoksa CNC gölge kontrastını ezmemek için ImageBlend ile harmanla
+    if not cm["has_strength"] and not cm["has_mult"] and cm["has_image_blend"]:
+        blend_inputs, blend_ok = _populate_node_required_defaults(
+            "ImageBlend",
+            {
+                "image1": target_img_ref,
+                "image2": matched_ref,
+                "blend_factor": eff_s,
+                "blend_mode": "normal",
+            },
+            object_info,
+            hint_strength=eff_s,
+        )
+        if blend_ok:
+            wf[nid_blend] = {"class_type": "ImageBlend", "inputs": blend_inputs}
+            matched_ref = [nid_blend, 0]
+
+    comp_inputs["source"] = matched_ref
+    wf[nid_comp] = {"class_type": "ImageCompositeMasked", "inputs": comp_inputs}
     return [nid_comp, 0]
 
 
@@ -370,8 +513,8 @@ def build_cabinet_segmentation_mask(
     anc_chroma = math.hypot(a_anc, b_anc)
     eff_chroma = max(ref_chroma, anc_chroma)
 
-    sigma_c = max(6.8, min(12.2, 6.2 + eff_chroma * 0.22))
-    sigma_l = 18.0 if L_ref >= 72.0 else 20.0
+    sigma_c = max(8.8, min(14.0, 8.2 + eff_chroma * 0.24))
+    sigma_l = 21.0 if L_ref >= 72.0 else 22.0
 
     dc = np.hypot(img_lab[..., 1] - a_anc, img_lab[..., 2] - b_anc)
     if L_ref >= 74.0 and ref_chroma >= 4.5:
@@ -506,6 +649,10 @@ class ComfyUnavailableError(RuntimeError):
     """ComfyUI sunucusu çevrimdışı veya Flux/ControlNet modelleri eksik."""
 
 
+class ComfyPromptError(RuntimeError):
+    """ComfyUI /prompt uç noktası düğüm veya şema doğrulama hatası."""
+
+
 def check_server_online(server_url: str, timeout: float = 5.0) -> dict:
     try:
         res = requests.get(f"{server_url}/system_stats", timeout=timeout)
@@ -544,22 +691,26 @@ def pick_available_choice(candidates: list[str], available_choices: list[str]) -
 def extract_node_choices(object_info: dict, node_name: str, input_key: str) -> list[str]:
     node = object_info.get(node_name) or {}
     req = (node.get("input") or {}).get("required") or {}
-    spec = req.get(input_key)
-    if isinstance(spec, list) and len(spec) > 0 and isinstance(spec[0], list):
-        return [str(x) for x in spec[0]]
-    return []
+    opt = (node.get("input") or {}).get("optional") or {}
+    spec = req.get(input_key) or opt.get(input_key)
+    choices, _ = _extract_input_choices(spec)
+    return choices
 
 
 def upload_image(server_url: str, filepath: Path, dest_name: str) -> str:
+    safe_dest = _sanitize_comfy_upload_name(dest_name, fallback=filepath.name)
     with open(filepath, "rb") as f:
         res = requests.post(
             f"{server_url}/upload/image",
-            files={"image": (dest_name, f, "image/png" if filepath.suffix.lower() == ".png" else "image/jpeg")},
+            files={"image": (safe_dest, f, "image/png" if filepath.suffix.lower() == ".png" else "image/jpeg")},
             data={"overwrite": "true"},
             timeout=30,
         )
     res.raise_for_status()
-    return res.json().get("name", dest_name)
+    data = res.json() if res.content else {}
+    saved_name = str(data.get("name") or safe_dest)
+    subfolder = str(data.get("subfolder") or "").strip("/")
+    return f"{subfolder}/{saved_name}" if subfolder else saved_name
 
 
 def free_vram(server_url: str) -> None:
@@ -832,7 +983,17 @@ def execute_workflow_and_download(server_url: str, workflow: dict, timeout_sec: 
             json={"prompt": workflow, "client_id": client_id},
             timeout=30,
         )
-        resp.raise_for_status()
+        if resp.status_code >= 400:
+            detail = ""
+            try:
+                err_json = resp.json()
+                detail = json.dumps(
+                    {"error": err_json.get("error"), "node_errors": err_json.get("node_errors")},
+                    ensure_ascii=False,
+                )[:700]
+            except Exception:
+                detail = (resp.text or "")[:400].strip()
+            raise ComfyPromptError(f"ComfyUI /prompt doğrulama hatası ({server_url}, HTTP {resp.status_code}): {detail}")
         prompt_id = resp.json()["prompt_id"]
         deadline = time.time() + timeout_sec
 
@@ -969,7 +1130,25 @@ def run_comfy_scene_generation(
         )
         mode_note = "3B Ön-Giydirme + Düşük Denoise Işık Kaynaştırma" if use_precomp else "Klasik Maskeli Inpaint"
         print(f"[ComfyUI] {meta['model_code']} için Flux.1 Dev (FP8) + ControlNet başlatıldı ({mode_note})...")
-        raw_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
+        try:
+            raw_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
+        except ComfyPromptError as cp_exc:
+            if not (cm_active and swatch_up):
+                raise
+            print(f"[ComfyUI-Bilgi] Opsiyonel ColorMatch düğümü atlanıp Python maskeli renk kilidine devrediliyor: {cp_exc}")
+            workflow = build_flux_controlnet_inpaint_workflow(
+                room_img_name=room_up,
+                mask_img_name=mask_up,
+                depth_img_name=depth_up,
+                canny_img_name=canny_up,
+                meta=meta,
+                object_info=object_info,
+                seed=202601 + int(meta.get("page_left_number", 6)),
+                use_precomp=use_precomp,
+                swatch_img_name=None,
+                enable_color_match=False,
+            )
+            raw_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
         if cm_active and swatch_im is not None:
             raw_pil = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
             matched_pil, cm_res = apply_hex_swatch_color_match_to_image(
@@ -2054,18 +2233,28 @@ def build_comfy_print_upscale_workflow(
     def _wire_mask_color_match(img_ref: list) -> list:
         if not (mask_img_name and "ImageToMask" in object_info):
             return img_ref
-        wf["68"] = {"class_type": "LoadImage", "inputs": {"image": mask_img_name}}
-        wf["69"] = {"class_type": "ImageToMask", "inputs": {"image": ["68", 0], "channel": "red"}}
+        mask_chan_choices = extract_node_choices(object_info, "ImageToMask", "channel")
+        mask_chan = "red" if ("red" in mask_chan_choices or not mask_chan_choices) else mask_chan_choices[0]
+        i2m_inputs, i2m_ok = _populate_node_required_defaults(
+            "ImageToMask",
+            {"image": ["68", 0], "channel": mask_chan},
+            object_info,
+        )
+        if not i2m_ok:
+            return img_ref
+
         cur_ref: list = img_ref
+        wired_mask = False
+
         if light_mode and has_sharpen and "ImageCompositeMasked" in object_info:
-            # Acik/pastel tonlarda yalnizca kapak maskesi icinde derz/oyuk netligi (duvar ve mermere sizmaz)
-            wf["75"] = {
-                "class_type": "ImageSharpen",
-                "inputs": {"image": cur_ref, "sharpen_radius": 3, "sigma": 1.65, "alpha": 0.34},
-            }
-            wf["76"] = {
-                "class_type": "ImageCompositeMasked",
-                "inputs": {
+            sharp_inputs, sharp_ok = _populate_node_required_defaults(
+                "ImageSharpen",
+                {"image": cur_ref, "sharpen_radius": 3, "sigma": 1.65, "alpha": 0.34},
+                object_info,
+            )
+            comp_inputs, comp_ok = _populate_node_required_defaults(
+                "ImageCompositeMasked",
+                {
                     "destination": cur_ref,
                     "source": ["75", 0],
                     "x": 0,
@@ -2073,10 +2262,21 @@ def build_comfy_print_upscale_workflow(
                     "resize_source": True,
                     "mask": ["69", 0],
                 },
-            }
-            cur_ref = ["76", 0]
+                object_info,
+            )
+            if sharp_ok and comp_ok:
+                wf["68"] = {"class_type": "LoadImage", "inputs": {"image": mask_img_name}}
+                wf["69"] = {"class_type": "ImageToMask", "inputs": i2m_inputs}
+                wf["75"] = {"class_type": "ImageSharpen", "inputs": sharp_inputs}
+                wf["76"] = {"class_type": "ImageCompositeMasked", "inputs": comp_inputs}
+                cur_ref = ["76", 0]
+                wired_mask = True
+
         if cm_active and swatch_img_name:
-            cur_ref = attach_hex_color_match_nodes(
+            if not wired_mask:
+                wf["68"] = {"class_type": "LoadImage", "inputs": {"image": mask_img_name}}
+                wf["69"] = {"class_type": "ImageToMask", "inputs": i2m_inputs}
+            after_cm = attach_hex_color_match_nodes(
                 wf,
                 object_info,
                 target_img_ref=cur_ref,
@@ -2085,6 +2285,12 @@ def build_comfy_print_upscale_workflow(
                 strength=0.35,
                 node_base_id=70,
             )
+            if after_cm != cur_ref:
+                cur_ref = after_cm
+                wired_mask = True
+            elif not wired_mask:
+                wf.pop("68", None)
+                wf.pop("69", None)
         return cur_ref
 
     if up_info is not None:
@@ -2208,7 +2414,7 @@ def run_comfy_print_upscale(
     check_server_online(url)
     object_info = get_object_info(url)
 
-    slug = (meta or {}).get("series_slug", "seri")
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", str((meta or {}).get("series_slug") or "seri")).strip("_") or "seri"
     tag = "p1" if is_studio_white_page else "p2"
     prefix = f"kcf_print_{tag}_{slug}_"
 
@@ -2281,7 +2487,27 @@ def run_comfy_print_upscale(
         )
 
         print(f"[ComfyUI-Baskı] {input_png_path.name} büyütülüyor ({mode_desc})...")
-        out_bytes = execute_workflow_and_download(url, wf, timeout_sec=COMFY_CONFIG["timeout_sec"])
+        try:
+            out_bytes = execute_workflow_and_download(url, wf, timeout_sec=COMFY_CONFIG["timeout_sec"])
+        except ComfyPromptError as cp_exc:
+            if not (swatch_up or mask_up):
+                raise
+            print(f"[ComfyUI-Bilgi] Maskeli Comfy düğümü atlanıp GPU ölçekleme + Python maskeli renk/derz kilidine devrediliyor: {cp_exc}")
+            wf_fallback, _ = build_comfy_print_upscale_workflow(
+                up_name=up_name,
+                src_w=src_w,
+                src_h=src_h,
+                tgt_w=tgt_w,
+                tgt_h=tgt_h,
+                object_info=object_info,
+                is_studio_white_page=is_studio_white_page,
+                meta=eff_meta,
+                prefix=prefix,
+                swatch_img_name=None,
+                mask_img_name=None,
+                enable_color_match=False,
+            )
+            out_bytes = execute_workflow_and_download(url, wf_fallback, timeout_sec=COMFY_CONFIG["timeout_sec"])
         res_pil = Image.open(io.BytesIO(out_bytes)).convert("RGB")
         if res_pil.size != (tgt_w, tgt_h):
             res_pil = res_pil.resize((tgt_w, tgt_h), Image.Resampling.LANCZOS)

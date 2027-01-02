@@ -694,15 +694,26 @@ def _sample_boxes_lab(
         cab_lab = tuple(float(v) for v in np.median(pts, axis=0))
         return cab_lab, pts
 
-    # Fallback without boxes: sample middle 75% frame near target hue/chroma (wide lightness allowance for sunlit doors)
+    # Fallback without boxes: sample middle 80% frame near target hue/chroma (exclude crisp white ceilings & neutral gray walls)
     ry0, ry1 = int(h * 0.10), int(h * 0.90)
     rx0, rx1 = int(w * 0.05), int(w * 0.95)
     sub = img_lab[ry0:ry1, rx0:rx1].reshape(-1, 3)
+    ref_c = math.hypot(float(ref_lab[1]), float(ref_lab[2]))
+    keep = np.ones(len(sub), dtype=bool)
+    if float(ref_lab[0]) < 91.5:
+        keep &= sub[:, 0] < 93.2
+    if ref_c >= 4.2:
+        sub_c = np.hypot(sub[:, 1], sub[:, 2])
+        keep &= sub_c > max(1.9, min(3.2, ref_c * 0.32))
+    cand = sub[keep] if int(np.count_nonzero(keep)) >= max(250, int(len(sub) * 0.01)) else sub
     ref_vec = np.array(ref_lab, dtype=np.float32)
-    diff = sub - ref_vec
+    diff = cand - ref_vec
     dist = np.sqrt((diff[:, 0] * 0.45) ** 2 + (diff[:, 1] * 1.25) ** 2 + (diff[:, 2] * 1.25) ** 2)
-    near = sub[dist <= 18.0]
-    if len(near) < max(500, int(len(sub) * 0.015)):
+    near = cand[dist <= 18.0]
+    min_need = max(400, int(len(sub) * 0.012))
+    if len(near) < min_need:
+        near = cand[dist <= 24.0]
+    if len(near) < min_need:
         return None, None
     cab_lab = tuple(float(v) for v in np.median(near, axis=0))
     return cab_lab, near
