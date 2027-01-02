@@ -714,7 +714,7 @@ def summarize_series_geometry(records: list[dict[str, Any]], meta: dict[str, Any
         "glazed_pane_summary": glazed_desc,
         "target_color_hex": target_hex,
         "color_info": first_cinfo,
-        "cache_key": f"{first_cinfo['cache_l_bucket']}|{first_cinfo['cache_c_bucket']}|{finish_key}|{depth_class}",
+        "cache_key": f"std|{first_cinfo['cache_l_bucket']}|{first_cinfo['cache_c_bucket']}|{finish_key}|{depth_class}",
         "geometry_facts_en": " ".join(facts_parts),
     }
 

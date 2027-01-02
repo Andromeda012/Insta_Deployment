@@ -76,19 +76,55 @@ def parse_args() -> argparse.Namespace:
 
 
 def srgb_channel_to_linear(c: float) -> float:
-    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    """IEC 61966-2-1 sRGB [0..1] kanal değerini doğrusal (Linear) RGB uzayına çevirir."""
+    c_clamped = max(0.0, min(1.0, float(c)))
+    return c_clamped / 12.92 if c_clamped <= 0.04045 else ((c_clamped + 0.055) / 1.055) ** 2.4
 
 
-def hex_to_linear_rgba(hex_str: str) -> tuple[float, float, float, float]:
+def srgb_hex_to_linear_rgb(hex_str: str) -> tuple[float, float, float, float]:
+    """ERP sRGB Hex renk kodunu Principled BSDF Base Color için Linear RGBA değerine dönüştürür."""
     clean = str(hex_str or "#D8DCE0").strip().lstrip("#")
     if len(clean) == 3:
         clean = "".join(ch * 2 for ch in clean)
     if len(clean) != 6:
         clean = "D8DCE0"
-    r = srgb_channel_to_linear(int(clean[0:2], 16) / 255.0)
-    g = srgb_channel_to_linear(int(clean[2:4], 16) / 255.0)
-    b = srgb_channel_to_linear(int(clean[4:6], 16) / 255.0)
-    return (r, g, b, 1.0)
+    try:
+        r_srgb = int(clean[0:2], 16) / 255.0
+        g_srgb = int(clean[2:4], 16) / 255.0
+        b_srgb = int(clean[4:6], 16) / 255.0
+    except ValueError:
+        r_srgb, g_srgb, b_srgb = 0.847, 0.863, 0.878
+    return (
+        srgb_channel_to_linear(r_srgb),
+        srgb_channel_to_linear(g_srgb),
+        srgb_channel_to_linear(b_srgb),
+        1.0,
+    )
+
+
+def hex_to_linear_rgba(hex_str: str) -> tuple[float, float, float, float]:
+    """Geriye dönük uyumlu sRGB Hex -> Linear RGBA sarmalayıcısı."""
+    return srgb_hex_to_linear_rgb(hex_str)
+
+
+def neutral_studio_light_linear_rgb(kelvin: float = 6500.0) -> tuple[float, float, float]:
+    """1. sayfa stüdyo ışığını 5500K-6500K nötr beyaz gün ışığı aralığında sabit Linear RGB olarak döndürür.
+
+    sRGB/Standard görüntülemede D65 beyaz noktası 6500K=(1.0, 1.0, 1.0) olup açık krem/aytaşı tonları sarartmaz.
+    """
+    k = max(5500.0, min(6500.0, float(kelvin or 6500.0)))
+    # D65 (6500K) tam nötr beyaz (1,1,1); 5500K..6500K arasında yalnızca çok hafif nötr normalizasyon (sararma önlenir)
+    if k >= 6350.0:
+        return (1.0, 1.0, 1.0)
+    t = (k - 5500.0) / 1000.0  # 0.0 (5500K) .. 1.0 (6500K)
+    r_s = 1.0
+    g_s = 0.985 + 0.015 * t
+    b_s = 0.968 + 0.032 * t
+    return (
+        srgb_channel_to_linear(r_s),
+        srgb_channel_to_linear(g_s),
+        srgb_channel_to_linear(b_s),
+    )
 
 
 def reset_scene(scene_name: str = "Scene") -> bpy.types.Scene:
@@ -1060,7 +1096,7 @@ def build_door_pbr_material(
     is_soft = bool(finishes.get("soft_touch", True)) and not is_parlak
 
     eff_hex = str(color_hex_override or meta.get("color_hex") or "#D8DCE0").strip() or "#D8DCE0"
-    base_rgba = hex_to_linear_rgba(eff_hex)
+    base_rgba = srgb_hex_to_linear_rgb(eff_hex)
     l_comp = float(t.get("albedo_l_comp", 1.0))
     c_comp = float(t.get("albedo_chroma_comp", 1.0))
     if abs(l_comp - 1.0) > 1e-4 or abs(c_comp - 1.0) > 1e-4:
@@ -1078,6 +1114,8 @@ def build_door_pbr_material(
     nodes = nt.nodes
     links = nt.links
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+    # Principled BSDF Base Color soketinin temel değerini her zaman doğrusal (Linear) RGBA olarak ata
+    set_bsdf_input(bsdf, ("Base Color",), base_rgba)
 
     tex_coord = nodes.new("ShaderNodeTexCoord")
 
@@ -1263,10 +1301,15 @@ def _build_studio_hdri_world(scene: bpy.types.Scene, tuning: dict | None = None)
         tc = wnt.nodes.new("ShaderNodeTexCoord")
         env = wnt.nodes.new("ShaderNodeTexEnvironment")
         env.image = bpy.data.images.load(str(custom_hdri), check_existing=True)
+        # Harici HDRI sıcak ton taşıyorsa bile 1. sayfa ışığını %100 nötr beyaz (chroma=0) tut
+        hsat = wnt.nodes.new("ShaderNodeHueSaturation")
+        hsat.inputs["Saturation"].default_value = 0.0
+        hsat.inputs["Value"].default_value = 1.0
         bg_light = wnt.nodes.new("ShaderNodeBackground")
         bg_light.inputs[1].default_value = 0.35
         wnt.links.new(tc.outputs["Generated"], env.inputs["Vector"])
-        wnt.links.new(env.outputs["Color"], bg_light.inputs["Color"])
+        wnt.links.new(env.outputs["Color"], hsat.inputs["Color"])
+        wnt.links.new(hsat.outputs["Color"], bg_light.inputs["Color"])
     else:
         # Prosedürel Stüdyo Softbox & Pencere Geçişli HDRI Kubbesi (parlama yapmayan yönlü stüdyo kontrastı)
         tc = wnt.nodes.new("ShaderNodeTexCoord")
@@ -1318,9 +1361,11 @@ def _build_studio_hdri_world(scene: bpy.types.Scene, tuning: dict | None = None)
         p_int = float(t.get("hdri_panel_intensity", 0.16))
         b_boost = float(t.get("hdri_back_glass_boost", 0.95))
         bg_str = float(t.get("hdri_bg_strength", 0.48))
-        acc = (f_base, f_base, f_base)
-        acc = add_studio_panel(acc, (0.62, -0.72, 0.35), 0.10, 0.92, (1.0, 1.0, 1.0), p_int)
-        acc = add_studio_panel(acc, (0.0, 1.0, 0.0), 0.0, 0.85, (1.0, 1.0, 1.0), b_boost)
+        studio_kelvin = float(STUDIO_RENDER_SETTINGS.get("studio_light_kelvin", 6500.0))
+        nw_rgb = neutral_studio_light_linear_rgb(studio_kelvin)
+        acc = (f_base * nw_rgb[0], f_base * nw_rgb[1], f_base * nw_rgb[2])
+        acc = add_studio_panel(acc, (0.62, -0.72, 0.35), 0.10, 0.92, nw_rgb, p_int)
+        acc = add_studio_panel(acc, (0.0, 1.0, 0.0), 0.0, 0.85, nw_rgb, b_boost)
 
         bg_light = wnt.nodes.new("ShaderNodeBackground")
         bg_light.inputs[1].default_value = bg_str
@@ -1335,19 +1380,26 @@ def _build_studio_hdri_world(scene: bpy.types.Scene, tuning: dict | None = None)
     scene.world = world
 
 
-def _configure_color_management(scene: bpy.types.Scene, look_name: str = "None", exposure: float = 0.0) -> None:
-    """Nötr AgX Base renk yönetimi uygular (High Contrast cırtlaklaşmasını ve siyah ezilmesini önler)."""
-    try:
-        scene.view_settings.view_transform = "AgX"
+def _configure_color_management(
+    scene: bpy.types.Scene,
+    look_name: str = "None",
+    exposure: float = 0.0,
+    view_transform: str | None = None,
+) -> None:
+    """1. sayfa için sabit `Standard` sRGB renk yönetimi uygular (AgX/Filmic renk kaymasını önler)."""
+    target_vt = str(view_transform or STUDIO_RENDER_SETTINGS.get("view_transform", "Standard") or "Standard").strip() or "Standard"
+    if hasattr(scene, "display_settings") and hasattr(scene.display_settings, "display_device"):
         try:
-            scene.view_settings.look = look_name
+            scene.display_settings.display_device = "sRGB"
         except Exception:
-            try:
-                scene.view_settings.look = "AgX - Base Contrast"
-            except Exception:
-                scene.view_settings.look = "None"
+            pass
+    try:
+        scene.view_settings.view_transform = target_vt
     except Exception:
         scene.view_settings.view_transform = "Standard"
+    try:
+        scene.view_settings.look = "None" if scene.view_settings.view_transform == "Standard" else look_name
+    except Exception:
         scene.view_settings.look = "None"
     scene.view_settings.exposure = float(exposure)
     if hasattr(scene.view_settings, "gamma"):
@@ -1357,7 +1409,7 @@ def _configure_color_management(scene: bpy.types.Scene, look_name: str = "None",
 
 
 def _ensure_scale_invariant_studio_rig(tuning: dict | None = None) -> None:
-    """Ölçekten tamamen bağımsız (sıfır mesafe düşümlü) geniş açılı stüdyo softbox ışık rigi kurar.
+    """Ölçekten tamamen bağımsız (sıfır mesafe düşümlü) sabit nötr beyaz (5500K-6500K) stüdyo softbox ışık rigi kurar.
     200mm çekmece, 600mm standart/camlı ve 1800mm boy kapak her milimetrede %100 özdeş ışık ve kontrast alır."""
     t = tuning or {}
     # Eski ışık objeleri kalmışsa temizle
@@ -1380,20 +1432,22 @@ def _ensure_scale_invariant_studio_rig(tuning: dict | None = None) -> None:
     key_angle = float(t.get("key_angle_deg", 11.8))
     fill_energy = float(t.get("fill_energy", 0.72))
     fill_angle = float(t.get("fill_angle_deg", 55.0))
+    studio_kelvin = float(STUDIO_RENDER_SETTINGS.get("studio_light_kelvin", 6500.0))
+    neutral_white = neutral_studio_light_linear_rgb(studio_kelvin)
     specs = (
         (
             "Studio_Softbox_Key_UpperRight",
             key_from,
             key_energy,
             key_angle,
-            (1.0, 1.0, 1.0),
+            neutral_white,
         ),
         (
             "Studio_Softbox_Fill_LowerLeft",
             Vector((-0.78, -0.50, -0.58)),
             fill_energy,
             fill_angle,
-            (1.0, 1.0, 1.0),
+            neutral_white,
         ),
     )
     for name, from_dir, energy, angle_deg, color in specs:
@@ -1407,6 +1461,11 @@ def _ensure_scale_invariant_studio_rig(tuning: dict | None = None) -> None:
             ldata.type = "SUN"
         ldata.energy = float(energy)
         ldata.color = color
+        # Blender 4.3+/5.0 siyah-cisim renk sıcaklığı açık kalmışsa sarı/sıcak sapmayı önlemek için kapat
+        if hasattr(ldata, "use_temperature"):
+            ldata.use_temperature = False
+        if hasattr(ldata, "temperature"):
+            ldata.temperature = max(5500.0, min(6500.0, studio_kelvin))
         if hasattr(ldata, "angle"):
             ldata.angle = math.radians(float(angle_deg))
         if hasattr(lobj, "visible_camera"):
@@ -1428,11 +1487,16 @@ def _setup_studio_lights_and_world(
     transparent_bg: bool = True,
     tuning: dict | None = None,
 ) -> None:
-    """Cycles + AgX Base + Beyaz Işık Çadırı HDRI + ölçekten bağımsız geniş softbox ışık kurulumu uygular."""
+    """Cycles + sabit Standard view_transform + nötr 5500K-6500K beyaz ışık çadırı HDRI + ölçekten bağımsız softbox rigi uygular."""
     t = tuning or {}
     configure_render_engine(scene, samples=samples, prefer_cycles=True)
     _build_studio_hdri_world(scene, tuning=t)
-    _configure_color_management(scene, look_name="None", exposure=float(t.get("exposure", 0.0)))
+    _configure_color_management(
+        scene,
+        look_name="None",
+        exposure=float(t.get("exposure", 0.0)),
+        view_transform="Standard",
+    )
     scene.render.film_transparent = bool(transparent_bg)
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
@@ -1751,7 +1815,7 @@ def render_studio_doors(
     """Output A: Bembeyaz stüdyo fonda 4'lü teknik kapak sunumu (studio_doors.png + layout_coords.json)."""
     configure_render_engine(scene, samples=samples, prefer_cycles=True)
     _build_studio_hdri_world(scene)
-    _configure_color_management(scene, look_name="AgX - Medium High Contrast", exposure=0.0)
+    _configure_color_management(scene, look_name="None", exposure=0.0, view_transform="Standard")
     scene.render.film_transparent = False
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
@@ -2085,28 +2149,31 @@ def render_controlnet_maps(
     room_world = bpy.data.worlds.new("ShowroomDoorWorld")
     rw_nt = ensure_node_tree(room_world)
     rw_nt.nodes.clear()
+    nw_light = neutral_studio_light_linear_rgb(float(STUDIO_RENDER_SETTINGS.get("studio_light_kelvin", 6500.0)))
     rw_bg = rw_nt.nodes.new("ShaderNodeBackground")
-    rw_bg.inputs[0].default_value = (0.98, 0.97, 0.95, 1.0)
+    rw_bg.inputs[0].default_value = (nw_light[0], nw_light[1], nw_light[2], 1.0)
     rw_bg.inputs[1].default_value = 0.24
     rw_out = rw_nt.nodes.new("ShaderNodeOutputWorld")
     rw_nt.links.new(rw_bg.outputs[0], rw_out.inputs[0])
     scene.world = room_world
 
-    def add_room_light(name: str, loc: tuple, rot_deg: tuple, energy: float, size: float, color=(1, 1, 1)):
+    def add_room_light(name: str, loc: tuple, rot_deg: tuple, energy: float, size: float, color=nw_light):
         ldata = bpy.data.lights.new(name=name, type="AREA")
         ldata.energy = energy
         ldata.size = size
         ldata.color = color
+        if hasattr(ldata, "use_temperature"):
+            ldata.use_temperature = False
         lobj = bpy.data.objects.new(name, ldata)
         lobj.location = loc
         lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
         bpy.context.collection.objects.link(lobj)
 
-    add_room_light("Room_Key_RightWindow", (1.6, -1.6, 0.65), (72, 0, 44), 38.0, 1.3, (1.0, 0.99, 0.97))
-    add_room_light("Room_Fill_Left", (-1.8, -1.8, 0.15), (84, 0, -42), 18.0, 1.8, (0.96, 0.98, 1.0))
-    add_room_light("Room_Top_Ceiling", (0.0, -0.9, 1.8), (30, 0, 0), 16.0, 1.6, (1.0, 0.98, 0.95))
+    add_room_light("Room_Key_RightWindow", (1.6, -1.6, 0.65), (72, 0, 44), 38.0, 1.3, nw_light)
+    add_room_light("Room_Fill_Left", (-1.8, -1.8, 0.15), (84, 0, -42), 18.0, 1.8, nw_light)
+    add_room_light("Room_Top_Ceiling", (0.0, -0.9, 1.8), (30, 0, 0), 16.0, 1.6, nw_light)
 
-    _configure_color_management(scene, look_name="AgX - Medium High Contrast", exposure=0.0)
+    _configure_color_management(scene, look_name="None", exposure=0.0, view_transform="Standard")
     scene.render.film_transparent = True
     doors_rgba_path = out_dir / "kitchen_doors_rgba.png"
     scene.render.image_settings.file_format = "PNG"

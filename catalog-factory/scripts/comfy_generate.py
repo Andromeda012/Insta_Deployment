@@ -13,7 +13,10 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import math
+import re
 import sys
+import tempfile
 import time
 import urllib.parse
 import uuid
@@ -35,6 +38,284 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from config import COMFY_CONFIG, COMFY_PRINT_ENHANCE_CONFIG
+from scripts.mesh_analyzer import hex_to_lab
+from scripts.render_metrics import (
+    _smooth_masked_lab_envelope,
+    color_lock_page2_to_page1,
+    delta_e_2000,
+    lab_to_srgb_array,
+    srgb_to_lab_array,
+)
+
+
+def parse_hex_srgb(color_hex: str | None, fallback_hex: str = "#D8DCE0") -> tuple[int, int, int]:
+    """ERP Hex kodunu doğrulanmış sRGB (R, G, B) tam sayı üçlüsüne çevirir."""
+    raw = str(color_hex or fallback_hex).strip().lstrip("#")
+    if len(raw) == 3:
+        raw = "".join(ch * 2 for ch in raw)
+    if not re.fullmatch(r"[0-9A-Fa-f]{6}", raw):
+        raw = str(fallback_hex).strip().lstrip("#") or "D8DCE0"
+    return (int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16))
+
+
+def generate_hex_swatch_image(
+    color_hex: str | None,
+    out_path: Path | str | None = None,
+    size: tuple[int, int] = (512, 512),
+) -> tuple[Image.Image, Path | None]:
+    """ERP'den gelen Hex kodundan programatik olarak düz bir referans renk karesi (swatch) üretir."""
+    rgb = parse_hex_srgb(color_hex)
+    w = max(64, int(size[0]))
+    h = max(64, int(size[1]))
+    swatch_im = Image.new("RGB", (w, h), rgb)
+    saved_path: Path | None = None
+    if out_path is not None:
+        saved_path = Path(out_path)
+        saved_path.parent.mkdir(parents=True, exist_ok=True)
+        swatch_im.save(saved_path, format="PNG")
+    return swatch_im, saved_path
+
+
+def _inspect_color_match_nodes(object_info: dict) -> dict | None:
+    """ComfyUI içinde kurulu Color Match / Histogram Matching düğümünü algılar."""
+    candidates = ("ColorMatch", "ImageHistogramMatch", "HistogramMatch", "ColorTransfer", "ImageColorMatch")
+    for cname in candidates:
+        spec = object_info.get(cname)
+        if not isinstance(spec, dict):
+            continue
+        inp = spec.get("input") or {}
+        req = inp.get("required") or {}
+        opt = inp.get("optional") or {}
+        all_keys = {**req, **opt}
+        ref_key = next((k for k in ("image_ref", "ref_image", "reference", "source", "color_ref") if k in all_keys), "")
+        tgt_key = next((k for k in ("image_target", "target_image", "image", "destination") if k in all_keys), "")
+        if not (ref_key and tgt_key):
+            continue
+        method_key = "method" if "method" in all_keys else ("mode" if "mode" in all_keys else "")
+        method_val = None
+        if method_key:
+            m_spec = all_keys[method_key]
+            choices = m_spec[0] if isinstance(m_spec, list) and m_spec and isinstance(m_spec[0], list) else []
+            for pref in ("hm-mkl-hm", "hm", "mkl", "reinhard", "mvgd"):
+                if pref in choices:
+                    method_val = pref
+                    break
+            if method_val is None and choices:
+                method_val = choices[0]
+        return {
+            "node_type": cname,
+            "ref_key": ref_key,
+            "tgt_key": tgt_key,
+            "method_key": method_key,
+            "method_val": method_val,
+            "has_strength": "strength" in all_keys,
+            "has_mult": "mult" in all_keys,
+            "has_composite_masked": "ImageCompositeMasked" in object_info,
+            "has_image_blend": "ImageBlend" in object_info,
+            "has_image_to_mask": "ImageToMask" in object_info,
+        }
+    return None
+
+
+def attach_hex_color_match_nodes(
+    wf: dict,
+    object_info: dict,
+    target_img_ref: list,
+    swatch_img_name: str | None,
+    mask_ref: list | None = None,
+    strength: float | None = None,
+    node_base_id: int = 70,
+) -> list:
+    """ComfyUI workflow JSON grafiğine opsiyonel Color Match / Histogram Matching ve Maske harmanlama düğümlerini ekler.
+
+    Düğüm yüklü değilse veya maske olmadan duvar/tezgahı bozma riski varsa mevcut referansı güvenle döndürür.
+    """
+    if not swatch_img_name:
+        return target_img_ref
+    cm = _inspect_color_match_nodes(object_info)
+    if cm is None:
+        return target_img_ref
+
+    # Düz 0-varyanslı swatch doğrudan maskesiz uygulanırsa tüm sahnenin mermer/duvarını kaydırır;
+    # yalnızca maske varsa veya ColorMatch güvenli güçte kullanılabiliyorsa grafik içine ekle.
+    if mask_ref is None or not cm["has_composite_masked"]:
+        return target_img_ref
+
+    nid_swatch = str(node_base_id)
+    nid_cm = str(node_base_id + 1)
+    nid_blend = str(node_base_id + 2)
+    nid_comp = str(node_base_id + 3)
+
+    wf[nid_swatch] = {"class_type": "LoadImage", "inputs": {"image": swatch_img_name}}
+    eff_s = max(0.15, min(0.45, float(strength if strength is not None else 0.35)))
+    cm_inputs: dict = {
+        cm["ref_key"]: [nid_swatch, 0],
+        cm["tgt_key"]: target_img_ref,
+    }
+    if cm["method_key"] and cm["method_val"] is not None:
+        cm_inputs[cm["method_key"]] = cm["method_val"]
+    if cm["has_strength"]:
+        cm_inputs["strength"] = eff_s
+    elif cm["has_mult"]:
+        cm_inputs["mult"] = eff_s
+
+    wf[nid_cm] = {"class_type": cm["node_type"], "inputs": cm_inputs}
+    matched_ref: list = [nid_cm, 0]
+
+    # Node'da strength parametresi yoksa CNC gölge kontrastını ezmemek için ImageBlend ile harmanla
+    if not cm["has_strength"] and not cm["has_mult"] and cm["has_image_blend"]:
+        wf[nid_blend] = {
+            "class_type": "ImageBlend",
+            "inputs": {
+                "image1": target_img_ref,
+                "image2": matched_ref,
+                "blend_factor": eff_s,
+                "blend_mode": "normal",
+            },
+        }
+        matched_ref = [nid_blend, 0]
+
+    wf[nid_comp] = {
+        "class_type": "ImageCompositeMasked",
+        "inputs": {
+            "destination": target_img_ref,
+            "source": matched_ref,
+            "x": 0,
+            "y": 0,
+            "resize_source": True,
+            "mask": mask_ref,
+        },
+    }
+    return [nid_comp, 0]
+
+
+def apply_hex_swatch_color_match_to_image(
+    image_pil: Image.Image,
+    swatch_or_hex: Path | str | Image.Image,
+    mask_img: Image.Image | Path | str | None = None,
+    sample_boxes: list[list[float]] | None = None,
+    strength: float | None = None,
+) -> tuple[Image.Image, dict]:
+    """Programatik düz Hex swatch referansı ile YALNIZCA maskeli kapak yüzeylerinde rölyef-korumalı CIELAB Histogram & Renk Eşleme uygular."""
+    eff_s = max(0.0, min(1.0, float(strength if strength is not None else COMFY_CONFIG.get("color_match_strength", 0.85))))
+    if eff_s <= 0.01:
+        return image_pil, {"applied": False, "reason": "strength_zero"}
+
+    if isinstance(swatch_or_hex, Image.Image):
+        sw_rgb = np.asarray(swatch_or_hex.convert("RGB"), dtype=np.uint8)
+        swatch_lab = tuple(float(x) for x in np.median(srgb_to_lab_array(sw_rgb).reshape(-1, 3), axis=0))
+    elif isinstance(swatch_or_hex, Path) or (
+        isinstance(swatch_or_hex, str) and not swatch_or_hex.strip().startswith("#") and Path(swatch_or_hex).exists()
+    ):
+        sw_rgb = np.asarray(Image.open(swatch_or_hex).convert("RGB"), dtype=np.uint8)
+        swatch_lab = tuple(float(x) for x in np.median(srgb_to_lab_array(sw_rgb).reshape(-1, 3), axis=0))
+    else:
+        swatch_lab = hex_to_lab(str(swatch_or_hex))
+
+    is_rgba = image_pil.mode == "RGBA"
+    alpha_orig = image_pil.getchannel("A") if is_rgba else None
+    rgb_pil = image_pil.convert("RGB")
+    w, h = rgb_pil.size
+    rgb_arr = np.asarray(rgb_pil, dtype=np.uint8)
+    img_lab = srgb_to_lab_array(rgb_arr)
+
+    if mask_img is not None:
+        if isinstance(mask_img, Image.Image):
+            m_pil = mask_img.convert("L")
+        else:
+            mp = Path(mask_img)
+            if not mp.exists():
+                m_pil = None
+            else:
+                loaded_m = Image.open(mp)
+                m_pil = loaded_m.getchannel("A") if loaded_m.mode in {"RGBA", "LA"} else loaded_m.convert("L")
+        if m_pil is not None:
+            if m_pil.size != (w, h):
+                m_pil = m_pil.resize((w, h), Image.Resampling.BILINEAR)
+            mask_w = (np.asarray(m_pil, dtype=np.float32) / 255.0).clip(0.0, 1.0)
+            core_sel = mask_w >= 0.65
+            if int(np.count_nonzero(core_sel)) < 60:
+                return image_pil, {"applied": False, "reason": "empty_mask"}
+
+            # Maske içindeki koyu metal kulpları ve derin siyah gölge oyuklarını istatistikten ayır
+            core_pts = img_lab[core_sel]
+            if swatch_lab[0] > 35.0:
+                bright_pts = core_pts[core_pts[:, 0] >= max(24.0, swatch_lab[0] * 0.42)]
+                if len(bright_pts) >= 40:
+                    core_pts = bright_pts
+            med_L = float(np.median(core_pts[:, 0]))
+            med_a = float(np.median(core_pts[:, 1]))
+            med_b = float(np.median(core_pts[:, 2]))
+            de_before = delta_e_2000(swatch_lab, (med_L, med_a, med_b))
+
+            L_env, a_env, b_env = _smooth_masked_lab_envelope(img_lab, mask_w, (med_L, med_a, med_b))
+            L_detail = img_lab[..., 0] - L_env
+            a_detail = img_lab[..., 1] - a_env
+            b_detail = img_lab[..., 2] - b_env
+
+            dL_env = swatch_lab[0] - L_env
+            gain_L = np.where(dL_env < 0.0, 0.92, 0.78).astype(np.float32)
+            L_tgt = L_env + np.clip(dL_env * gain_L * eff_s, -22.0, 22.0) + L_detail
+            if swatch_lab[0] >= 74.0:
+                glare_cap = min(93.8, swatch_lab[0] + 2.2)
+                L_tgt = np.where(L_tgt > glare_cap, glare_cap + (L_tgt - glare_cap) * 0.30, L_tgt)
+
+            # Düşük frekanslı sarı/sıcak ton kaymasını (histogram ortalama & yayılımı) swatch hedefine çek
+            a_tgt = a_env + np.clip((swatch_lab[1] - a_env) * eff_s, -28.0, 28.0) + a_detail * 0.78
+            b_tgt = b_env + np.clip((swatch_lab[2] - b_env) * eff_s, -28.0, 28.0) + b_detail * 0.78
+
+            # Siyah kulp veya derin oluk piksellerini rengiyle ezmemek için koyu piksel koruması
+            dark_protect = np.clip((img_lab[..., 0] - 10.0) / 14.0, 0.15, 1.0) if swatch_lab[0] > 35.0 else np.ones((h, w), dtype=np.float32)
+            eff_mask = (mask_w * dark_protect).astype(np.float32)
+
+            out_lab = img_lab.copy()
+            out_lab[..., 0] = np.clip(img_lab[..., 0] * (1.0 - eff_mask) + L_tgt * eff_mask, 0.0, 100.0)
+            out_lab[..., 1] = np.clip(img_lab[..., 1] * (1.0 - eff_mask) + a_tgt * eff_mask, -120.0, 120.0)
+            out_lab[..., 2] = np.clip(img_lab[..., 2] * (1.0 - eff_mask) + b_tgt * eff_mask, -120.0, 120.0)
+
+            out_rgb = lab_to_srgb_array(out_lab)
+            after_pts = out_lab[core_sel]
+            if swatch_lab[0] > 35.0 and int(np.count_nonzero(after_pts[:, 0] >= max(24.0, swatch_lab[0] * 0.42))) >= 40:
+                after_pts = after_pts[after_pts[:, 0] >= max(24.0, swatch_lab[0] * 0.42)]
+            after_lab = (
+                float(np.median(after_pts[:, 0])),
+                float(np.median(after_pts[:, 1])),
+                float(np.median(after_pts[:, 2])),
+            )
+            de_after = delta_e_2000(swatch_lab, after_lab)
+
+            out_pil = Image.fromarray(out_rgb, mode="RGB")
+            if is_rgba and alpha_orig is not None:
+                out_pil = out_pil.convert("RGBA")
+                out_pil.putalpha(alpha_orig)
+            return out_pil, {
+                "applied": True,
+                "mode": "masked_swatch_match",
+                "swatch_lab": [round(v, 2) for v in swatch_lab],
+                "delta_e_before": round(de_before, 3),
+                "delta_e_after": round(de_after, 3),
+            }
+
+    # Maske görseli yoksa Sayfa 2 üzerinde ROI / kapak-kilidi maskeleme ile yalnız dolapları swatch'a kilitle
+    with tempfile.TemporaryDirectory() as tmp_d:
+        tmp_in = Path(tmp_d) / "cm_in.png"
+        tmp_out = Path(tmp_d) / "cm_out.png"
+        rgb_pil.save(tmp_in, format="PNG")
+        res = color_lock_page2_to_page1(
+            tmp_in,
+            page1_measured_lab=swatch_lab,
+            sample_boxes=sample_boxes,
+            out_path=tmp_out,
+            threshold_de=0.75,
+        )
+        if res.get("applied") and tmp_out.exists():
+            matched_pil = Image.open(tmp_out).convert("RGB")
+            if is_rgba and alpha_orig is not None:
+                matched_rgba = matched_pil.convert("RGBA")
+                matched_rgba.putalpha(alpha_orig)
+                return matched_rgba, {**res, "mode": "scene_cabinet_swatch_match"}
+            return matched_pil, {**res, "mode": "scene_cabinet_swatch_match"}
+        return image_pil, {**res, "mode": "scene_cabinet_swatch_match"}
 
 
 class ComfyUnavailableError(RuntimeError):
@@ -169,6 +450,8 @@ def build_flux_controlnet_inpaint_workflow(
     object_info: dict,
     seed: int = 202601,
     use_precomp: bool = True,
+    swatch_img_name: str | None = None,
+    enable_color_match: bool | None = None,
 ) -> dict:
     """ComfyUI'daki kurulu Flux.1 Dev (FP8) ve ControlNet modellerine göre dinamik API grafiğini kurar."""
     positive_prompt, negative_prompt = build_prompt_text(meta, use_precomp=use_precomp)
@@ -335,9 +618,21 @@ def build_flux_controlnet_inpaint_workflow(
     }
 
     wf["50"] = {"class_type": "VAEDecode", "inputs": {"samples": ["40", 0], "vae": vae_ref}}
+    final_img_ref: list = ["50", 0]
+    cm_active = bool(COMFY_CONFIG.get("enable_hex_color_match", True)) if enable_color_match is None else bool(enable_color_match)
+    if cm_active and swatch_img_name:
+        final_img_ref = attach_hex_color_match_nodes(
+            wf,
+            object_info,
+            target_img_ref=final_img_ref,
+            swatch_img_name=swatch_img_name,
+            mask_ref=["15", 0],
+            strength=0.35,
+            node_base_id=70,
+        )
     wf["60"] = {
         "class_type": "SaveImage",
-        "inputs": {"filename_prefix": f"katalog_{meta.get('model_code', 'seri')}", "images": ["50", 0]},
+        "inputs": {"filename_prefix": f"katalog_{meta.get('model_code', 'seri')}", "images": final_img_ref},
     }
     return wf
 
@@ -430,7 +725,12 @@ def composite_masked_pixels(room_path: Path, mask_path: Path, generated_bytes: b
     final_img.save(out_path, format="PNG", optimize=True)
 
 
-def run_comfy_scene_generation(series_json_path: Path, out_dir: Path, server_url: str | None = None) -> Path:
+def run_comfy_scene_generation(
+    series_json_path: Path,
+    out_dir: Path,
+    server_url: str | None = None,
+    enable_color_match: bool | None = None,
+) -> Path:
     meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
     room = meta.get("room_assets") or {}
     room_path = Path(room.get("image_path", ""))
@@ -454,12 +754,22 @@ def run_comfy_scene_generation(series_json_path: Path, out_dir: Path, server_url
     check_server_online(url)
     object_info = get_object_info(url)
 
+    cm_active = bool(COMFY_CONFIG.get("enable_hex_color_match", True)) if enable_color_match is None else bool(enable_color_match)
+    target_hex = str(meta.get("color_hex") or "#D8DCE0").strip()
+    tmp_swatch_path = out_dir / f".tmp_swatch_{uuid.uuid4().hex[:8]}.png"
+
     prefix = f"kcf_{meta.get('series_slug', 'seri')}_"
     try:
         room_up = upload_image(url, input_room_path, f"{prefix}room{input_room_path.suffix}")
         mask_up = upload_image(url, active_mask_path, f"{prefix}mask.png")
         depth_up = upload_image(url, depth_path, f"{prefix}depth.png")
         canny_up = upload_image(url, canny_path, f"{prefix}canny.png")
+
+        swatch_im = None
+        swatch_up: str | None = None
+        if cm_active:
+            swatch_im, _ = generate_hex_swatch_image(target_hex, tmp_swatch_path)
+            swatch_up = upload_image(url, tmp_swatch_path, f"{prefix}swatch.png")
 
         workflow = build_flux_controlnet_inpaint_workflow(
             room_img_name=room_up,
@@ -470,15 +780,33 @@ def run_comfy_scene_generation(series_json_path: Path, out_dir: Path, server_url
             object_info=object_info,
             seed=202601 + int(meta.get("page_left_number", 6)),
             use_precomp=use_precomp,
+            swatch_img_name=swatch_up,
+            enable_color_match=cm_active,
         )
         mode_note = "3B Ön-Giydirme + Düşük Denoise Işık Kaynaştırma" if use_precomp else "Klasik Maskeli Inpaint"
         print(f"[ComfyUI] {meta['model_code']} için Flux.1 Dev (FP8) + ControlNet başlatıldı ({mode_note})...")
         raw_bytes = execute_workflow_and_download(url, workflow, timeout_sec=COMFY_CONFIG["timeout_sec"])
+        if cm_active and swatch_im is not None:
+            raw_pil = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+            matched_pil, cm_res = apply_hex_swatch_color_match_to_image(
+                raw_pil,
+                swatch_im,
+                mask_img=active_mask_path,
+            )
+            if cm_res.get("applied"):
+                buf = io.BytesIO()
+                matched_pil.save(buf, format="PNG")
+                raw_bytes = buf.getvalue()
+                print(
+                    f"[ComfyUI-HexMatch] Maskeli kapak renk eşleme ({target_hex}): "
+                    f"dE {cm_res.get('delta_e_before')} -> {cm_res.get('delta_e_after')}"
+                )
         composite_masked_pixels(room_path, active_mask_path, raw_bytes, out_kitchen)
         (out_dir / "comfy_raw_kitchen.png").write_bytes(raw_bytes)
         print(f"[ComfyUI] Sanal mutfak sahnesi kaydedildi: {out_kitchen}")
         return out_kitchen
     finally:
+        tmp_swatch_path.unlink(missing_ok=True)
         # RTX 5070 Ti (16GB VRAM) belleğini sıradaki seri için temizle
         free_vram(url)
 
@@ -1265,9 +1593,11 @@ def relight_pieces_with_comfy(
     series_json_path: Path,
     out_dir: Path,
     server_url: str | None = None,
+    enable_color_match: bool | None = None,
 ) -> Path:
     """Normal kapakları ComfyUI GPU'da eşit ışıklandırır; uzun Boy Kapak'ta Qwen uç kayması/gölgesi olmaması için
-    Boy Kapak'ın CNC detayını %100 Blender + 2B düz-alandan koruyup birebir post-Qwen kapak parlaklığına kilitler."""
+    Boy Kapak'ın CNC detayını %100 Blender + 2B düz-alandan koruyup birebir post-Qwen kapak parlaklığına ve Hex swatch rengine kilitler."""
+    cm_active = bool(COMFY_CONFIG.get("enable_hex_color_match", True)) if enable_color_match is None else bool(enable_color_match)
     meta = json.loads(series_json_path.read_text(encoding="utf-8-sig"))
     manifest_path = out_dir / "pieces_manifest.json"
     if not manifest_path.exists():
@@ -1412,6 +1742,14 @@ def relight_pieces_with_comfy(
                         series_target_luma=t_luma,
                         series_target_spec=t_spec,
                     )
+                    if cm_active:
+                        piece_hex = str((it_meta or {}).get("color_hex") or meta.get("color_hex") or "#D8DCE0").strip()
+                        sw_im, _ = generate_hex_swatch_image(piece_hex, size=(256, 256))
+                        lit_piece, _ = apply_hex_swatch_color_match_to_image(
+                            lit_piece,
+                            sw_im,
+                            mask_img=lit_piece.getchannel("A"),
+                        )
                     lit_piece.save(lit_dir / pp.name, format="PNG", optimize=True)
 
                     lit_arr = np.asarray(lit_piece.convert("RGBA"), dtype=np.float32)
@@ -1455,7 +1793,13 @@ def relight_pieces_with_comfy(
         out_arr = np.empty_like(raw_arr, dtype=np.uint8)
         out_arr[..., :3] = np.clip(rgb, 0.0, 255.0).astype(np.uint8)
         out_arr[..., 3] = np.clip(alpha_u8, 0.0, 255.0).astype(np.uint8)
-        Image.fromarray(out_arr, mode="RGBA").save(lit_dir / pp.name, format="PNG", optimize=True)
+        tall_pil = Image.fromarray(out_arr, mode="RGBA")
+        if cm_active:
+            it_tall = piece_meta_list[t_idx] if t_idx < len(piece_meta_list) else None
+            tall_hex = str((it_tall or {}).get("color_hex") or meta.get("color_hex") or "#D8DCE0").strip()
+            sw_tall, _ = generate_hex_swatch_image(tall_hex, size=(256, 256))
+            tall_pil, _ = apply_hex_swatch_color_match_to_image(tall_pil, sw_tall, mask_img=tall_pil.getchannel("A"))
+        tall_pil.save(lit_dir / pp.name, format="PNG", optimize=True)
         print(f"[Işık-Kilit] {pp.name} -> sıfır hayalet gölge + {'kendi rengi' if is_multi_color else 'birebir post-Qwen kapak tonu'} uygulandı.", flush=True)
 
     print(f"[ComfyUI-Parça] Tüm parçalar eşit stüdyo ışığıyla hazırlandı ({len(piece_paths)} adet).")
@@ -1482,6 +1826,133 @@ def run_comfy_page1_studio_relight(
     return out_lit_path
 
 
+def build_comfy_print_upscale_workflow(
+    up_name: str,
+    src_w: int,
+    src_h: int,
+    tgt_w: int,
+    tgt_h: int,
+    object_info: dict,
+    is_studio_white_page: bool = False,
+    meta: dict | None = None,
+    prefix: str = "kcf_print_",
+    swatch_img_name: str | None = None,
+    mask_img_name: str | None = None,
+    enable_color_match: bool | None = None,
+) -> tuple[dict, str]:
+    """ComfyUI 300-325 DPI baskı yükseltme + opsiyonel (varsayılan aktif) maskeli Hex Swatch Color Match grafiğini kurar."""
+    up_info = _inspect_upscale_nodes(object_info)
+    qwen_info = _inspect_qwen_nodes(object_info)
+    has_sharpen = "ImageSharpen" in object_info
+    has_scale = "ImageScale" in object_info
+    cm_active = bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", True)) if enable_color_match is None else bool(enable_color_match)
+
+    wf: dict = {"10": {"class_type": "LoadImage", "inputs": {"image": up_name}}}
+    last_img_ref: list = ["10", 0]
+
+    def _wire_mask_color_match(img_ref: list) -> list:
+        if not (cm_active and swatch_img_name and mask_img_name and "ImageToMask" in object_info):
+            return img_ref
+        wf["68"] = {"class_type": "LoadImage", "inputs": {"image": mask_img_name}}
+        wf["69"] = {"class_type": "ImageToMask", "inputs": {"image": ["68", 0], "channel": "red"}}
+        return attach_hex_color_match_nodes(
+            wf,
+            object_info,
+            target_img_ref=img_ref,
+            swatch_img_name=swatch_img_name,
+            mask_ref=["69", 0],
+            strength=0.35,
+            node_base_id=70,
+        )
+
+    if up_info is not None:
+        wf["20"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": up_info["upscale_model"]}}
+        wf["21"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["20", 0], "image": last_img_ref}}
+        last_img_ref = ["21", 0]
+        if has_scale:
+            wf["22"] = {
+                "class_type": "ImageScale",
+                "inputs": {
+                    "image": last_img_ref,
+                    "upscale_method": "lanczos",
+                    "width": tgt_w,
+                    "height": tgt_h,
+                    "crop": "disabled",
+                },
+            }
+            last_img_ref = ["22", 0]
+        if has_sharpen:
+            wf["23"] = {
+                "class_type": "ImageSharpen",
+                "inputs": {"image": last_img_ref, "sharpen_radius": 1, "sigma": 0.55, "alpha": 0.22},
+            }
+            last_img_ref = ["23", 0]
+        last_img_ref = _wire_mask_color_match(last_img_ref)
+        wf["60"] = {"class_type": "SaveImage", "inputs": {"images": last_img_ref, "filename_prefix": f"{prefix}esrgan"}}
+        mode_desc = f"GPU Neural Upscale ({up_info['upscale_model']} -> {tgt_w}x{tgt_h})"
+
+    elif (not is_studio_white_page) and (qwen_info is not None):
+        mid_w = max(1024, min(1408, int(round(src_w / 16.0)) * 16))
+        mid_h = max(1024, min(1408, int(round(src_h / 16.0)) * 16))
+        _t_up = str((meta or {}).get("template_type") or "A1").strip().upper()
+        _scene_kind = "bedroom showroom" if _t_up == "A2" else "kitchen"
+        refine_prompt = (
+            f"Ultra-crisp 8k commercial print architectural {_scene_kind} photography clarity enhancement. "
+            "Strictly keep all cabinets, doors, CNC ridge profiles, surfaces, walls, lighting, and room layout 100% identical. "
+            "Sharpen subtle natural stone marble veining, timber grain, satin lacquered surface texture, glass reflections, and razor-clean architectural edges."
+        )
+        wf = build_qwen_studio_relight_workflow(
+            img_name=up_name,
+            prompt_text=refine_prompt,
+            qwen_info=qwen_info,
+            seed=202699 + int((meta or {}).get("page_right_number", 7)),
+            denoise=float(COMFY_PRINT_ENHANCE_CONFIG.get("kitchen_refine_denoise", 0.14)),
+            steps=int(COMFY_PRINT_ENHANCE_CONFIG.get("kitchen_refine_steps", 12)),
+            cfg=2.2,
+            prefix=f"{prefix}qwen_refine",
+            target_size=(mid_w, mid_h),
+            object_info=object_info,
+            use_lightning=False,
+        )
+        if has_scale:
+            wf["55"] = {
+                "class_type": "ImageScale",
+                "inputs": {"image": ["15", 0], "upscale_method": "lanczos", "width": tgt_w, "height": tgt_h, "crop": "disabled"},
+            }
+            tail_ref: list = ["55", 0]
+        else:
+            tail_ref = ["15", 0]
+        if has_sharpen:
+            wf["56"] = {
+                "class_type": "ImageSharpen",
+                "inputs": {"image": tail_ref, "sharpen_radius": 1, "sigma": 0.60, "alpha": 0.25},
+            }
+            tail_ref = ["56", 0]
+        tail_ref = _wire_mask_color_match(tail_ref)
+        wf["16"] = {"class_type": "SaveImage", "inputs": {"images": tail_ref, "filename_prefix": f"{prefix}qwen_print"}}
+        mode_desc = f"Qwen GPU Doku Netleştirme + {tgt_w}x{tgt_h} Baskı Ölçeği"
+
+    elif has_scale:
+        wf["22"] = {
+            "class_type": "ImageScale",
+            "inputs": {"image": last_img_ref, "upscale_method": "lanczos", "width": tgt_w, "height": tgt_h, "crop": "disabled"},
+        }
+        last_img_ref = ["22", 0]
+        if has_sharpen:
+            wf["23"] = {
+                "class_type": "ImageSharpen",
+                "inputs": {"image": last_img_ref, "sharpen_radius": 1, "sigma": 0.62, "alpha": 0.26},
+            }
+            last_img_ref = ["23", 0]
+        last_img_ref = _wire_mask_color_match(last_img_ref)
+        wf["60"] = {"class_type": "SaveImage", "inputs": {"images": last_img_ref, "filename_prefix": f"{prefix}gpu_sharp"}}
+        mode_desc = f"GPU Lanczos + ImageSharpen ({tgt_w}x{tgt_h})"
+    else:
+        raise ComfyUnavailableError("ComfyUI içinde baskı büyütme düğümü bulunamadı.")
+
+    return wf, mode_desc
+
+
 def run_comfy_print_upscale(
     input_png_path: Path,
     out_png_path: Path,
@@ -1489,8 +1960,14 @@ def run_comfy_print_upscale(
     alpha_mask_path: Path | None = None,
     meta: dict | None = None,
     server_url: str | None = None,
+    enable_color_match: bool | None = None,
+    sample_boxes: list[list[float]] | None = None,
 ) -> Path:
-    """Yazısız katalog görsellerini ComfyUI GPU ile 300-325 DPI baskı netliğine (~2600 px / ~315 DPI) yükseltir."""
+    """Yazısız katalog görsellerini ComfyUI GPU ile 300-325 DPI baskı netliğine (~2600 px / ~315 DPI) yükseltir.
+
+    Opsiyonel ancak varsayılan olarak aktif Hex Color Match adımı ile ERP'den gelen Hex renk kodundan
+    düz bir swatch karesi üretir ve yalnızca kapak/maske yüzeylerine hedef renk eşleştirmesi uygular.
+    """
     if not input_png_path.exists():
         raise FileNotFoundError(f"Baskı yükseltme girdisi bulunamadı: {input_png_path}")
 
@@ -1508,109 +1985,83 @@ def run_comfy_print_upscale(
     check_server_online(url)
     object_info = get_object_info(url)
 
-    up_info = _inspect_upscale_nodes(object_info)
-    qwen_info = _inspect_qwen_nodes(object_info)
-    has_sharpen = "ImageSharpen" in object_info
-    has_scale = "ImageScale" in object_info
     slug = (meta or {}).get("series_slug", "seri")
     tag = "p1" if is_studio_white_page else "p2"
     prefix = f"kcf_print_{tag}_{slug}_"
 
+    eff_meta = meta or {}
+    is_multi_color = bool(is_studio_white_page and _is_multi_color_catalog(eff_meta, eff_meta.get("items") or []))
+    cm_requested = bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", True)) if enable_color_match is None else bool(enable_color_match)
+    cm_active = cm_requested and not is_multi_color
+    target_hex = str(eff_meta.get("color_hex") or "#D8DCE0").strip()
+
+    door_mask_candidate = out_png_path.parent / "door_mask.png"
+    eff_mask_path: Path | None = (
+        alpha_mask_path
+        if (is_studio_white_page and alpha_mask_path and alpha_mask_path.exists())
+        else (door_mask_candidate if (not is_studio_white_page and door_mask_candidate.exists()) else None)
+    )
+    eff_sample_boxes = sample_boxes
+    if eff_sample_boxes is None and not is_studio_white_page:
+        qa_p = out_png_path.parent / "qa_report.json"
+        if qa_p.exists():
+            try:
+                eff_sample_boxes = (json.loads(qa_p.read_text(encoding="utf-8")).get("page2_audit") or {}).get("cabinet_sample_boxes")
+            except Exception:
+                eff_sample_boxes = None
+
+    tmp_swatch_path = out_png_path.parent / f".tmp_print_swatch_{uuid.uuid4().hex[:8]}.png"
+    tmp_mask_path = out_png_path.parent / f".tmp_print_mask_{uuid.uuid4().hex[:8]}.png"
+
     try:
         up_name = upload_image(url, input_png_path, f"{prefix}in.png")
-        wf: dict = {"10": {"class_type": "LoadImage", "inputs": {"image": up_name}}}
-        last_img_ref = ["10", 0]
+        swatch_im = None
+        swatch_up: str | None = None
+        mask_up: str | None = None
 
-        if up_info is not None:
-            # Yol A: Neural 4x ESRGAN / UltraSharp GPU Süper-Çözünürlük
-            wf["20"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": up_info["upscale_model"]}}
-            wf["21"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["20", 0], "image": last_img_ref}}
-            last_img_ref = ["21", 0]
-            if has_scale:
-                wf["22"] = {
-                    "class_type": "ImageScale",
-                    "inputs": {
-                        "image": last_img_ref,
-                        "upscale_method": "lanczos",
-                        "width": tgt_w,
-                        "height": tgt_h,
-                        "crop": "disabled",
-                    },
-                }
-                last_img_ref = ["22", 0]
-            if has_sharpen:
-                wf["23"] = {
-                    "class_type": "ImageSharpen",
-                    "inputs": {"image": last_img_ref, "sharpen_radius": 1, "sigma": 0.55, "alpha": 0.22},
-                }
-                last_img_ref = ["23", 0]
-            wf["60"] = {"class_type": "SaveImage", "inputs": {"images": last_img_ref, "filename_prefix": f"{prefix}esrgan"}}
-            mode_desc = f"GPU Neural Upscale ({up_info['upscale_model']} -> {tgt_w}x{tgt_h})"
+        if cm_active:
+            swatch_im, _ = generate_hex_swatch_image(target_hex, tmp_swatch_path)
+            swatch_up = upload_image(url, tmp_swatch_path, f"{prefix}swatch.png")
+            if eff_mask_path is not None:
+                # Alpha maskesini L siyah-beyaz maske PNG'sine dönüştürüp ComfyUI ImageToMask'a ver
+                with Image.open(eff_mask_path) as mim:
+                    l_mask = mim.getchannel("A") if mim.mode in {"RGBA", "LA"} else mim.convert("L")
+                    l_mask.save(tmp_mask_path, format="PNG")
+                mask_up = upload_image(url, tmp_mask_path, f"{prefix}mask.png")
 
-        elif (not is_studio_white_page) and (qwen_info is not None):
-            # Yol B (Sayfa 2 Mutfak, ESRGAN yoksa): Qwen GPU Düşük-Denoise Doku Netleştirme + GPU Lanczos + Sharpen
-            mid_w = max(1024, min(1408, int(round(src_w / 16.0)) * 16))
-            mid_h = max(1024, min(1408, int(round(src_h / 16.0)) * 16))
-            _t_up = str((meta or {}).get("template_type") or "A1").strip().upper()
-            _scene_kind = "bedroom showroom" if _t_up == "A2" else "kitchen"
-            refine_prompt = (
-                f"Ultra-crisp 8k commercial print architectural {_scene_kind} photography clarity enhancement. "
-                "Strictly keep all cabinets, doors, CNC ridge profiles, surfaces, walls, lighting, and room layout 100% identical. "
-                "Sharpen subtle natural stone marble veining, timber grain, satin lacquered surface texture, glass reflections, and razor-clean architectural edges."
-            )
-            wf = build_qwen_studio_relight_workflow(
-                img_name=up_name,
-                prompt_text=refine_prompt,
-                qwen_info=qwen_info,
-                seed=202699 + int((meta or {}).get("page_right_number", 7)),
-                denoise=float(COMFY_PRINT_ENHANCE_CONFIG.get("kitchen_refine_denoise", 0.14)),
-                steps=int(COMFY_PRINT_ENHANCE_CONFIG.get("kitchen_refine_steps", 12)),
-                cfg=2.2,
-                prefix=f"{prefix}qwen_refine",
-                target_size=(mid_w, mid_h),
-                object_info=object_info,
-                use_lightning=False,
-            )
-            if has_scale:
-                wf["55"] = {
-                    "class_type": "ImageScale",
-                    "inputs": {"image": ["15", 0], "upscale_method": "lanczos", "width": tgt_w, "height": tgt_h, "crop": "disabled"},
-                }
-                tail_ref = ["55", 0]
-            else:
-                tail_ref = ["15", 0]
-            if has_sharpen:
-                wf["56"] = {
-                    "class_type": "ImageSharpen",
-                    "inputs": {"image": tail_ref, "sharpen_radius": 1, "sigma": 0.60, "alpha": 0.25},
-                }
-                tail_ref = ["56", 0]
-            wf["16"] = {"class_type": "SaveImage", "inputs": {"images": tail_ref, "filename_prefix": f"{prefix}qwen_print"}}
-            mode_desc = f"Qwen GPU Doku Netleştirme + {tgt_w}x{tgt_h} Baskı Ölçeği"
-
-        elif has_scale:
-            # Yol C (Sayfa 1 Beyaz Zemin, ESRGAN yoksa): Çizgileri hiç eritmeden GPU Lanczos + ImageSharpen
-            wf["22"] = {
-                "class_type": "ImageScale",
-                "inputs": {"image": last_img_ref, "upscale_method": "lanczos", "width": tgt_w, "height": tgt_h, "crop": "disabled"},
-            }
-            last_img_ref = ["22", 0]
-            if has_sharpen:
-                wf["23"] = {
-                    "class_type": "ImageSharpen",
-                    "inputs": {"image": last_img_ref, "sharpen_radius": 1, "sigma": 0.62, "alpha": 0.26},
-                }
-                last_img_ref = ["23", 0]
-            wf["60"] = {"class_type": "SaveImage", "inputs": {"images": last_img_ref, "filename_prefix": f"{prefix}gpu_sharp"}}
-            mode_desc = f"GPU Lanczos + ImageSharpen ({tgt_w}x{tgt_h})"
-        else:
-            raise ComfyUnavailableError("ComfyUI içinde baskı büyütme düğümü bulunamadı.")
+        wf, mode_desc = build_comfy_print_upscale_workflow(
+            up_name=up_name,
+            src_w=src_w,
+            src_h=src_h,
+            tgt_w=tgt_w,
+            tgt_h=tgt_h,
+            object_info=object_info,
+            is_studio_white_page=is_studio_white_page,
+            meta=eff_meta,
+            prefix=prefix,
+            swatch_img_name=swatch_up,
+            mask_img_name=mask_up,
+            enable_color_match=cm_active,
+        )
 
         print(f"[ComfyUI-Baskı] {input_png_path.name} büyütülüyor ({mode_desc})...")
         out_bytes = execute_workflow_and_download(url, wf, timeout_sec=COMFY_CONFIG["timeout_sec"])
         res_pil = Image.open(io.BytesIO(out_bytes)).convert("RGB")
         if res_pil.size != (tgt_w, tgt_h):
             res_pil = res_pil.resize((tgt_w, tgt_h), Image.Resampling.LANCZOS)
+
+        if cm_active and swatch_im is not None:
+            res_pil, cm_res = apply_hex_swatch_color_match_to_image(
+                res_pil,
+                swatch_im,
+                mask_img=eff_mask_path,
+                sample_boxes=eff_sample_boxes,
+            )
+            if cm_res.get("applied"):
+                print(
+                    f"[ComfyUI-HexMatch] Baskı çıktısı kapaklara kilitlendi ({target_hex}, {cm_res.get('mode')}): "
+                    f"dE {cm_res.get('delta_e_before')} -> {cm_res.get('delta_e_after')}"
+                )
 
         # Sayfa 1'de kapak + 3 katmanlı 3B gölge kuşağı dışındaki beyaz kenarların saf #FFFFFF kalmasını garantile
         if is_studio_white_page and alpha_mask_path and alpha_mask_path.exists():
@@ -1632,6 +2083,8 @@ def run_comfy_print_upscale(
         print(f"[ComfyUI-Baskı] Baskı kalitesi görsel hazır: {out_png_path.name} ({tgt_w}x{tgt_h} px)")
         return out_png_path
     finally:
+        tmp_swatch_path.unlink(missing_ok=True)
+        tmp_mask_path.unlink(missing_ok=True)
         free_vram(url)
 
 

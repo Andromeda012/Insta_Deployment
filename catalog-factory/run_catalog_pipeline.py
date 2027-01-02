@@ -180,7 +180,7 @@ def auto_tune_blender_lighting(
     cur_tuning = build_initial_tuning_for_series(init_mesh, finishes)
 
     for depth_guess in (init_mesh.get("depth_class") or "medium_stepped", "deep_carved", "shallow_fluted"):
-        guess_key = f"{cinfo['cache_l_bucket']}|{cinfo['cache_c_bucket']}|{fin_key}|{depth_guess}"
+        guess_key = f"std|{cinfo['cache_l_bucket']}|{cinfo['cache_c_bucket']}|{fin_key}|{depth_guess}"
         cached = load_cached_tuning(cache_path, guess_key)
         if cached and float(cached.get("quality_score") or 0.0) >= 88.0:
             cur_tuning = clamp_tuning(cached["tuning"])
@@ -836,6 +836,12 @@ def main() -> int:
             if p2_src and p2_src.exists() and (args.force or not kitchen_print_png.exists()):
                 print("\n[Katman 2 — ComfyUI GPU] Sayfa 2 mekan görseli 315 DPI baskı netliğine yükseltiliyor...")
                 try:
+                    p2_boxes = None
+                    if qa_report_path.exists():
+                        try:
+                            p2_boxes = (json.loads(qa_report_path.read_text(encoding="utf-8")).get("page2_audit") or {}).get("cabinet_sample_boxes")
+                        except Exception:
+                            p2_boxes = None
                     run_comfy_print_upscale(
                         p2_src,
                         kitchen_print_png,
@@ -843,6 +849,8 @@ def main() -> int:
                         alpha_mask_path=None,
                         meta=meta,
                         server_url=comfy_url,
+                        enable_color_match=bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", True)),
+                        sample_boxes=p2_boxes,
                     )
                 except (ComfyUnavailableError, Exception) as uexc2:
                     print(f"[UYARI-COMFY] Katman 2 (Sayfa 2/Mutfak Baskı Yükseltme) atlandı: {uexc2}")

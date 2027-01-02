@@ -59,7 +59,7 @@ TUNING_BOUNDS: dict[str, tuple[float, float]] = {
     "albedo_chroma_comp": (0.72, 1.45),
     "crevice_ao_factor": (0.08, 0.62),
     "crevice_ao_min_shade": (0.55, 0.92),
-    "specular_ior_level": (0.12, 0.62),
+    "specular_ior_level": (0.08, 0.62),
     "roughness_offset": (-0.10, 0.14),
     "sheen_weight": (0.0, 0.30),
 }
@@ -376,37 +376,33 @@ def build_initial_tuning_for_series(mesh_summary: dict[str, Any], finishes: dict
         t["crevice_ao_factor"] = 0.42
 
     if b_class == "very_light":
-        # Crisp directional groove shadows + zero milky sheen on light creams/whites (e.g. Soft Aytaşı, Saten Beyaz)
+        # Under Standard view transform (linear sRGB->sRGB), zero AgX chroma distortion needed; tame bevel highlights cleanly
         t["exposure"] = -0.10
-        t["albedo_l_comp"] = 0.94
-        t["key_energy"] = min(t["key_energy"], 6.55)
+        t["albedo_l_comp"] = 1.0
+        t["albedo_chroma_comp"] = 1.0
+        t["key_energy"] = min(t["key_energy"], 6.20)
         t["key_angle_deg"] = min(t["key_angle_deg"], 10.5)
         t["fill_energy"] = min(t["fill_energy"], 0.44)
         t["hdri_front_base"] = 0.22
         t["crevice_ao_factor"] = max(t["crevice_ao_factor"], 0.46)
         t["crevice_ao_min_shade"] = min(t["crevice_ao_min_shade"], 0.58)
         if not is_parlak:
-            t["specular_ior_level"] = 0.11
+            t["specular_ior_level"] = 0.10
             t["sheen_weight"] = 0.0
-        if chroma >= 4.0:
-            t["albedo_chroma_comp"] = 1.24
     elif b_class == "light":
         t["exposure"] = -0.06
-        t["key_energy"] = min(t["key_energy"], 6.75)
+        t["albedo_l_comp"] = 1.0
+        t["albedo_chroma_comp"] = 1.0
+        t["key_energy"] = min(t["key_energy"], 6.45)
         t["fill_energy"] = min(t["fill_energy"], 0.56)
         t["crevice_ao_factor"] = max(t["crevice_ao_factor"], 0.40)
         if not is_parlak:
-            t["specular_ior_level"] = 0.15
+            t["specular_ior_level"] = 0.14
             t["sheen_weight"] = 0.01
-        if chroma >= 6.0:
-            t["albedo_chroma_comp"] = 1.18
     elif b_class == "dark":
-        t["exposure"] = 0.08
-        t["albedo_l_comp"] = 1.08
+        t["exposure"] = 0.06
+        t["albedo_l_comp"] = 1.04
         t["fill_energy"] = max(t["fill_energy"], 1.05)
-
-    if chroma > 18.0:
-        t["albedo_chroma_comp"] = max(t["albedo_chroma_comp"], 1.16)
 
     return clamp_tuning(t)
 
@@ -641,6 +637,143 @@ def save_cached_tuning(cache_path: Path, cache_key: str, tuning: dict[str, Any],
         pass
 
 
+def _normalize_hex_code(raw_hex: str | None, fallback: str = "#D8DCE0") -> str:
+    clean = str(raw_hex or fallback).strip().lstrip("#").upper()
+    if len(clean) == 3:
+        clean = "".join(ch * 2 for ch in clean)
+    if not re.fullmatch(r"[0-9A-F]{6}", clean):
+        clean = fallback.strip().lstrip("#").upper()
+    return f"#{clean}"
+
+
+def resolve_handle_hardware_prompt_spec(meta: dict[str, Any]) -> dict[str, Any]:
+    """ERP kulp seçimini model adı vermeden açık tip, renk ve montaj yönüne çevirir (Nano Banana 3 Kulp Kilidi)."""
+    raw_style = str(meta.get("handle_style") or "none").strip().lower()
+    raw_color = str(meta.get("handle_color") or "brushed_gold").strip().lower()
+
+    color_map = {
+        "brushed_gold": "warm brushed satin brass metallic finish",
+        "matte_black": "deep matte black powder-coated metal",
+        "brushed_nickel": "brushed satin nickel stainless inox metal",
+        "antique_bronze": "aged dark antique bronze metal",
+        "chrome": "mirror-polished silver chrome metal",
+        "champagne": "soft satin champagne light gold metal",
+        "anthracite": "smoked brushed dark anthracite metal",
+    }
+    color_desc = color_map.get(raw_color, "warm brushed satin brass metallic finish")
+
+    if raw_style in {"", "none", "handleless"}:
+        return {
+            "has_handles": False,
+            "handle_type_desc": "handleless push-to-open architectural fronts",
+            "handle_color_desc": "none",
+            "orientation_rule": "Zero protruding hardware anywhere on hinged doors, tall doors, or drawer fronts.",
+            "full_constraint": (
+                "HARDWARE LOCK (HANDLELESS): 100% handleless push-to-open fronts with ZERO protruding pulls, knobs, or bars anywhere on doors or drawers."
+            ),
+        }
+
+    if raw_style == "minimal_bar":
+        type_desc = f"slim straight cylindrical linear rod pull handles in {color_desc}"
+        orient = (
+            "Orientation lock: mount VERTICALLY along the outer vertical opening frame stile (near upper edge on base doors, lower edge on upper doors, "
+            "and waist-height only on tall pantry doors); mount HORIZONTALLY centered in the exact geometric center of every drawer front (never vertical on drawers, never horizontal on hinged doors)."
+        )
+    elif raw_style == "t_bar":
+        type_desc = f"architectural T-shaped cylindrical post pull handles in {color_desc}"
+        orient = (
+            "Orientation lock: mount VERTICALLY along the outer vertical opening frame stile on base/upper hinged doors (waist-height aligned on tall doors); "
+            "mount HORIZONTALLY centered dead-center across every drawer front."
+        )
+    elif raw_style == "classic_knob":
+        type_desc = f"compact round turned mushroom cabinet knob pulls in {color_desc}"
+        orient = (
+            "Orientation lock: center cleanly on the outer vertical opening frame stile at ergonomic reach height on base/upper hinged doors "
+            "(waist-height aligned on tall pantry doors, never perched on the extreme outer tip); place ONE knob centered dead-center in the inner panel of every drawer front."
+        )
+    elif raw_style == "cup_pull":
+        type_desc = f"half-moon recessed shell cup pulls in {color_desc} on drawers paired with matching small round turned knobs in {color_desc} on hinged doors"
+        orient = (
+            "Orientation lock: mount cup pulls HORIZONTALLY cupped downward dead-center across the middle of every drawer front; "
+            "mount round knobs vertically aligned on the outer vertical opening stile of base/upper doors and strictly at waist height on tall pantry doors."
+        )
+    elif raw_style == "arch_pull":
+        type_desc = f"curved sculpted classic bridge arch pull handles in {color_desc}"
+        orient = (
+            "Orientation lock: mount VERTICALLY along the outer vertical opening stile of base/upper doors (waist-height only on tall doors); "
+            "mount HORIZONTALLY centered dead-center on every drawer front."
+        )
+    elif raw_style == "hidden_profile":
+        type_desc = f"integrated recessed aluminum Gola edge-channel profiles in {color_desc}"
+        orient = (
+            "Orientation lock: embed clean HORIZONTAL recessed grip channels flush along top edges of base doors/drawers and VERTICALLY along the opening seam of tall pantry doors, with zero protruding pulls."
+        )
+    else:
+        type_desc = f"architectural furniture pulls in {color_desc}"
+        orient = (
+            "Orientation lock: mount VERTICALLY along the outer vertical opening stile on hinged doors (waist-height aligned on tall doors) "
+            "and HORIZONTALLY centered in the middle of every drawer front."
+        )
+
+    return {
+        "has_handles": True,
+        "handle_type_desc": type_desc,
+        "handle_color_desc": color_desc,
+        "orientation_rule": orient,
+        "full_constraint": (
+            f"HARDWARE TYPE, COLOR & ORIENTATION LOCK (DO NOT INVENT OTHER HARDWARE): Use ONLY {type_desc}. {orient} "
+            "Never substitute another handle shape or metal color."
+        ),
+    }
+
+
+def build_nanobanana_hard_constraints(meta: dict[str, Any]) -> dict[str, Any]:
+    """Claude AI -> Nano Banana 3 (Antigravity/Gemini) için değiştirilemez Boy Kapak, Kulp ve 5500K Hex Renk kilitlerini üretir."""
+    eff_hex = _normalize_hex_code(meta.get("color_hex"), "#D8DCE0")
+    hw = resolve_handle_hardware_prompt_spec(meta)
+    items = list(meta.get("items") or [])
+    has_tall = any(
+        str(it.get("variation_type") or "").lower() in {"boy_kapak", "boy"}
+        for it in items
+    )
+
+    if hw["has_handles"]:
+        tall_door_lock = (
+            "The tall pantry doors (01) are SINGLE monolithic full-height doors with recessed panels on one continuous slab. "
+            "Do NOT split them horizontally into two separate cabinet doors. "
+            "Place handles ONLY at waist height (vertical bar/knob aligned to center), never at top and bottom edges."
+        )
+    else:
+        tall_door_lock = (
+            "The tall pantry doors (01) are SINGLE monolithic full-height doors with recessed panels on one continuous slab. "
+            "Do NOT split them horizontally into two separate cabinet doors. "
+            "Keep every tall door 100% handleless push-to-open with zero handles at top, center, or bottom."
+        )
+
+    handle_lock = hw["full_constraint"]
+    color_lock = (
+        f"Strictly match the exact hex color {eff_hex} under neutral white daylight (5500K). "
+        "Avoid any yellow cast, cream shift, or warm sepia tint on cabinet surfaces."
+    )
+
+    hard_list: list[str] = []
+    if has_tall or not items:
+        hard_list.append(tall_door_lock)
+    hard_list.append(handle_lock)
+    hard_list.append(color_lock)
+
+    return {
+        "hex_code": eff_hex,
+        "has_tall": has_tall,
+        "has_handles": hw["has_handles"],
+        "hardware_spec": hw,
+        "tall_door_lock": tall_door_lock,
+        "handle_lock": handle_lock,
+        "color_lock": color_lock,
+        "hard_constraints": hard_list,
+    }
+
+
 def compile_antigravity_directives(
     meta: dict[str, Any],
     mesh_summary: dict[str, Any],
@@ -649,8 +782,9 @@ def compile_antigravity_directives(
     model: str = "",
     macro_ref_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Compile ironclad geometric & colorimetry prompt directives for Antigravity Scene Gen."""
-    target_hex = str(meta.get("color_hex") or mesh_summary.get("target_color_hex") or "#D8DCE0").strip()
+    """Compile ironclad geometric, hardware & colorimetry prompt directives for Nano Banana 3 (Antigravity Scene Gen)."""
+    hard = build_nanobanana_hard_constraints(meta)
+    target_hex = hard["hex_code"]
     color_name = str(meta.get("color_name") or "").strip()
     cinfo = mesh_summary.get("color_info") or {}
     tiers = int(mesh_summary.get("dominant_frame_tiers") or 2)
@@ -674,7 +808,8 @@ def compile_antigravity_directives(
         if raised_beads >= 1
         else ""
     )
-    # Deterministic baseline guarantees exact measurements even without Claude API
+    tall_prefix = f"{hard['tall_door_lock']} " if (hard["has_tall"] or not meta.get("items")) else ""
+    # Deterministic baseline guarantees exact measurements & hard constraints even without Claude API
     base_directives: dict[str, Any] = {
         "geometry_spec": (
             f"3D CNC Relief Depth: {relief_mm:.1f} mm ({mesh_summary.get('depth_class', 'medium_stepped')}). "
@@ -684,16 +819,23 @@ def compile_antigravity_directives(
             + ("Horizontal slatted grooves: maintain strict parallel spacing. " if has_h_grooves else "")
             + ("Ornate top/bottom filigree scrollwork: match silhouette 100%, do not simplify. " if has_scroll else "")
             + (f"Glazed grid verified from STL: {glazed_desc}. " if glazed_desc else "")
-            + "CRITICAL: Match ALL parallel grooves and raised intermediate bead lips seen in the 3.2x zoomed corner macro crop; EVERY tall Boy Kapak door stays ONE unbroken full-height door."
+            + f"{tall_prefix}{hard['handle_lock']}"
         ),
         "color_lock_spec": (
+            f"{hard['color_lock']} "
             f"EXACT Page 1 Swatch Paint Lock: HEX {target_hex} ({color_name}), CIELAB L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}. "
             + (
-                "ANTI-GLARE & LEFT-TO-RIGHT UNIFORM EXPOSURE FOR LIGHT FINISH: Use ONLY soft, even, indirect showroom daylight across the ENTIRE room -- ZERO direct sunbeams, ZERO off-screen right/left side-window glare blasting one tall Boy Kapak tower or the island into glowing white! Left tall doors, center wall doors, right tall doors, and island doors MUST share the exact same uniform matte brightness and saturation as the Page 1 swatch."
+                "ANTI-GLARE & LEFT-TO-RIGHT UNIFORM EXPOSURE FOR LIGHT FINISH: Use ONLY soft, even, indirect neutral 5500K white showroom daylight across the ENTIRE room -- ZERO direct warm sunbeams, ZERO off-screen right/left side-window glare blasting one tall Boy Kapak tower or the island into glowing white! Left tall doors, center wall doors, right tall doors, and island doors MUST share the exact same uniform matte brightness and exact pigment as HEX "
+                + target_hex
+                + "."
                 if float(meas_lab[0]) >= 73.0
-                else "Maintain true medium-rich pigment value uniformly from left to right without washing doors out to pale ivory/cream under side window light; use balanced indirect architectural lighting so every multi-groove shadow stays crisp."
+                else "Maintain true pigment value uniformly from left to right under neutral 5500K white architectural daylight without warm amber tint or washing doors out to pale ivory; every multi-groove shadow stays crisp."
             )
         ),
+        "tall_door_lock": hard["tall_door_lock"],
+        "handle_lock": hard["handle_lock"],
+        "color_lock": hard["color_lock"],
+        "hard_constraints": hard["hard_constraints"],
         "avoid_mistakes": [
             f"ZERO MOLDING SIMPLIFICATION: NEVER flatten a {groove_valleys}-groove" + (f" / {raised_beads}-raised-bead" if raised_beads >= 1 else "") + " multi-stepped perimeter into a generic 1-groove Shaker frame!",
             (
@@ -701,7 +843,7 @@ def compile_antigravity_directives(
                 if raised_beads >= 1
                 else "Do NOT reduce, widen, or blur the stepped CNC groove bevel facets around the perimeter."
             ),
-            "Keep handle hardware anchored cleanly at stiles/rails (for Boy Kapak at the mid-rail divider joint, never floating mid-panel).",
+            "NEVER split Boy Kapak (01) horizontally into two stacked cabinet doors, NEVER place handles at top/bottom edges of Boy Kapak, and NEVER introduce a yellow/warm cream shift on light cabinet finishes.",
         ],
         "backend": "heuristic",
     }
@@ -711,22 +853,33 @@ def compile_antigravity_directives(
 
     is_light_color = float(meas_lab[0]) >= 73.0
     lighting_guidance = (
-        "SOFT EVEN INDIRECT DIFFUSED SHOWROOM DAYLIGHT ONLY (STRICTLY FORBID direct sunbeams, diagonal window streaks, or white glare hotspots on any tall or island door so light pastel/cream saturation matches the swatch 1:1)"
+        "SOFT EVEN INDIRECT NEUTRAL WHITE DAYLIGHT (5500K) ONLY — STRICTLY FORBID direct warm sunbeams, yellow cast, cream shift, sepia tint, diagonal window streaks, or white glare hotspots on any tall or island door"
         if is_light_color
-        else "balanced soft oblique architectural daylight (ZERO harsh sunbeam streaks) to sculpt every step ridge cleanly without washout"
+        else "balanced soft neutral white daylight (5500K) with ZERO warm yellow/amber cast so every step ridge sculpts cleanly without washout"
+    )
+    claude_system_prompt = (
+        "Return ONLY a valid JSON object matching the requested schema. "
+        "You are compiling prompt directives for Nano Banana 3 (photorealistic architectural renderer). "
+        "You MUST preserve EVERY mandatory structural, hardware orientation, and 5500K hex color lock verbatim without altering or softening them:\n"
+        f"- TALL DOOR LOCK: {hard['tall_door_lock']}\n"
+        f"- HARDWARE TYPE/COLOR/ORIENTATION LOCK: {hard['handle_lock']}\n"
+        f"- COLOR LOCK: {hard['color_lock']}"
     )
     prompt = (
-        "You are an expert architectural millwork & CNC cabinet profile analyst writing precision directives for an AI interior renderer.\n"
+        "You are an expert architectural millwork & CNC cabinet profile analyst writing precision directives for Nano Banana 3 (AI interior renderer).\n"
         "Inspect the attached macro image (full door on left, 3.2x magnified corner + rail cross-section on right) AND the 3D STL cross-section measurements below.\n"
         f"SERIES: model={meta.get('model_code')}, series={meta.get('series_name')}, scene={scene_mode}, color={color_name} ({target_hex})\n"
         f"MEASURED STL TOPOLOGY: grooves={groove_valleys}, raised_beads={raised_beads}, corner={corner_shape}, center={center_panel_type}, relief={relief_mm:.1f}mm\n"
         f"CROSS-SECTION PATH: {topo_str}\n"
         f"EXTRA GEOMETRY: {mesh_summary.get('geometry_facts_en')}\n"
+        f"MANDATORY HARDWARE SPEC (use exact type, color & orientation, NO SKU/catalog name): {hard['handle_lock']}\n"
+        f"MANDATORY TALL PANTRY LOCK: {hard['tall_door_lock']}\n"
+        f"MANDATORY HEX COLOR LOCK: {hard['color_lock']}\n"
         f"PAGE 1 CIELAB: L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f} ({'LIGHT FINISH - ANTI-GLARE REQUIRED' if is_light_color else 'MEDIUM/DARK FINISH'})\n\n"
         "Return ONLY valid JSON with:\n"
-        "- `geometry_spec`: 2-3 ultra-concrete sentences describing EVERY visible groove, EVERY proud raised bead/fillet sticking up between channels, exact corner silhouette, fluting/scrollwork, unsplit & uncropped Boy Kapak integrity, and strict 400mm equal-width modular proportions (2:3 upper & island doors, 2:1 single-width drawers, ZERO wide double drawers or 1:1 squat island doors, ZERO Shaker simplification on island doors).\n"
-        f"- `color_lock_spec`: 1-2 sentences enforcing exact Page 1 Swatch HEX {target_hex} / CIELAB paint match + {lighting_guidance}.\n"
-        "- `avoid_mistakes`: array of 3 crisp negative rules specific to THIS model's exact profile, proportions, and anti-glare finish."
+        "- `geometry_spec`: 2-3 ultra-concrete sentences describing EVERY visible groove, EVERY proud raised bead/fillet sticking up between channels, exact corner silhouette, fluting/scrollwork, the unbroken single-slab Boy Kapak (01) rule, handle mounting orientations (vertical stiles, drawer center, Boy Kapak waist-height only), and strict 400mm equal-width modular proportions (2:3 upper & island doors, 2:1 single-width drawers, ZERO wide double drawers or 1:1 squat island doors, ZERO Shaker simplification on island doors).\n"
+        f"- `color_lock_spec`: 1-2 sentences enforcing `{hard['color_lock']}` + exact Page 1 Swatch CIELAB paint match + {lighting_guidance}.\n"
+        "- `avoid_mistakes`: array of 3 crisp negative rules specific to THIS model's exact profile, handle placement, proportions, and neutral 5500K color accuracy."
     )
 
     imgs = []
@@ -739,16 +892,29 @@ def compile_antigravity_directives(
         images=imgs or None,
         api_key=api_key,
         model=model,
-        max_tokens=560,
+        max_tokens=620,
         timeout_sec=40,
-        system_prompt="Return ONLY a valid JSON object matching the requested schema.",
+        system_prompt=claude_system_prompt,
         prefer_fast=True,
     )
     if res.get("ok") and isinstance(res.get("data"), dict):
         d = res["data"]
+        geom_out = str(d.get("geometry_spec") or base_directives["geometry_spec"]).strip()
+        color_out = str(d.get("color_lock_spec") or base_directives["color_lock_spec"]).strip()
+        # Hard-constraint guarantee: even if Claude summarizes, verbatim lock clauses remain in compiled output
+        if (hard["has_tall"] or not meta.get("items")) and "single monolithic full-height" not in geom_out.lower():
+            geom_out = f"{geom_out} {hard['tall_door_lock']}"
+        if "orientation lock" not in geom_out.lower() and "handleless" not in geom_out.lower():
+            geom_out = f"{geom_out} {hard['handle_lock']}"
+        if "5500k" not in color_out.lower() or target_hex.lower() not in color_out.lower():
+            color_out = f"{hard['color_lock']} {color_out}"
         merged = {
-            "geometry_spec": str(d.get("geometry_spec") or base_directives["geometry_spec"]).strip(),
-            "color_lock_spec": str(d.get("color_lock_spec") or base_directives["color_lock_spec"]).strip(),
+            "geometry_spec": geom_out.strip(),
+            "color_lock_spec": color_out.strip(),
+            "tall_door_lock": hard["tall_door_lock"],
+            "handle_lock": hard["handle_lock"],
+            "color_lock": hard["color_lock"],
+            "hard_constraints": hard["hard_constraints"],
             "avoid_mistakes": [str(x).strip() for x in (d.get("avoid_mistakes") or base_directives["avoid_mistakes"]) if str(x).strip()][:5],
             "backend": res.get("backend", "api"),
         }

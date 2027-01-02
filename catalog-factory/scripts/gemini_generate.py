@@ -33,6 +33,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from config import GEMINI_CONFIG, VARIATION_SPECS
+from scripts.claude_qa import build_nanobanana_hard_constraints, resolve_handle_hardware_prompt_spec
 
 
 def resolve_gemini_api_key(cli_key: str | None = None) -> str:
@@ -164,21 +165,15 @@ def collect_unique_piece_references(meta: dict, series_out: Path, max_refs: int 
 
 def _describe_finish_and_handles(meta: dict) -> tuple[str, str]:
     finishes = meta.get("finishes") or {}
-    handle_style = str(meta.get("handle_style") or "none").strip().lower()
 
     if finishes.get("parlak"):
         finish_desc = "ultra-smooth high-gloss mirror lacquered finish with crisp soft architectural reflections"
     elif finishes.get("hareli"):
         finish_desc = "subtle vertical woodgrain textured membrane lacquer with refined tactile depth"
     else:
-        finish_desc = "velvety matte soft-touch membrane finish with natural diffused showroom lighting"
+        finish_desc = "velvety matte soft-touch membrane finish with neutral diffused 5500K showroom lighting"
 
-    if handle_style == "minimal_bar":
-        handle_desc = "slim brushed satin minimalist edge-bar handles fitted neatly on each door/drawer"
-    elif handle_style == "classic_knob":
-        handle_desc = "refined small satin brass round cabinet knobs positioned consistently"
-    else:
-        handle_desc = "clean handleless / integrated J-pull architectural cabinet fronts with NO added protruding pulls"
+    handle_desc = resolve_handle_hardware_prompt_spec(meta)["full_constraint"]
     return finish_desc, handle_desc
 
 
@@ -196,6 +191,9 @@ def build_template_aware_prompt(
     color_hex = meta.get("color_hex", "#D8DCE0")
     compatible_doors = str(meta.get("compatible_doors") or "").strip()
     finish_desc, handle_desc = _describe_finish_and_handles(meta)
+    hard = build_nanobanana_hard_constraints(meta)
+    color_hex = hard["hex_code"]
+    hard_block = "\n".join(f"- {c}" for c in hard["hard_constraints"])
 
     img_cursor = 1
     room_idx = img_cursor
@@ -261,6 +259,9 @@ Goal: {scene_goal}
 - Surface Finish: {finish_desc}.
 - Hardware: {handle_desc}.
 - Glass Cabinets: Where glass vitrine frames exist in Image {room_idx}, apply the matching painted CNC perimeter rail/mullion frame while keeping transparent clear/fluted glass so interior shelves, dishes, and warm LED lighting remain crystal visible.
+
+[MANDATORY HARD CONSTRAINTS]
+{hard_block}
 
 [CABINET PLACEMENT & EXPECTED RESULT]
 {cabinet_scope}

@@ -29,6 +29,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from config import ANTIGRAVITY_CONFIG, TEMPLATE_TYPE_ALIASES, VARIATION_SPECS
+from scripts.claude_qa import build_nanobanana_hard_constraints, resolve_handle_hardware_prompt_spec
 
 
 class AntigravityUnavailableError(RuntimeError):
@@ -146,20 +147,20 @@ _ISLAND_MODE_RULES = {
 
 _ATMOSPHERE_RULES = {
     "daylight_warm": (
-        "ATMOSPHERE & LIGHTING — WARM DIFFUSED NATURAL DAYLIGHT: Soft indirect sheer-filtered daylight through floor-to-ceiling black steel window (ZERO harsh direct sunbeams or blown-out white glare streaks on cabinet doors), honed marble/travertine stone, "
-        "warm natural oak flooring, inviting Architectural Digest daylight tone."
+        "ATMOSPHERE & LIGHTING — BALANCED NEUTRAL WHITE DAYLIGHT (5500K): Soft indirect sheer-filtered neutral 5500K showroom daylight through floor-to-ceiling black steel window (ZERO yellow sunbeams or blown-out white glare streaks on cabinet doors), honed marble/travertine stone, "
+        "natural oak flooring, clean Architectural Digest daylight tone."
     ),
     "bright_nordic": (
-        "ATMOSPHERE & LIGHTING — CRISP NORDIC MINIMALIST: Balanced soft diffused Nordic morning daylight (even matte exposure, ZERO overexposed white glare hotspots on cabinet fronts), clean chalk-white plaster walls, "
+        "ATMOSPHERE & LIGHTING — CRISP NORDIC MINIMALIST (5500K): Balanced soft diffused neutral white morning daylight (5500K, even matte exposure, ZERO overexposed white glare hotspots on cabinet fronts), clean chalk-white plaster walls, "
         "white Carrara marble counters, bleached oak planks, serene gallery simplicity."
     ),
     "moody_luxury": (
-        "ATMOSPHERE & LIGHTING — EVENING LUXURY SHOWROOM: Dramatic sophisticated ambiance, recessed warm 2700K indirect cove & under-cabinet LED strips, "
+        "ATMOSPHERE & LIGHTING — ARCHITECTURAL LUXURY SHOWROOM (NEUTRAL 5500K DAYLIGHT ACCENTS): Sophisticated neutral stone & charcoal architectural backdrop lit cleanly by neutral 5500K showroom daylight (ZERO yellow 2700K cast or amber glare on painted doors), "
         "deep veined dark Pietra/Calacatta stone accents, subtle brushed brass or matte black fixtures."
     ),
     "editorial_loft": (
-        "ATMOSPHERE & LIGHTING — ORGANIC LOFT & TRAVERTINE: Rich tactile natural travertine stone counters and backsplash, "
-        "smoked warm walnut/oak accents, sculpted ceramic vessels, soft indirect warm architectural daylight (ZERO harsh sunbeam streaks on cabinets)."
+        "ATMOSPHERE & LIGHTING — ORGANIC LOFT & TRAVERTINE (5500K): Rich tactile natural travertine stone counters and backsplash, "
+        "smoked natural walnut/oak accents, sculpted ceramic vessels, soft indirect neutral white architectural daylight (5500K, ZERO harsh yellow sunbeam streaks on cabinets)."
     ),
 }
 
@@ -588,58 +589,12 @@ def build_antigravity_scene_prompt(
     else:
         finish_desc = "velvety matte soft-touch lacquered/membrane finish"
 
-    handle_color_map = {
-        "brushed_gold": "warm brushed satin brass / matte gold",
-        "matte_black": "deep matte black anodized metal",
-        "brushed_nickel": "brushed satin nickel / stainless steel inox",
-        "antique_bronze": "aged antique bronze / dark patinated brass",
-        "chrome": "polished mirror chrome",
-        "champagne": "soft champagne satin metallic gold",
-        "anthracite": "smoked anthracite / gunmetal brushed metal",
-    }
-    h_color_desc = handle_color_map.get(handle_color, "warm brushed satin brass / matte gold")
-
-    handle_style_map = {
-        "minimal_bar": (
-            f"sleek minimalist slim linear bar handles in {h_color_desc}, mounted cleanly vertically along the outer opening stiles "
-            f"of tall/wall/base doors and horizontally centered on drawers"
-        ),
-        "t_bar": (
-            f"modern architectural cylindrical T-bar handles in {h_color_desc}, mounted cleanly on the outer stiles of doors "
-            f"and centered horizontally on drawers"
-        ),
-        "classic_knob": (
-            f"refined classic round furniture knob handles in {h_color_desc}, centered cleanly in the middle of the outer vertical opening frame stile "
-            f"at ergonomic latch height on every door (NEVER perched on the extreme outer corner tip of an island or wall door!) and centered horizontally/vertically on every drawer"
-        ),
-        "cup_pull": (
-            f"classic half-moon shell/cup pull handles in {h_color_desc} centered horizontally on drawers, paired with matching {h_color_desc} round knobs on tall and cabinet doors"
-        ),
-        "arch_pull": (
-            f"sculpted curved classic bridge/arch handles in {h_color_desc}, mounted vertically along door outer stiles and horizontally centered on drawers"
-        ),
-        "hidden_profile": (
-            f"sleek integrated recessed Gola / edge-lip profile handles in {h_color_desc} cleanly tucked along door/drawer edges"
-        ),
-    }
-    if handle_style in handle_style_map:
-        _has_tall_items = any(
-            str(it.get("variation_type") or "").lower() in {"boy_kapak", "boy"}
-            for it in (meta.get("items") or [pit for pit, _ in piece_refs])
-        )
-        tall_handle_note = (
-            " BOY KAPAK HANDLE PLACEMENT RULE: On tall Boy Kapak doors ONLY, ALWAYS mount the handle on the outer vertical opening stile "
-            "specifically aligned with the horizontal divider rail where the upper and lower panels meet (at the upper/lower split junction, NEVER at the geometric 50% vertical center of the door or over the center ornament)."
-            if _has_tall_items
-            else ""
-        )
-        handle_desc = (
-            f"MANDATORY HARDWARE — {handle_style_map[handle_style]}. "
-            f"Every single cabinet door, tall pantry door, glazed door, and drawer MUST clearly show this exact {handle_style} hardware in consistent {h_color_desc} finish."
-            f"{tall_handle_note}"
-        )
-    else:
-        handle_desc = "100% handleless architectural fronts (ZERO protruding handles)"
+    eff_meta_hw = dict(meta)
+    if not eff_meta_hw.get("items") and piece_refs:
+        eff_meta_hw["items"] = [pit for pit, _ in piece_refs]
+    hard_constraints = build_nanobanana_hard_constraints(eff_meta_hw)
+    handle_desc = hard_constraints["handle_lock"]
+    color_hex = hard_constraints["hex_code"]
 
     spec_lines: list[str] = []
     compact_specs: list[str] = []
@@ -852,9 +807,9 @@ def build_antigravity_scene_prompt(
         )
         if _hex_to_lightness(color_hex) >= 73.0 and kitchen_atmosphere == "moody_luxury" and not is_bedroom:
             atmosphere_rule = (
-                "ATMOSPHERE & LIGHTING — WARM ARCHITECTURAL SHOWROOM (BALANCED FOR LIGHT CABINETRY): "
-                "Warm medium-tone travertine or natural stone backsplash/counters, soft indirect recessed 3000K lighting, warm oak flooring, "
-                "and balanced diffused ambient room illumination (avoid dark-cave walls or harsh HDR contrast so light matte cabinets never glow or blow out to white)."
+                "ATMOSPHERE & LIGHTING — ARCHITECTURAL SHOWROOM (BALANCED 5500K FOR LIGHT CABINETRY): "
+                "Medium-tone travertine or neutral natural stone backsplash/counters, balanced neutral 5500K white showroom illumination, natural oak flooring, "
+                "and diffused even lighting (avoid dark-cave walls, warm yellow LED cast, or harsh HDR contrast so light matte cabinets never glow or blow out to white)."
             )
         scene_goal = (
             f"Generate ONE brand-new 27:26 near-square horizontal catalog page (270x260 mm) ultra-photorealistic {room_hero_desc} COMPLETELY FROM SCRATCH. "
@@ -871,22 +826,23 @@ def build_antigravity_scene_prompt(
     is_light_finish = color_L >= 73.0
     if is_light_finish:
         hero_lighting_full = (
-            f"- ANTI-GLARE & LEFT-TO-RIGHT UNIFORM EXPOSURE FOR LIGHT FINISH ({color_name} {color_hex}, CIE L*={color_L:.0f}): "
-            f"Light the ENTIRE room evenly with soft, indirect diffused showroom daylight — STRICTLY FORBID direct sunbeams, diagonal window light streaks, OR an off-screen right/left side window blasting one tall Boy Kapak tower or the foreground island into glowing white! "
-            f"Left tall doors, center upper/base doors, right tall doors, and foreground island doors MUST all share the EXACT SAME uniform matte brightness and warm pigment ({color_hex}) with crisp micro-shadows inside every stepped CNC groove and raised bead."
+            f"- NEUTRAL 5500K COLOR & ANTI-GLARE DIFFUSED LIGHTING FOR LIGHT FINISH ({color_name} {color_hex}, CIE L*={color_L:.0f}): "
+            f"{hard_constraints['color_lock']} "
+            f"Light the ENTIRE room evenly with soft, indirect neutral white daylight (5500K) — STRICTLY FORBID direct sunbeams, yellow/sepia tint, cream shift, diagonal window light streaks, OR an off-screen right/left side window blasting one tall Boy Kapak tower or the foreground island into glowing white! "
+            f"Left tall doors, center upper/base doors, right tall doors, and foreground island doors MUST all share the EXACT SAME uniform matte brightness and exact {color_hex} pigment with crisp micro-shadows inside every stepped CNC groove and raised bead."
         )
         hero_lighting_compact = (
-            f"ANTI-GLARE & UNIFORM LEFT-TO-RIGHT EXPOSURE ({color_name} {color_hex}): Use SOFT EVEN INDIRECT DIFFUSED SHOWROOM DAYLIGHT across the whole room "
-            f"(ZERO direct sunbeams, ZERO right/left side-window glare blasting one tall Boy Kapak tower or island into glowing white!) "
+            f"NEUTRAL 5500K COLOR & ANTI-GLARE EXPOSURE ({color_name} {color_hex}): {hard_constraints['color_lock']} Use SOFT EVEN INDIRECT NEUTRAL WHITE DAYLIGHT (5500K) across the whole room "
+            f"(ZERO direct sunbeams, ZERO yellow cast, ZERO right/left side-window glare blasting one tall Boy Kapak tower or island into glowing white!) "
             f"so left tall, upper, right tall, and island doors all share the exact same uniform {color_hex} matte pigment and clear multi-groove + raised-bead shadows."
         )
     else:
         hero_lighting_full = (
-            "- HERO MOLDING READABILITY: Light the cabinet fronts with balanced soft oblique architectural studio daylight (ZERO harsh blown-out sunbeam streaks) "
+            f"- NEUTRAL 5500K HERO MOLDING READABILITY ({color_name} {color_hex}): {hard_constraints['color_lock']} Light the cabinet fronts with balanced soft oblique neutral white architectural daylight (5500K, ZERO harsh blown-out sunbeam streaks or yellow cast) "
             "so EVERY multi-groove rebate and proud intermediate bead ridge (`çıkıntı`) in ref_cnc_macro.png casts micro-shadows and stays clearly readable across ALL foreground, tall, upper, and base doors without color washout."
         )
         hero_lighting_compact = (
-            f"Use balanced soft oblique architectural daylight (ZERO harsh sunbeam glare) so multi-groove shadows read clearly and match {color_name} ({color_hex}) without washout."
+            f"{hard_constraints['color_lock']} Use balanced soft oblique neutral white daylight (5500K, ZERO harsh sunbeam glare or yellow tint) so multi-groove shadows read clearly and match {color_name} ({color_hex}) without washout."
         )
 
     target_fwd = str(out_kitchen_path.resolve()).replace("\\", "/")
@@ -908,6 +864,10 @@ def build_antigravity_scene_prompt(
         claude_dir_compact = _single_line(
             f" CLAUDE 3D GEOMETRY & CIELAB LOCK: {g_spec} {c_spec} AVOID: {avoid_inline}."
         )
+    else:
+        hc_lines = "\n".join(f"  * {line}" for line in hard_constraints["hard_constraints"])
+        claude_dir_full = f"\n- MANDATORY HARD CONSTRAINTS (STRUCTURAL, HARDWARE & 5500K HEX LOCK):\n{hc_lines}\n"
+        claude_dir_compact = _single_line(" MANDATORY HARD CONSTRAINTS: " + " ".join(hard_constraints["hard_constraints"]))
 
     full_prompt = f"""You are a senior architectural visualizer creating a print-ready {visualizer_role}.
 

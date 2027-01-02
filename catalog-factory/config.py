@@ -239,6 +239,8 @@ STUDIO_RENDER_SETTINGS = {
     "preview_samples": int(os.environ.get("BLENDER_PREVIEW_SAMPLES", "128")),
     "camera_lens_mm": float(os.environ.get("BLENDER_CAMERA_LENS_MM", "135.0")),
     "engine": os.environ.get("BLENDER_ENGINE", "CYCLES"),
+    "view_transform": os.environ.get("BLENDER_VIEW_TRANSFORM", "Standard").strip() or "Standard",
+    "studio_light_kelvin": float(os.environ.get("BLENDER_STUDIO_LIGHT_KELVIN", "6500.0")),
 }
 
 # Varsayılan sahne üretim motoru ('antigravity' | 'comfy' | 'gemini')
@@ -304,6 +306,8 @@ COMFY_CONFIG = {
     "depth_strength": 0.68,
     "canny_strength": 0.78,
     "mask_blur_px": 4,
+    "enable_hex_color_match": os.environ.get("CATALOG_COMFY_HEX_MATCH", "1").strip() != "0",
+    "color_match_strength": float(os.environ.get("COMFY_COLOR_MATCH_STRENGTH", "0.85")),
     "unet_candidates": [
         os.environ.get("COMFY_FLUX_UNET", "").strip(),
         "flux1-dev-fp8.safetensors",
@@ -356,6 +360,8 @@ COMFY_PRINT_ENHANCE_CONFIG = {
     # Sayfa 1 %100 saf Blender Cycles + deterministik 3B gölge ve 315 DPI dizgi ile üretilir (ComfyUI kapalı)
     "enable_page1_relight": os.environ.get("CATALOG_COMFY_PAGE1_RELIGHT", "0").strip() == "1",
     "enable_page1_upscale": os.environ.get("CATALOG_COMFY_PAGE1_UPSCALE", "0").strip() == "1",
+    "enable_hex_color_match": os.environ.get("CATALOG_COMFY_HEX_MATCH", "1").strip() != "0",
+    "color_match_strength": float(os.environ.get("COMFY_COLOR_MATCH_STRENGTH", "0.85")),
     "server_url": os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/"),
     "relight_denoise": float(os.environ.get("COMFY_RELIGHT_DENOISE", "0.22")),
     "relight_steps": int(os.environ.get("COMFY_RELIGHT_STEPS", "14")),
