@@ -810,8 +810,12 @@ def color_lock_page2_to_page1(
     eff_chroma = max(cab_chroma, ref_chroma)
 
     if L_ref >= 78.0 and ref_chroma >= 4.5:
-        sigma_c = max(7.5, min(13.5, 7.2 + eff_chroma * 0.22))
-        sigma_l = 22.0
+        sigma_c = max(6.8, min(12.2, 6.4 + eff_chroma * 0.20))
+        sigma_l = 21.0
+    elif ref_chroma <= 15.0 and L_ref >= 63.0:
+        # Pastel / soft vizon & acik gri tonlar: duvar ve mermerlere renk sizmasini daralt
+        sigma_c = max(7.0, min(12.5, 6.6 + eff_chroma * 0.20))
+        sigma_l = 19.0
     else:
         sigma_c = max(9.0, min(16.0, 8.5 + eff_chroma * 0.22))
         sigma_l = 24.0 if eff_chroma >= 6.0 else 18.0
@@ -831,23 +835,32 @@ def color_lock_page2_to_page1(
     w_chroma = np.exp(-((dc / sigma_c) ** 2))
     w_lum = np.exp(-((dl / sigma_l) ** 2))
 
-    has_neutral_shield = (ref_chroma >= 5.0) and (max(cab_chroma, ref_chroma * 0.5) >= 3.0)
-    if L_ref >= 78.0 and has_neutral_shield:
-        hi_ceil, hi_span = 100.5, 2.0
+    has_neutral_shield = (ref_chroma >= 4.2) and (max(cab_chroma, ref_chroma * 0.5) >= 2.8)
+    if L_ref >= 86.0 and has_neutral_shield:
+        hi_ceil, hi_span = 98.0, 3.0
+    elif L_ref >= 78.0 and has_neutral_shield:
+        hi_ceil, hi_span = 95.5, 3.2
     elif L_ref >= 80.0:
-        hi_ceil, hi_span = 98.5, 6.5
+        hi_ceil, hi_span = 97.5, 6.0
     else:
-        hi_ceil, hi_span = max(91.5, L2 + 6.5), 4.5
+        hi_ceil, hi_span = max(89.5, L2 + 6.0), 4.5
     w_safe = np.clip((img_lab[..., 0] - 6.0) / 10.0, 0.0, 1.0) * np.clip((hi_ceil - img_lab[..., 0]) / hi_span, 0.0, 1.0)
     if has_neutral_shield:
         pix_chroma = np.hypot(img_lab[..., 1], img_lab[..., 2])
+        min_wall_c = max(1.9, min(3.4, ref_chroma * 0.32))
         c_ramp = max(2.0, min(4.6, max(cab_chroma, ref_chroma * 0.5) * 0.52))
+        # Notr beyaz/acik gri duvarlar, tavanlar ve gri mermer damarlari renk sizmasina karsi tamamen korunur
+        wall_threshold_L = 76.0 if L_ref < 82.0 else 86.0
         neutral_white_shield = np.where(
-            img_lab[..., 0] >= 91.0,
-            np.clip((pix_chroma - 1.7) / c_ramp, 0.0, 1.0),
+            img_lab[..., 0] >= wall_threshold_L,
+            np.clip((pix_chroma - min_wall_c) / c_ramp, 0.0, 1.0),
             1.0,
         )
         w_safe = w_safe * neutral_white_shield
+    if L_ref < 91.5:
+        # Saf beyaz tavan/isik alanlari asla kapak boyasi almaz
+        ceiling_cap = np.clip((94.8 - img_lab[..., 0]) / 2.4, 0.0, 1.0)
+        w_safe = w_safe * ceiling_cap
     mask_w = (w_chroma * w_lum * w_safe).astype(np.float32)
 
     cab_px_mask = mask_w >= 0.48
@@ -883,7 +896,8 @@ def color_lock_page2_to_page1(
     shifted_lab = img_lab.copy()
     glare_reduced = False
 
-    if L_ref >= 74.0 and int(np.count_nonzero(cab_px_mask)) >= 200:
+    is_light_pastel = (L_ref >= 74.0) or (L_ref >= 63.0 and ref_chroma <= 15.0)
+    if is_light_pastel and int(np.count_nonzero(cab_px_mask)) >= 200:
         # Spatially-adaptive low-frequency illumination equalization + 3D CNC detail preservation
         L_env, a_env, b_env = _smooth_masked_lab_envelope(img_lab, mask_w, cab_lab)
         L_detail = img_lab[..., 0] - L_env
@@ -897,7 +911,8 @@ def color_lock_page2_to_page1(
 
         # Restore groove shadow micro-contrast where side-window glare washed out negative detail
         over_amt = np.clip((L_env - L_ref) / 3.6, 0.0, 1.0)
-        detail_gain = np.where(L_detail < -0.15, 1.0 + 0.55 * over_amt, 1.0).astype(np.float32)
+        base_groove_boost = 0.28 if ref_chroma <= 15.0 else 0.10
+        detail_gain = np.where(L_detail < -0.15, 1.0 + base_groove_boost + 0.55 * over_amt, 1.0).astype(np.float32)
         L_target = L_env + local_shift_L + L_detail * detail_gain
 
         # Soft cap remaining hot glare above L_ref + 1.1

@@ -37,17 +37,26 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 try:
-    from mesh_analyzer import analyze_blender_object_relief, save_mesh_analysis, summarize_series_geometry
+    from mesh_analyzer import (
+        analyze_blender_object_relief,
+        compute_relative_luminance,
+        is_light_color,
+        save_mesh_analysis,
+        summarize_series_geometry,
+    )
 except Exception:
     analyze_blender_object_relief = None
     save_mesh_analysis = None
     summarize_series_geometry = None
+    compute_relative_luminance = None
+    is_light_color = None
 
 from config import (
     ASSETS_DIR,
     CONTROL_MAP_SETTINGS,
     DOOR_SPECS,
     DRAWER_DOOR_FAMILY,
+    LIGHT_COLOR_CONFIG,
     STUDIO_RENDER_SETTINGS,
     VARIATION_SPECS,
     VERTICAL_DOOR_FAMILY,
@@ -105,6 +114,30 @@ def srgb_hex_to_linear_rgb(hex_str: str) -> tuple[float, float, float, float]:
 def hex_to_linear_rgba(hex_str: str) -> tuple[float, float, float, float]:
     """Geriye dönük uyumlu sRGB Hex -> Linear RGBA sarmalayıcısı."""
     return srgb_hex_to_linear_rgb(hex_str)
+
+
+def _is_light_color_hex(hex_str: str) -> bool:
+    """Açık/pastel tonları algılar; mevcut koyu/orta modellerde False döner."""
+    if is_light_color is not None:
+        return bool(is_light_color(hex_str))
+    r, g, b, _ = srgb_hex_to_linear_rgb(hex_str)
+    rel_lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    if rel_lum >= float(LIGHT_COLOR_CONFIG.get("relative_luminance_threshold", 0.52)):
+        return True
+    # BT.709 CIE a/b yaklaşık kroma kontrolü (pastel vizon / açık soft gri vb.)
+    x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047
+    y = rel_lum
+    z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883
+    eps = 216.0 / 24389.0
+    kap = 24389.0 / 27.0
+    fx = x ** (1.0 / 3.0) if x > eps else (kap * x + 16.0) / 116.0
+    fy = y ** (1.0 / 3.0) if y > eps else (kap * y + 16.0) / 116.0
+    fz = z ** (1.0 / 3.0) if z > eps else (kap * z + 16.0) / 116.0
+    chroma = math.hypot(500.0 * (fx - fy), 200.0 * (fy - fz))
+    return bool(
+        rel_lum >= float(LIGHT_COLOR_CONFIG.get("pastel_relative_luminance_threshold", 0.33))
+        and chroma <= float(LIGHT_COLOR_CONFIG.get("pastel_max_chroma", 15.0))
+    )
 
 
 def neutral_studio_light_linear_rgb(kelvin: float = 6500.0) -> tuple[float, float, float]:
@@ -1096,6 +1129,7 @@ def build_door_pbr_material(
     is_soft = bool(finishes.get("soft_touch", True)) and not is_parlak
 
     eff_hex = str(color_hex_override or meta.get("color_hex") or "#D8DCE0").strip() or "#D8DCE0"
+    is_light_tone = _is_light_color_hex(eff_hex)
     base_rgba = srgb_hex_to_linear_rgb(eff_hex)
     l_comp = float(t.get("albedo_l_comp", 1.0))
     c_comp = float(t.get("albedo_chroma_comp", 1.0))
@@ -1221,11 +1255,28 @@ def build_door_pbr_material(
 
     else:
         # Gerçek canlı kadifemsi Soft Touch membran/mat lake (plastik parlama yapmadan net CNC kabartma okunurluğu)
-        spec_lvl = float(t.get("specular_ior_level", 0.25)) if "specular_ior_level" in t else (0.25 if is_soft else 0.34)
-        sheen_w = float(t.get("sheen_weight", 0.08)) if "sheen_weight" in t else (0.08 if is_soft else 0.03)
         r_off = float(t.get("roughness_offset", 0.0))
-        ao_fac = float(t.get("crevice_ao_factor", 0.36))
-        ao_min = float(t.get("crevice_ao_min_shade", 0.68))
+        if is_light_tone:
+            # Açık/pastel tonlarda (ör. Soft Vizon, Soft Aytaşı) aşırı parlamayı ve plastik yansımayı kes
+            spec_default = float(LIGHT_COLOR_CONFIG.get("soft_touch_specular_ior_level", 0.24))
+            spec_raw = float(t.get("specular_ior_level", spec_default)) if "specular_ior_level" in t else spec_default
+            spec_lvl = max(0.20, min(0.30, spec_raw))
+            sheen_w = min(0.04, float(t.get("sheen_weight", 0.02)) if "sheen_weight" in t else 0.02)
+            ao_fac = float(t.get("crevice_ao_factor", 0.42))
+            ao_min = float(t.get("crevice_ao_min_shade", 0.62))
+            light_r_min = max(0.55, min(0.68, float(LIGHT_COLOR_CONFIG.get("soft_touch_roughness_min", 0.58))))
+            light_r_max = max(light_r_min + 0.02, min(0.70, float(LIGHT_COLOR_CONFIG.get("soft_touch_roughness_max", 0.66))))
+            # tuning roughness_offset pozitif geldiyse aralığı 0.55-0.70 içinde tutarak ince ayar uygula
+            adj_off = r_off * 0.35 if r_off > 0.08 else r_off * 0.5
+            r_lo = max(0.55, min(0.68, light_r_min + adj_off))
+            r_hi = max(r_lo + 0.02, min(0.70, light_r_max + adj_off))
+        else:
+            spec_lvl = float(t.get("specular_ior_level", 0.25)) if "specular_ior_level" in t else (0.25 if is_soft else 0.34)
+            sheen_w = float(t.get("sheen_weight", 0.08)) if "sheen_weight" in t else (0.08 if is_soft else 0.03)
+            ao_fac = float(t.get("crevice_ao_factor", 0.36))
+            ao_min = float(t.get("crevice_ao_min_shade", 0.68))
+            r_lo = max(0.24, min(0.75, (0.46 if is_soft else 0.38) + r_off))
+            r_hi = max(r_lo + 0.02, min(0.80, (0.54 if is_soft else 0.46) + r_off))
 
         set_bsdf_input(bsdf, ("Specular IOR Level", "Specular"), spec_lvl)
         set_bsdf_input(bsdf, ("IOR",), 1.45 if is_soft else 1.47)
@@ -1249,8 +1300,6 @@ def build_door_pbr_material(
         micro_noise.inputs["Roughness"].default_value = 0.55
         links.new(tex_coord.outputs["Object"], micro_noise.inputs["Vector"])
 
-        r_lo = max(0.24, min(0.75, (0.46 if is_soft else 0.38) + r_off))
-        r_hi = max(r_lo + 0.02, min(0.80, (0.54 if is_soft else 0.46) + r_off))
         rough_map = nodes.new("ShaderNodeMapRange")
         rough_map.clamp = True
         rough_map.inputs["From Min"].default_value = 0.25
@@ -1408,10 +1457,14 @@ def _configure_color_management(
         scene.view_settings.use_curve_mapping = False
 
 
-def _ensure_scale_invariant_studio_rig(tuning: dict | None = None) -> None:
+def _ensure_scale_invariant_studio_rig(
+    tuning: dict | None = None,
+    is_light: bool | None = None,
+) -> None:
     """Ölçekten tamamen bağımsız (sıfır mesafe düşümlü) sabit nötr beyaz (5500K-6500K) stüdyo softbox ışık rigi kurar.
     200mm çekmece, 600mm standart/camlı ve 1800mm boy kapak her milimetrede %100 özdeş ışık ve kontrast alır."""
     t = tuning or {}
+    light_mode = bool(t.get("is_light_color", False)) if is_light is None else bool(is_light)
     # Eski ışık objeleri kalmışsa temizle
     for old_name in (
         "Area_Key_Grazing_UpperLeft",
@@ -1425,12 +1478,24 @@ def _ensure_scale_invariant_studio_rig(tuning: dict | None = None) -> None:
             bpy.data.objects.remove(old_obj, do_unlink=True)
 
     origin = Vector((0.0, 0.0, 0.0))
-    az = math.radians(float(t.get("key_azimuth_deg", 60.1)))
-    el = math.radians(float(t.get("key_elevation_deg", 32.15)))
+    if light_mode:
+        # Açık tonlarda derz/kordon gölgelerini patlatmadan net okumak için 30-45 deg yandan (side/raking) ana ışık
+        default_az = float(LIGHT_COLOR_CONFIG.get("raking_key_azimuth_deg", 36.0))
+        default_el = float(LIGHT_COLOR_CONFIG.get("raking_key_elevation_deg", 22.0))
+        az_deg = max(30.0, min(45.0, float(t.get("key_azimuth_deg", default_az))))
+        el_deg = float(t.get("key_elevation_deg", default_el))
+        key_energy = min(float(t.get("key_energy", 5.85)), 6.10)
+        fill_energy = min(float(t.get("fill_energy", 0.48)), 0.56)
+    else:
+        az_deg = float(t.get("key_azimuth_deg", 60.1))
+        el_deg = float(t.get("key_elevation_deg", 32.15))
+        key_energy = float(t.get("key_energy", 6.85))
+        fill_energy = float(t.get("fill_energy", 0.72))
+
+    az = math.radians(az_deg)
+    el = math.radians(el_deg)
     key_from = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
-    key_energy = float(t.get("key_energy", 6.85))
     key_angle = float(t.get("key_angle_deg", 11.8))
-    fill_energy = float(t.get("fill_energy", 0.72))
     fill_angle = float(t.get("fill_angle_deg", 55.0))
     studio_kelvin = float(STUDIO_RENDER_SETTINGS.get("studio_light_kelvin", 6500.0))
     neutral_white = neutral_studio_light_linear_rgb(studio_kelvin)
@@ -1486,21 +1551,28 @@ def _setup_studio_lights_and_world(
     samples: int,
     transparent_bg: bool = True,
     tuning: dict | None = None,
+    is_light: bool | None = None,
 ) -> None:
     """Cycles + sabit Standard view_transform + nötr 5500K-6500K beyaz ışık çadırı HDRI + ölçekten bağımsız softbox rigi uygular."""
     t = tuning or {}
+    light_mode = bool(t.get("is_light_color", False)) if is_light is None else bool(is_light)
+    default_exp = float(LIGHT_COLOR_CONFIG.get("exposure_offset", -0.38)) if light_mode else 0.0
+    exposure = float(t.get("exposure", default_exp))
+    if light_mode:
+        # Açık modellerde koyu modellere göre ~0.3-0.5 stop daha düşük pozlama garantisi
+        exposure = min(exposure, -0.30)
     configure_render_engine(scene, samples=samples, prefer_cycles=True)
     _build_studio_hdri_world(scene, tuning=t)
     _configure_color_management(
         scene,
         look_name="None",
-        exposure=float(t.get("exposure", 0.0)),
+        exposure=exposure,
         view_transform="Standard",
     )
     scene.render.film_transparent = bool(transparent_bg)
     scene.render.use_freestyle = False
     scene.render.use_compositing = False
-    _ensure_scale_invariant_studio_rig(tuning=t)
+    _ensure_scale_invariant_studio_rig(tuning=t, is_light=light_mode)
 
 
 def _clear_lights_and_cameras() -> None:
@@ -1656,8 +1728,10 @@ def prepare_and_render_variation_items(
             print(f"[MeshAnalyzer] Özet kayıt hatası: {exc}", flush=True)
 
     # Stüdyo HDRI ve ışıkları kur
+    meta_hex = (str(meta.get("color_hex") or "#D8DCE0").strip() or "#D8DCE0").upper()
+    active_light_mode = _is_light_color_hex(meta_hex)
     _clear_lights_and_cameras()
-    _setup_studio_lights_and_world(scene, samples=samples, transparent_bg=True, tuning=tuning)
+    _setup_studio_lights_and_world(scene, samples=samples, transparent_bg=True, tuning=tuning, is_light=active_light_mode)
 
     tpl_code_upper = str(meta.get("template_type") or "").strip().upper()
     is_angled_e1 = tpl_code_upper in {"E", "E1"}
@@ -1759,6 +1833,14 @@ def prepare_and_render_variation_items(
         if hasattr(scene.render.image_settings, "compression"):
             scene.render.image_settings.compression = 15
         scene.render.filepath = str(out_png)
+
+        item_hex_eff = (str(it.get("color_hex") or meta.get("color_hex") or "#D8DCE0").strip() or "#D8DCE0").upper()
+        item_is_light = _is_light_color_hex(item_hex_eff)
+        if not tuning and item_is_light != active_light_mode:
+            active_light_mode = item_is_light
+            exp_item = float(LIGHT_COLOR_CONFIG.get("exposure_offset", -0.38)) if active_light_mode else 0.0
+            scene.view_settings.exposure = exp_item
+            _ensure_scale_invariant_studio_rig(tuning=None, is_light=active_light_mode)
 
         obj.hide_render = False
         for ex in extras:

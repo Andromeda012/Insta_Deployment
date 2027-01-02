@@ -34,6 +34,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from config import GEMINI_CONFIG, VARIATION_SPECS
 from scripts.claude_qa import build_nanobanana_hard_constraints, resolve_handle_hardware_prompt_spec
+from scripts.mesh_analyzer import is_light_color
 
 
 def resolve_gemini_api_key(cli_key: str | None = None) -> str:
@@ -170,6 +171,8 @@ def _describe_finish_and_handles(meta: dict) -> tuple[str, str]:
         finish_desc = "ultra-smooth high-gloss mirror lacquered finish with crisp soft architectural reflections"
     elif finishes.get("hareli"):
         finish_desc = "subtle vertical woodgrain textured membrane lacquer with refined tactile depth"
+    elif is_light_color(str(meta.get("color_hex") or "")):
+        finish_desc = "matte, non-reflective, soft diffused daylight, crisp and subtle recessed panel shadows"
     else:
         finish_desc = "velvety matte soft-touch membrane finish with neutral diffused 5500K showroom lighting"
 

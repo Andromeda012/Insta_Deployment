@@ -37,9 +37,10 @@ ROOT_DIR = SCRIPT_DIR.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from config import COMFY_CONFIG, COMFY_PRINT_ENHANCE_CONFIG
-from scripts.mesh_analyzer import hex_to_lab
+from config import COMFY_CONFIG, COMFY_PRINT_ENHANCE_CONFIG, LIGHT_COLOR_CONFIG
+from scripts.mesh_analyzer import hex_to_lab, is_light_color
 from scripts.render_metrics import (
+    _sample_boxes_lab,
     _smooth_masked_lab_envelope,
     color_lock_page2_to_page1,
     delta_e_2000,
@@ -296,7 +297,28 @@ def apply_hex_swatch_color_match_to_image(
                 "delta_e_after": round(de_after, 3),
             }
 
-    # Maske görseli yoksa Sayfa 2 üzerinde ROI / kapak-kilidi maskeleme ile yalnız dolapları swatch'a kilitle
+    # Maske görseli yoksa Sayfa 2 üzerinde otomatik dolap segmentasyon maskesi üretip ROI / kapak-kilidi ile uygula
+    auto_mask = build_cabinet_segmentation_mask(
+        rgb_pil,
+        swatch_lab_or_hex=swatch_lab,
+        sample_boxes=sample_boxes,
+    )
+    if auto_mask is not None:
+        m_arr = np.asarray(auto_mask, dtype=np.float32) / 255.0
+        if int(np.count_nonzero(m_arr >= 0.50)) >= 120:
+            matched_pil, matched_info = apply_hex_swatch_color_match_to_image(
+                rgb_pil,
+                swatch_or_hex,
+                mask_img=auto_mask,
+                sample_boxes=sample_boxes,
+                strength=eff_s,
+            )
+            if is_rgba and alpha_orig is not None:
+                matched_rgba = matched_pil.convert("RGBA")
+                matched_rgba.putalpha(alpha_orig)
+                return matched_rgba, {**matched_info, "mode": "auto_masked_cabinet_swatch_match"}
+            return matched_pil, {**matched_info, "mode": "auto_masked_cabinet_swatch_match"}
+
     with tempfile.TemporaryDirectory() as tmp_d:
         tmp_in = Path(tmp_d) / "cm_in.png"
         tmp_out = Path(tmp_d) / "cm_out.png"
@@ -316,6 +338,168 @@ def apply_hex_swatch_color_match_to_image(
                 return matched_rgba, {**res, "mode": "scene_cabinet_swatch_match"}
             return matched_pil, {**res, "mode": "scene_cabinet_swatch_match"}
         return image_pil, {**res, "mode": "scene_cabinet_swatch_match"}
+
+
+def build_cabinet_segmentation_mask(
+    image_pil: Image.Image,
+    swatch_lab_or_hex: tuple[float, float, float] | str,
+    sample_boxes: list[list[float]] | None = None,
+) -> Image.Image | None:
+    """Sayfa 2 sahnesinde yalnizca dolap kapaklarini izole eden yumusak L segmentasyon maskesi uretir.
+
+    Notr beyaz/acik gri duvarlar, tavan, koyu/damarli mermer tezgah arasi ve ahsap zemin
+    dislanir; boylece ColorMatch ve Local Contrast asla odaya renk sizdirmaz.
+    """
+    if isinstance(swatch_lab_or_hex, tuple):
+        ref_lab = (float(swatch_lab_or_hex[0]), float(swatch_lab_or_hex[1]), float(swatch_lab_or_hex[2]))
+    else:
+        ref_lab = hex_to_lab(str(swatch_lab_or_hex))
+
+    rgb_pil = image_pil.convert("RGB")
+    w, h = rgb_pil.size
+    if w < 32 or h < 32:
+        return None
+    rgb_arr = np.asarray(rgb_pil, dtype=np.uint8)
+    img_lab = srgb_to_lab_array(rgb_arr)
+
+    cab_lab, _pts = _sample_boxes_lab(img_lab, sample_boxes, ref_lab)
+    anchor_lab = cab_lab if cab_lab is not None else ref_lab
+    L_anc, a_anc, b_anc = anchor_lab
+    L_ref, a_ref, b_ref = ref_lab
+    ref_chroma = math.hypot(a_ref, b_ref)
+    anc_chroma = math.hypot(a_anc, b_anc)
+    eff_chroma = max(ref_chroma, anc_chroma)
+
+    sigma_c = max(6.8, min(12.2, 6.2 + eff_chroma * 0.22))
+    sigma_l = 18.0 if L_ref >= 72.0 else 20.0
+
+    dc = np.hypot(img_lab[..., 1] - a_anc, img_lab[..., 2] - b_anc)
+    if L_ref >= 74.0 and ref_chroma >= 4.5:
+        ux = a_ref / ref_chroma
+        uy = b_ref / ref_chroma
+        proj = img_lab[..., 1] * ux + img_lab[..., 2] * uy
+        perp = np.abs(img_lab[..., 1] * uy - img_lab[..., 2] * ux)
+        in_glare_cone = (img_lab[..., 0] >= L_ref - 3.5) & (proj >= max(2.0, ref_chroma * 0.24)) & (proj <= ref_chroma * 1.25)
+        dc_radial = np.hypot(perp * 1.6, np.maximum(0.0, proj - ref_chroma * 1.12))
+        dc = np.where(in_glare_cone, np.minimum(dc, dc_radial), dc)
+
+    dl = np.abs(img_lab[..., 0] - L_anc)
+    w_col = np.exp(-((dc / sigma_c) ** 2)) * np.exp(-((dl / sigma_l) ** 2))
+
+    # Notr duvar, tavan ve acik mermer kalkanlari
+    pix_chroma = np.hypot(img_lab[..., 1], img_lab[..., 2])
+    if ref_chroma >= 4.2:
+        min_c = max(2.0, min(3.4, ref_chroma * 0.34))
+        c_ramp = max(2.0, min(4.5, eff_chroma * 0.50))
+        wall_L = 76.0 if L_ref < 82.0 else 86.0
+        neutral_shield = np.where(img_lab[..., 0] >= wall_L, np.clip((pix_chroma - min_c) / c_ramp, 0.0, 1.0), 1.0)
+        w_col = w_col * neutral_shield
+    if L_ref < 91.5:
+        w_col = w_col * np.clip((94.6 - img_lab[..., 0]) / 2.2, 0.0, 1.0)
+
+    raw_u8 = np.clip(w_col * 255.0, 0.0, 255.0).astype(np.uint8)
+    mask_im = Image.fromarray(raw_u8, mode="L")
+    # Kucuk duvar/mermer gurultulerini temizle ve kapak kenarlarini yumusak tut
+    mask_im = mask_im.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(1.6))
+    return mask_im
+
+
+def apply_masked_local_groove_contrast(
+    image_pil: Image.Image,
+    mask_img: Image.Image | Path | str,
+    target_hex: str = "",
+    strength: float | None = None,
+) -> tuple[Image.Image, dict]:
+    """Acik/pastel kapaklarda yalnizca maske icindeki CNC derz ve oyuk derinligini belirginlestirir.
+
+    Kapagin genel boya rengini (ortalama L*a*b*) ve maske disindaki duvar/tavan/mermeri hic degistirmez.
+    """
+    if target_hex and not is_light_color(target_hex):
+        return image_pil, {"applied": False, "reason": "not_light_color"}
+
+    eff_s = max(
+        0.0,
+        min(
+            0.85,
+            float(strength if strength is not None else LIGHT_COLOR_CONFIG.get("comfy_local_contrast_strength", 0.38)),
+        ),
+    )
+    if eff_s <= 0.02:
+        return image_pil, {"applied": False, "reason": "strength_zero"}
+
+    if isinstance(mask_img, Image.Image):
+        m_pil = mask_img.convert("L")
+    else:
+        mp = Path(mask_img)
+        if not mp.exists():
+            return image_pil, {"applied": False, "reason": "missing_mask"}
+        loaded = Image.open(mp)
+        m_pil = loaded.getchannel("A") if loaded.mode in {"RGBA", "LA"} else loaded.convert("L")
+
+    is_rgba = image_pil.mode == "RGBA"
+    alpha_orig = image_pil.getchannel("A") if is_rgba else None
+    rgb_pil = image_pil.convert("RGB")
+    w, h = rgb_pil.size
+    if m_pil.size != (w, h):
+        m_pil = m_pil.resize((w, h), Image.Resampling.BILINEAR)
+
+    mask_w = (np.asarray(m_pil, dtype=np.float32) / 255.0).clip(0.0, 1.0)
+    core_sel = mask_w >= 0.50
+    if int(np.count_nonzero(core_sel)) < 80:
+        return image_pil, {"applied": False, "reason": "empty_mask"}
+
+    rgb_arr = np.asarray(rgb_pil, dtype=np.uint8)
+    img_lab = srgb_to_lab_array(rgb_arr)
+    L_orig = img_lab[..., 0].astype(np.float32)
+
+    # Mekansal alt-frekans taban haritasi (yuzey golgesini bozmadan sadece yerel oyuk/kordon detayi cikarir)
+    l_u8 = np.clip(L_orig * 2.55, 0.0, 255.0).astype(np.uint8)
+    radius_px = max(4.0, min(28.0, min(w, h) * 0.011))
+    l_blur_u8 = np.asarray(Image.fromarray(l_u8, mode="L").filter(ImageFilter.GaussianBlur(radius=radius_px)), dtype=np.float32)
+    L_base = l_blur_u8 / 2.55
+    L_detail = L_orig - L_base
+
+    # Derz/oyuk (negatif L_detail) golgesini derinlestir; kenar vurgu patlamasini engelle
+    neg_gain = 1.0 + 1.45 * eff_s
+    pos_gain = 1.0 + 0.45 * eff_s
+    L_detail_enh = np.where(L_detail < -0.25, L_detail * neg_gain, L_detail * pos_gain)
+    L_enh = L_base + np.clip(L_detail_enh, -20.0, 12.0)
+
+    # Genel kapak rengini/parlakligini kilitle: duz yuzey ortanca kaymasini sifirla
+    flat_core = core_sel & (np.abs(L_detail) <= 2.2) & (L_orig >= 24.0)
+    if int(np.count_nonzero(flat_core)) >= 40:
+        mean_drift = float(np.median(L_enh[flat_core] - L_orig[flat_core]))
+        L_enh = L_enh - mean_drift
+
+    # Beyaz patlama tavani & siyah kulp korumasi
+    target_l = float(hex_to_lab(target_hex)[0]) if target_hex else float(np.median(L_orig[core_sel]))
+    L_cap = min(94.8, target_l + 3.2) if target_l >= 70.0 else 95.5
+    L_enh = np.where(L_enh > L_cap, L_cap + (L_enh - L_cap) * 0.25, L_enh)
+    L_enh = np.clip(L_enh, 0.0, 100.0)
+
+    # Koyu kulp/golge icini ezme; yalniz maske ici uygula
+    hw_guard = np.clip((L_orig - 14.0) / 14.0, 0.20, 1.0)
+    eff_mask = (mask_w * hw_guard).astype(np.float32)
+
+    out_lab = img_lab.copy()
+    out_lab[..., 0] = np.clip(L_orig * (1.0 - eff_mask) + L_enh * eff_mask, 0.0, 100.0)
+    # Maske disindaki piksel degerlerini bit-duzeyinde koru
+    out_rgb = lab_to_srgb_array(out_lab)
+    raw_hard_mask = (mask_w <= 0.008)[..., None]
+    out_rgb = np.where(raw_hard_mask, rgb_arr, out_rgb)
+
+    groove_before = float(np.percentile(L_orig[core_sel], 92) - np.percentile(L_orig[core_sel], 8))
+    groove_after = float(np.percentile(out_lab[..., 0][core_sel], 92) - np.percentile(out_lab[..., 0][core_sel], 8))
+
+    out_pil = Image.fromarray(out_rgb, mode="RGB")
+    if is_rgba and alpha_orig is not None:
+        out_pil = out_pil.convert("RGBA")
+        out_pil.putalpha(alpha_orig)
+    return out_pil, {
+        "applied": True,
+        "groove_span_before": round(groove_before, 2),
+        "groove_span_after": round(groove_after, 2),
+    }
 
 
 class ComfyUnavailableError(RuntimeError):
@@ -793,14 +977,26 @@ def run_comfy_scene_generation(
                 swatch_im,
                 mask_img=active_mask_path,
             )
-            if cm_res.get("applied"):
+            if is_light_color(target_hex):
+                matched_pil, lc_res = apply_masked_local_groove_contrast(
+                    matched_pil,
+                    active_mask_path,
+                    target_hex=target_hex,
+                )
+                if lc_res.get("applied"):
+                    print(
+                        f"[ComfyUI-LocalContrast] Maskeli derz netleştirme ({target_hex}): "
+                        f"dL {lc_res.get('groove_span_before')} -> {lc_res.get('groove_span_after')}"
+                    )
+            if cm_res.get("applied") or is_light_color(target_hex):
                 buf = io.BytesIO()
                 matched_pil.save(buf, format="PNG")
                 raw_bytes = buf.getvalue()
-                print(
-                    f"[ComfyUI-HexMatch] Maskeli kapak renk eşleme ({target_hex}): "
-                    f"dE {cm_res.get('delta_e_before')} -> {cm_res.get('delta_e_after')}"
-                )
+                if cm_res.get("applied"):
+                    print(
+                        f"[ComfyUI-HexMatch] Maskeli kapak renk eşleme ({target_hex}): "
+                        f"dE {cm_res.get('delta_e_before')} -> {cm_res.get('delta_e_after')}"
+                    )
         composite_masked_pixels(room_path, active_mask_path, raw_bytes, out_kitchen)
         (out_dir / "comfy_raw_kitchen.png").write_bytes(raw_bytes)
         print(f"[ComfyUI] Sanal mutfak sahnesi kaydedildi: {out_kitchen}")
@@ -1846,24 +2042,50 @@ def build_comfy_print_upscale_workflow(
     has_sharpen = "ImageSharpen" in object_info
     has_scale = "ImageScale" in object_info
     cm_active = bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", True)) if enable_color_match is None else bool(enable_color_match)
+    light_mode = bool(
+        (not is_studio_white_page)
+        and (meta or {}).get("color_hex")
+        and is_light_color(str((meta or {}).get("color_hex") or ""))
+    )
 
     wf: dict = {"10": {"class_type": "LoadImage", "inputs": {"image": up_name}}}
     last_img_ref: list = ["10", 0]
 
     def _wire_mask_color_match(img_ref: list) -> list:
-        if not (cm_active and swatch_img_name and mask_img_name and "ImageToMask" in object_info):
+        if not (mask_img_name and "ImageToMask" in object_info):
             return img_ref
         wf["68"] = {"class_type": "LoadImage", "inputs": {"image": mask_img_name}}
         wf["69"] = {"class_type": "ImageToMask", "inputs": {"image": ["68", 0], "channel": "red"}}
-        return attach_hex_color_match_nodes(
-            wf,
-            object_info,
-            target_img_ref=img_ref,
-            swatch_img_name=swatch_img_name,
-            mask_ref=["69", 0],
-            strength=0.35,
-            node_base_id=70,
-        )
+        cur_ref: list = img_ref
+        if light_mode and has_sharpen and "ImageCompositeMasked" in object_info:
+            # Acik/pastel tonlarda yalnizca kapak maskesi icinde derz/oyuk netligi (duvar ve mermere sizmaz)
+            wf["75"] = {
+                "class_type": "ImageSharpen",
+                "inputs": {"image": cur_ref, "sharpen_radius": 3, "sigma": 1.65, "alpha": 0.34},
+            }
+            wf["76"] = {
+                "class_type": "ImageCompositeMasked",
+                "inputs": {
+                    "destination": cur_ref,
+                    "source": ["75", 0],
+                    "x": 0,
+                    "y": 0,
+                    "resize_source": True,
+                    "mask": ["69", 0],
+                },
+            }
+            cur_ref = ["76", 0]
+        if cm_active and swatch_img_name:
+            cur_ref = attach_hex_color_match_nodes(
+                wf,
+                object_info,
+                target_img_ref=cur_ref,
+                swatch_img_name=swatch_img_name,
+                mask_ref=["69", 0],
+                strength=0.35,
+                node_base_id=70,
+            )
+        return cur_ref
 
     if up_info is not None:
         wf["20"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": up_info["upscale_model"]}}
@@ -1971,8 +2193,9 @@ def run_comfy_print_upscale(
     if not input_png_path.exists():
         raise FileNotFoundError(f"Baskı yükseltme girdisi bulunamadı: {input_png_path}")
 
-    with Image.open(input_png_path) as im:
-        src_w, src_h = im.size
+    with Image.open(input_png_path) as im_src:
+        src_rgb_pil = im_src.convert("RGB")
+        src_w, src_h = src_rgb_pil.size
     target_long = max(2200, int(COMFY_PRINT_ENHANCE_CONFIG.get("print_target_px", 2600)))
     if src_w >= src_h:
         tgt_w = target_long
@@ -1994,6 +2217,7 @@ def run_comfy_print_upscale(
     cm_requested = bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", True)) if enable_color_match is None else bool(enable_color_match)
     cm_active = cm_requested and not is_multi_color
     target_hex = str(eff_meta.get("color_hex") or "#D8DCE0").strip()
+    is_light_tone = bool((not is_multi_color) and target_hex and is_light_color(target_hex))
 
     door_mask_candidate = out_png_path.parent / "door_mask.png"
     eff_mask_path: Path | None = (
@@ -2022,11 +2246,23 @@ def run_comfy_print_upscale(
         if cm_active:
             swatch_im, _ = generate_hex_swatch_image(target_hex, tmp_swatch_path)
             swatch_up = upload_image(url, tmp_swatch_path, f"{prefix}swatch.png")
+
+        if cm_active or (is_light_tone and not is_studio_white_page):
+            l_mask: Image.Image | None = None
             if eff_mask_path is not None:
-                # Alpha maskesini L siyah-beyaz maske PNG'sine dönüştürüp ComfyUI ImageToMask'a ver
                 with Image.open(eff_mask_path) as mim:
                     l_mask = mim.getchannel("A") if mim.mode in {"RGBA", "LA"} else mim.convert("L")
-                    l_mask.save(tmp_mask_path, format="PNG")
+            elif not is_studio_white_page:
+                # Sayfa 2 Antigravity/Nano Banana ciktisinda door_mask.png yoksa otomatik dolap maskesi uret (duvar/tavan/mermere color bleed engellenir)
+                seg_mask = build_cabinet_segmentation_mask(
+                    src_rgb_pil,
+                    target_hex,
+                    sample_boxes=eff_sample_boxes,
+                )
+                if seg_mask is not None and int(np.count_nonzero(np.asarray(seg_mask) >= 128)) >= 120:
+                    l_mask = seg_mask
+            if l_mask is not None:
+                l_mask.save(tmp_mask_path, format="PNG")
                 mask_up = upload_image(url, tmp_mask_path, f"{prefix}mask.png")
 
         wf, mode_desc = build_comfy_print_upscale_workflow(
@@ -2050,17 +2286,39 @@ def run_comfy_print_upscale(
         if res_pil.size != (tgt_w, tgt_h):
             res_pil = res_pil.resize((tgt_w, tgt_h), Image.Resampling.LANCZOS)
 
+        hi_mask_img: Image.Image | Path | None = eff_mask_path
+        if hi_mask_img is None and (not is_studio_white_page) and (cm_active or is_light_tone):
+            hi_seg = build_cabinet_segmentation_mask(
+                res_pil,
+                target_hex,
+                sample_boxes=eff_sample_boxes,
+            )
+            if hi_seg is not None and int(np.count_nonzero(np.asarray(hi_seg) >= 128)) >= 120:
+                hi_mask_img = hi_seg
+
         if cm_active and swatch_im is not None:
             res_pil, cm_res = apply_hex_swatch_color_match_to_image(
                 res_pil,
                 swatch_im,
-                mask_img=eff_mask_path,
+                mask_img=hi_mask_img,
                 sample_boxes=eff_sample_boxes,
             )
             if cm_res.get("applied"):
                 print(
                     f"[ComfyUI-HexMatch] Baskı çıktısı kapaklara kilitlendi ({target_hex}, {cm_res.get('mode')}): "
                     f"dE {cm_res.get('delta_e_before')} -> {cm_res.get('delta_e_after')}"
+                )
+
+        if is_light_tone and (not is_studio_white_page) and hi_mask_img is not None:
+            res_pil, lc_res = apply_masked_local_groove_contrast(
+                res_pil,
+                hi_mask_img,
+                target_hex=target_hex,
+            )
+            if lc_res.get("applied"):
+                print(
+                    f"[ComfyUI-LocalContrast] Maskeli kapak derz netleştirme ({target_hex}): "
+                    f"dL {lc_res.get('groove_span_before')} -> {lc_res.get('groove_span_after')}"
                 )
 
         # Sayfa 1'de kapak + 3 katmanlı 3B gölge kuşağı dışındaki beyaz kenarların saf #FFFFFF kalmasını garantile

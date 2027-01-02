@@ -805,11 +805,11 @@ def build_antigravity_scene_prompt(
             f"(3) NEVER invent squat 1:1 square island doors, 1-drawer-over-short-door combo base units, odd 3-door glazed sets, or stretched 1:2.0+ skinny wall doors; "
             f"(4) NEVER simplify island Standart Kapak doors or Boy Kapak doors into a 1-line Shaker groove when ref_cnc_macro.png shows a stepped outer groove + proud raised frame bead!"
         )
-        if _hex_to_lightness(color_hex) >= 73.0 and kitchen_atmosphere == "moody_luxury" and not is_bedroom:
+        if bool(hard_constraints.get("is_light_color")) and kitchen_atmosphere == "moody_luxury" and not is_bedroom:
             atmosphere_rule = (
-                "ATMOSPHERE & LIGHTING — ARCHITECTURAL SHOWROOM (BALANCED 5500K FOR LIGHT CABINETRY): "
-                "Medium-tone travertine or neutral natural stone backsplash/counters, balanced neutral 5500K white showroom illumination, natural oak flooring, "
-                "and diffused even lighting (avoid dark-cave walls, warm yellow LED cast, or harsh HDR contrast so light matte cabinets never glow or blow out to white)."
+                "ATMOSPHERE & LIGHTING — ARCHITECTURAL SHOWROOM (BALANCED 5500K-6000K FOR LIGHT CABINETRY): "
+                "Crisp neutral white or soft cool-gray walls, pure white ceiling, veined gray/charcoal marble backsplash, walnut or warm oak flooring, "
+                "and strictly neutral diffused 5500K-6000K daylight (ZERO yellow, green, or olive tint so light matte cabinets stand out sharply without washing out)."
             )
         scene_goal = (
             f"Generate ONE brand-new 27:26 near-square horizontal catalog page (270x260 mm) ultra-photorealistic {room_hero_desc} COMPLETELY FROM SCRATCH. "
@@ -823,18 +823,23 @@ def build_antigravity_scene_prompt(
         aspect_hint = "27:26 near-square slightly wider horizontal catalog format (270x260 mm, >=1024px)"
 
     color_L = _hex_to_lightness(color_hex)
-    is_light_finish = color_L >= 73.0
+    is_light_finish = bool(hard_constraints.get("is_light_color"))
     if is_light_finish:
+        sep_lock = hard_constraints["scene_color_separation_lock"]
+        contrast_lock = hard_constraints["contrast_room_lock"]
+        tex_lock = hard_constraints["surface_texture_lock"]
         hero_lighting_full = (
-            f"- NEUTRAL 5500K COLOR & ANTI-GLARE DIFFUSED LIGHTING FOR LIGHT FINISH ({color_name} {color_hex}, CIE L*={color_L:.0f}): "
-            f"{hard_constraints['color_lock']} "
-            f"Light the ENTIRE room evenly with soft, indirect neutral white daylight (5500K) — STRICTLY FORBID direct sunbeams, yellow/sepia tint, cream shift, diagonal window light streaks, OR an off-screen right/left side window blasting one tall Boy Kapak tower or the foreground island into glowing white! "
-            f"Left tall doors, center upper/base doors, right tall doors, and foreground island doors MUST all share the EXACT SAME uniform matte brightness and exact {color_hex} pigment with crisp micro-shadows inside every stepped CNC groove and raised bead."
+            f"- NEUTRAL 5500K-6000K COLOR SEPARATION, CONTRAST & ANTI-GLARE FOR LIGHT FINISH ({color_name} {color_hex}, CIE L*={color_L:.0f}):\n"
+            f"  * {hard_constraints['color_lock']}\n"
+            f"  * Scene & Color Separation: {sep_lock}\n"
+            f"  * Contrasting Room Elements: {contrast_lock}\n"
+            f"  * Surface Texture: {tex_lock}\n"
+            f"  * Left tall doors, center upper/base doors, right tall doors, and foreground island doors MUST all share the EXACT SAME uniform matte brightness and exact {color_hex} pigment with crisp micro-shadows inside every stepped CNC groove and raised bead."
         )
         hero_lighting_compact = (
-            f"NEUTRAL 5500K COLOR & ANTI-GLARE EXPOSURE ({color_name} {color_hex}): {hard_constraints['color_lock']} Use SOFT EVEN INDIRECT NEUTRAL WHITE DAYLIGHT (5500K) across the whole room "
-            f"(ZERO direct sunbeams, ZERO yellow cast, ZERO right/left side-window glare blasting one tall Boy Kapak tower or island into glowing white!) "
-            f"so left tall, upper, right tall, and island doors all share the exact same uniform {color_hex} matte pigment and clear multi-groove + raised-bead shadows."
+            f"NEUTRAL 5500K-6000K COLOR SEPARATION & CONTRAST ({color_name} {color_hex}): {hard_constraints['color_lock']} "
+            f"{sep_lock} {contrast_lock} Surface texture: {tex_lock} "
+            f"Left tall, upper, right tall, and island doors must share the exact same uniform {color_hex} matte pigment without washing out."
         )
     else:
         hero_lighting_full = (

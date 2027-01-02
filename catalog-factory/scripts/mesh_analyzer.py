@@ -57,7 +57,52 @@ def hex_to_lab(hex_str: str) -> tuple[float, float, float]:
     return rgb_to_lab(parse_hex_rgb(hex_str))
 
 
-def classify_color_lab(lab: tuple[float, float, float]) -> dict[str, Any]:
+def compute_relative_luminance(hex_str: str) -> float:
+    """Compute ITU-R BT.709 / IEC 61966-2-1 perceptual relative luminance Y in [0.0, 1.0]."""
+    r, g, b = parse_hex_rgb(hex_str)
+    y = (
+        0.2126 * srgb_to_linear_channel(r)
+        + 0.7152 * srgb_to_linear_channel(g)
+        + 0.0722 * srgb_to_linear_channel(b)
+    )
+    return round(y, 5)
+
+
+def is_light_color(
+    hex_str: str,
+    *,
+    lum_threshold: float | None = None,
+    pastel_lum_threshold: float | None = None,
+    pastel_max_chroma: float | None = None,
+) -> bool:
+    """Detect light/pastel lacquer tones (e.g. Soft Aytaşı, Soft Vizon, Krem, Beyaz).
+
+    Leaves darker/medium and rich warm tones (e.g. GK-713 Soft Gri #969992,
+    GK-709 Cappucino #CDBA88) False so their working calibration stays intact.
+    """
+    if lum_threshold is None or pastel_lum_threshold is None or pastel_max_chroma is None:
+        try:
+            from config import LIGHT_COLOR_CONFIG  # type: ignore
+            if lum_threshold is None:
+                lum_threshold = float(LIGHT_COLOR_CONFIG.get("relative_luminance_threshold", 0.52))
+            if pastel_lum_threshold is None:
+                pastel_lum_threshold = float(LIGHT_COLOR_CONFIG.get("pastel_relative_luminance_threshold", 0.33))
+            if pastel_max_chroma is None:
+                pastel_max_chroma = float(LIGHT_COLOR_CONFIG.get("pastel_max_chroma", 15.0))
+        except Exception:
+            lum_threshold = 0.52 if lum_threshold is None else lum_threshold
+            pastel_lum_threshold = 0.33 if pastel_lum_threshold is None else pastel_lum_threshold
+            pastel_max_chroma = 15.0 if pastel_max_chroma is None else pastel_max_chroma
+
+    rel_lum = compute_relative_luminance(hex_str)
+    if rel_lum >= float(lum_threshold):
+        return True
+    _, a, b = hex_to_lab(hex_str)
+    chroma = math.hypot(a, b)
+    return bool(rel_lum >= float(pastel_lum_threshold) and chroma <= float(pastel_max_chroma))
+
+
+def classify_color_lab(lab: tuple[float, float, float], hex_str: str | None = None) -> dict[str, Any]:
     L, a, b = lab
     chroma = math.hypot(a, b)
     if L >= 85.0:
@@ -76,11 +121,24 @@ def classify_color_lab(lab: tuple[float, float, float]) -> dict[str, Any]:
     else:
         c_class = "saturated"
 
+    if hex_str:
+        light_flag = is_light_color(hex_str)
+        rel_lum = compute_relative_luminance(hex_str)
+    else:
+        # Approximate relative luminance Y from CIE L* when called with lab tuple only
+        fy = (L + 16.0) / 116.0
+        eps = 216.0 / 24389.0
+        kap = 24389.0 / 27.0
+        rel_lum = round(fy ** 3 if fy ** 3 > eps else (116.0 * fy - 16.0) / kap, 5)
+        light_flag = bool(rel_lum >= 0.52 or (rel_lum >= 0.33 and chroma <= 15.0))
+
     return {
         "L": round(L, 2),
         "a": round(a, 2),
         "b": round(b, 2),
         "chroma": round(chroma, 2),
+        "relative_luminance": rel_lum,
+        "is_light_color": light_flag,
         "brightness_class": b_class,
         "chroma_class": c_class,
         "cache_l_bucket": b_class,
@@ -354,7 +412,7 @@ def analyze_blender_object_relief(
     piece_code: str = "",
 ) -> dict[str, Any]:
     """Cast an orthographic -Y -> +Y ray grid across a Blender mesh object to quantify CNC relief."""
-    color_info = classify_color_lab(hex_to_lab(target_hex))
+    color_info = classify_color_lab(hex_to_lab(target_hex), hex_str=target_hex)
     fallback = {
         "piece_code": piece_code,
         "variation_type": variation_type,
@@ -594,7 +652,7 @@ def summarize_series_geometry(records: list[dict[str, Any]], meta: dict[str, Any
     meta = meta or {}
     if not records:
         color_hex = str(meta.get("color_hex") or "#D8DCE0")
-        cinfo = classify_color_lab(hex_to_lab(color_hex))
+        cinfo = classify_color_lab(hex_to_lab(color_hex), hex_str=color_hex)
         return {
             "piece_count": 0,
             "pieces": {},
@@ -648,8 +706,10 @@ def summarize_series_geometry(records: list[dict[str, Any]], meta: dict[str, Any
         depth_class = "deep_carved"
 
     dom_tiers = max(tiers_list) if tiers_list else (1 if max_relief >= 0.8 else 0)
-    first_cinfo = records[0].get("color_info") or classify_color_lab(hex_to_lab(str(meta.get("color_hex") or "#D8DCE0")))
     target_hex = str(meta.get("color_hex") or records[0].get("target_color_hex") or "#D8DCE0")
+    first_cinfo = records[0].get("color_info") or classify_color_lab(hex_to_lab(target_hex), hex_str=target_hex)
+    if "is_light_color" not in first_cinfo:
+        first_cinfo = {**first_cinfo, "is_light_color": is_light_color(target_hex)}
 
     finishes = meta.get("finishes") if isinstance(meta.get("finishes"), dict) else {}
     finish_key = "soft_touch"
@@ -713,6 +773,7 @@ def summarize_series_geometry(records: list[dict[str, Any]], meta: dict[str, Any
         "has_scrollwork_ornament": bool(has_scroll),
         "glazed_pane_summary": glazed_desc,
         "target_color_hex": target_hex,
+        "is_light_color": bool(first_cinfo.get("is_light_color")),
         "color_info": first_cinfo,
         "cache_key": f"std|{first_cinfo['cache_l_bucket']}|{first_cinfo['cache_c_bucket']}|{finish_key}|{depth_class}",
         "geometry_facts_en": " ".join(facts_parts),

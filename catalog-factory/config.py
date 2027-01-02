@@ -243,6 +243,20 @@ STUDIO_RENDER_SETTINGS = {
     "studio_light_kelvin": float(os.environ.get("BLENDER_STUDIO_LIGHT_KELVIN", "6500.0")),
 }
 
+# Açık / pastel ton algılama ve stüdyo koruma ayarları (koyu/orta modelleri etkilemez)
+LIGHT_COLOR_CONFIG = {
+    "relative_luminance_threshold": float(os.environ.get("CATALOG_LIGHT_LUM_THRESHOLD", "0.52")),
+    "pastel_relative_luminance_threshold": float(os.environ.get("CATALOG_PASTEL_LUM_THRESHOLD", "0.33")),
+    "pastel_max_chroma": float(os.environ.get("CATALOG_PASTEL_MAX_CHROMA", "15.0")),
+    "soft_touch_specular_ior_level": float(os.environ.get("BLENDER_LIGHT_SPECULAR_IOR", "0.24")),
+    "soft_touch_roughness_min": float(os.environ.get("BLENDER_LIGHT_ROUGHNESS_MIN", "0.58")),
+    "soft_touch_roughness_max": float(os.environ.get("BLENDER_LIGHT_ROUGHNESS_MAX", "0.66")),
+    "raking_key_azimuth_deg": float(os.environ.get("BLENDER_LIGHT_KEY_AZIMUTH_DEG", "36.0")),
+    "raking_key_elevation_deg": float(os.environ.get("BLENDER_LIGHT_KEY_ELEVATION_DEG", "22.0")),
+    "exposure_offset": float(os.environ.get("BLENDER_LIGHT_EXPOSURE_OFFSET", "-0.38")),
+    "comfy_local_contrast_strength": float(os.environ.get("COMFY_LIGHT_LOCAL_CONTRAST", "0.38")),
+}
+
 # Varsayılan sahne üretim motoru ('antigravity' | 'comfy' | 'gemini')
 AI_ENGINE_DEFAULT = os.environ.get("CATALOG_AI_ENGINE", "antigravity").strip().lower() or "antigravity"
 

@@ -23,6 +23,16 @@ from typing import Any
 
 from PIL import Image
 
+try:
+    from config import LIGHT_COLOR_CONFIG
+except Exception:
+    LIGHT_COLOR_CONFIG = {}
+
+try:
+    from mesh_analyzer import is_light_color as _mesh_is_light_color
+except Exception:
+    _mesh_is_light_color = None
+
 
 DEFAULT_VISION_MODEL = os.environ.get("CLAUDE_QA_MODEL", "claude-sonnet-4-6").strip() or "claude-sonnet-4-6"
 DEFAULT_FAST_MODEL = os.environ.get("CLAUDE_FAST_MODEL", "claude-haiku-4-5").strip() or "claude-haiku-4-5"
@@ -60,7 +70,7 @@ TUNING_BOUNDS: dict[str, tuple[float, float]] = {
     "crevice_ao_factor": (0.08, 0.62),
     "crevice_ao_min_shade": (0.55, 0.92),
     "specular_ior_level": (0.08, 0.62),
-    "roughness_offset": (-0.10, 0.14),
+    "roughness_offset": (-0.10, 0.18),
     "sheen_weight": (0.0, 0.30),
 }
 
@@ -333,6 +343,40 @@ def call_claude_json(
     return {"ok": False, "data": {}, "backend": "heuristic", "error": "No ANTHROPIC_API_KEY configured"}
 
 
+def _is_light_color_hex(hex_str: str) -> bool:
+    """Açık/pastel tonları algılar; mevcut koyu/orta modellerde False döner."""
+    if not str(hex_str or "").strip():
+        return False
+    if _mesh_is_light_color is not None:
+        return bool(_mesh_is_light_color(hex_str))
+    s = str(hex_str).strip().lstrip("#")
+    if len(s) == 3:
+        s = "".join(c * 2 for c in s)
+    if len(s) != 6:
+        return False
+    try:
+        vals = [int(s[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+    except ValueError:
+        return False
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in vals]
+    rel_lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    if rel_lum >= float(LIGHT_COLOR_CONFIG.get("relative_luminance_threshold", 0.52)):
+        return True
+    x = (0.4124564 * lin[0] + 0.3575761 * lin[1] + 0.1804375 * lin[2]) / 0.95047
+    y = rel_lum
+    z = (0.0193339 * lin[0] + 0.1191920 * lin[1] + 0.9503041 * lin[2]) / 1.08883
+    eps = 216.0 / 24389.0
+    kap = 24389.0 / 27.0
+    fx = x ** (1.0 / 3.0) if x > eps else (kap * x + 16.0) / 116.0
+    fy = y ** (1.0 / 3.0) if y > eps else (kap * y + 16.0) / 116.0
+    fz = z ** (1.0 / 3.0) if z > eps else (kap * z + 16.0) / 116.0
+    chroma = ((500.0 * (fx - fy)) ** 2 + (200.0 * (fy - fz)) ** 2) ** 0.5
+    return bool(
+        rel_lum >= float(LIGHT_COLOR_CONFIG.get("pastel_relative_luminance_threshold", 0.33))
+        and chroma <= float(LIGHT_COLOR_CONFIG.get("pastel_max_chroma", 15.0))
+    )
+
+
 def build_initial_tuning_for_series(mesh_summary: dict[str, Any], finishes: dict[str, Any] | None = None) -> dict[str, Any]:
     """Compute a smart starting Blender tuning prior from 3D CNC relief + color CIELAB + finish."""
     t = dict(DEFAULT_BLENDER_TUNING)
@@ -343,6 +387,16 @@ def build_initial_tuning_for_series(mesh_summary: dict[str, Any], finishes: dict
     cinfo = mesh_summary.get("color_info") or {}
     b_class = str(cinfo.get("brightness_class") or "medium")
     chroma = float(cinfo.get("chroma") or 0.0)
+    target_hex = str(mesh_summary.get("target_color_hex") or cinfo.get("hex") or "").strip()
+    is_light_tone = (
+        bool(mesh_summary.get("is_light_color"))
+        if "is_light_color" in mesh_summary
+        else (
+            bool(cinfo.get("is_light_color"))
+            if "is_light_color" in cinfo
+            else (_is_light_color_hex(target_hex) if target_hex else b_class == "very_light")
+        )
+    )
     depth_class = str(mesh_summary.get("depth_class") or "medium_stepped")
     has_fluting = bool(mesh_summary.get("has_vertical_fluting"))
     has_scroll = bool(mesh_summary.get("has_scrollwork_ornament"))
@@ -375,7 +429,25 @@ def build_initial_tuning_for_series(mesh_summary: dict[str, Any], finishes: dict
         t["fill_energy"] = 0.62
         t["crevice_ao_factor"] = 0.42
 
-    if b_class == "very_light":
+    if is_light_tone:
+        # Açık/pastel tonlar (Soft Vizon, Soft Aytaşı vb.): parlamayı kes, 30-45° yandan ışık & ~0.3-0.5 stop düşük pozlama
+        t["exposure"] = float(LIGHT_COLOR_CONFIG.get("exposure_offset", -0.38))
+        t["albedo_l_comp"] = 1.0
+        t["albedo_chroma_comp"] = 1.0
+        t["key_azimuth_deg"] = max(30.0, min(45.0, float(LIGHT_COLOR_CONFIG.get("raking_key_azimuth_deg", 36.0))))
+        t["key_elevation_deg"] = float(LIGHT_COLOR_CONFIG.get("raking_key_elevation_deg", 22.0))
+        t["key_energy"] = min(t["key_energy"], 5.85)
+        t["key_angle_deg"] = min(t["key_angle_deg"], 11.0)
+        t["fill_energy"] = min(t["fill_energy"], 0.48)
+        t["hdri_front_base"] = 0.24
+        t["crevice_ao_factor"] = max(t["crevice_ao_factor"], 0.44)
+        t["crevice_ao_min_shade"] = min(t["crevice_ao_min_shade"], 0.60)
+        if not is_parlak and not is_hareli:
+            spec_target = float(LIGHT_COLOR_CONFIG.get("soft_touch_specular_ior_level", 0.24))
+            t["specular_ior_level"] = max(0.20, min(0.30, spec_target))
+            t["roughness_offset"] = 0.12
+            t["sheen_weight"] = 0.02
+    elif b_class == "very_light":
         # Under Standard view transform (linear sRGB->sRGB), zero AgX chroma distortion needed; tame bevel highlights cleanly
         t["exposure"] = -0.10
         t["albedo_l_comp"] = 1.0
@@ -404,7 +476,9 @@ def build_initial_tuning_for_series(mesh_summary: dict[str, Any], finishes: dict
         t["albedo_l_comp"] = 1.04
         t["fill_energy"] = max(t["fill_energy"], 1.05)
 
-    return clamp_tuning(t)
+    out = clamp_tuning(t)
+    out["is_light_color"] = bool(is_light_tone)
+    return out
 
 
 def deterministic_tuning_step(
@@ -496,6 +570,20 @@ def deterministic_tuning_step(
         notes.append("equalized cross-piece exposure")
 
     nxt = clamp_tuning(nxt)
+    tgt_hex = str(render_metrics.get("target_hex") or mesh_summary.get("target_color_hex") or "").strip()
+    is_hareli = bool((finishes or {}).get("hareli"))
+    is_light_tone = (
+        bool(mesh_summary.get("is_light_color"))
+        if "is_light_color" in mesh_summary
+        else _is_light_color_hex(tgt_hex)
+    )
+    if is_light_tone:
+        nxt["exposure"] = min(float(nxt["exposure"]), -0.30)
+        nxt["key_azimuth_deg"] = round(max(30.0, min(45.0, float(nxt["key_azimuth_deg"]))), 4)
+        if not is_parlak and not is_hareli:
+            nxt["specular_ior_level"] = round(max(0.20, min(0.30, float(nxt["specular_ior_level"]))), 4)
+            nxt["roughness_offset"] = round(max(0.09, min(0.16, float(nxt["roughness_offset"]))), 4)
+        nxt["is_light_color"] = True
     nxt["reasoning"] = "; ".join(notes) if notes else f"Micro-refinement (avg dE00={avg_de:.2f})"
     return nxt
 
@@ -598,6 +686,20 @@ def propose_blender_tuning(
     )
     if res.get("ok") and isinstance(res.get("data"), dict):
         merged = clamp_tuning(res["data"], base=current_tuning)
+        tgt_hex = str(render_metrics.get("target_hex") or mesh_summary.get("target_color_hex") or "").strip()
+        is_hareli = bool((finishes or {}).get("hareli"))
+        is_light_tone = (
+            bool(mesh_summary.get("is_light_color"))
+            if "is_light_color" in mesh_summary
+            else _is_light_color_hex(tgt_hex)
+        )
+        if is_light_tone:
+            merged["exposure"] = min(float(merged["exposure"]), -0.30)
+            merged["key_azimuth_deg"] = round(max(30.0, min(45.0, float(merged["key_azimuth_deg"]))), 4)
+            if not is_parlak and not is_hareli:
+                merged["specular_ior_level"] = round(max(0.20, min(0.30, float(merged["specular_ior_level"]))), 4)
+                merged["roughness_offset"] = round(max(0.09, min(0.16, float(merged["roughness_offset"]))), 4)
+            merged["is_light_color"] = True
         return {"tuning": merged, "backend": res.get("backend", "api"), "error": ""}
 
     heuristic_next["reasoning"] = f"[Fallback heuristic: {res.get('error', 'parse error')}] " + str(heuristic_next.get("reasoning", ""))
@@ -736,6 +838,10 @@ def build_nanobanana_hard_constraints(meta: dict[str, Any]) -> dict[str, Any]:
         str(it.get("variation_type") or "").lower() in {"boy_kapak", "boy"}
         for it in items
     )
+    finishes = meta.get("finishes") or {}
+    is_parlak = bool(finishes.get("parlak"))
+    is_hareli = bool(finishes.get("hareli"))
+    is_light_tone = _is_light_color_hex(eff_hex)
 
     if hw["has_handles"]:
         tall_door_lock = (
@@ -756,20 +862,54 @@ def build_nanobanana_hard_constraints(meta: dict[str, Any]) -> dict[str, Any]:
         "Avoid any yellow cast, cream shift, or warm sepia tint on cabinet surfaces."
     )
 
+    scene_color_separation_lock = ""
+    contrast_room_lock = ""
+    surface_texture_lock = ""
+    if is_light_tone:
+        if not is_parlak:
+            scene_color_separation_lock = (
+                f"Cabinets are matte Soft Touch with exact hex color {eff_hex}. "
+                "Keep surrounding walls CRISP NEUTRAL WHITE (or soft cool gray), ceiling pure white, "
+                "and lighting strictly neutral daylight (5500K-6000K). "
+                "Do NOT cast yellow, green, or olive tint onto walls, ceiling, marble backsplash, or cabinet surfaces."
+            )
+            surface_texture_lock = "matte, non-reflective, soft diffused daylight, crisp and subtle recessed panel shadows."
+        else:
+            scene_color_separation_lock = (
+                f"Cabinets have glossy finish with exact hex color {eff_hex}. "
+                "Keep surrounding walls CRISP NEUTRAL WHITE (or soft cool gray), ceiling pure white, "
+                "and lighting strictly neutral daylight (5500K-6000K). "
+                "Do NOT cast yellow, green, or olive tint onto walls, ceiling, marble backsplash, or cabinet surfaces."
+            )
+            surface_texture_lock = "soft diffused daylight, crisp and subtle recessed panel shadows."
+        contrast_room_lock = (
+            "Pair light-colored cabinets with subtle darker/richer background elements "
+            "(e.g., walnut/warm oak flooring, veined gray/charcoal marble backsplash, matte dark or brushed brass hardware) "
+            "so the cabinet doors stand out cleanly without washing out."
+        )
+
     hard_list: list[str] = []
     if has_tall or not items:
         hard_list.append(tall_door_lock)
     hard_list.append(handle_lock)
     hard_list.append(color_lock)
+    if is_light_tone:
+        hard_list.append(scene_color_separation_lock)
+        hard_list.append(contrast_room_lock)
+        hard_list.append(f"Surface texture: {surface_texture_lock}")
 
     return {
         "hex_code": eff_hex,
+        "is_light_color": is_light_tone,
         "has_tall": has_tall,
         "has_handles": hw["has_handles"],
         "hardware_spec": hw,
         "tall_door_lock": tall_door_lock,
         "handle_lock": handle_lock,
         "color_lock": color_lock,
+        "scene_color_separation_lock": scene_color_separation_lock,
+        "contrast_room_lock": contrast_room_lock,
+        "surface_texture_lock": surface_texture_lock,
         "hard_constraints": hard_list,
     }
 
@@ -809,8 +949,10 @@ def compile_antigravity_directives(
         else ""
     )
     tall_prefix = f"{hard['tall_door_lock']} " if (hard["has_tall"] or not meta.get("items")) else ""
+    is_light_tone = bool(hard["is_light_color"])
     # Deterministic baseline guarantees exact measurements & hard constraints even without Claude API
     base_directives: dict[str, Any] = {
+        "is_light_color": is_light_tone,
         "geometry_spec": (
             f"3D CNC Relief Depth: {relief_mm:.1f} mm ({mesh_summary.get('depth_class', 'medium_stepped')}). "
             f"EXACT molding sequence from perimeter inward: {groove_valleys} distinct perimeter CNC groove channel(s){bead_clause}, corner contour={corner_shape}, center={center_panel_type or 'paneled'}. "
@@ -825,16 +967,20 @@ def compile_antigravity_directives(
             f"{hard['color_lock']} "
             f"EXACT Page 1 Swatch Paint Lock: HEX {target_hex} ({color_name}), CIELAB L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f}. "
             + (
-                "ANTI-GLARE & LEFT-TO-RIGHT UNIFORM EXPOSURE FOR LIGHT FINISH: Use ONLY soft, even, indirect neutral 5500K white showroom daylight across the ENTIRE room -- ZERO direct warm sunbeams, ZERO off-screen right/left side-window glare blasting one tall Boy Kapak tower or the island into glowing white! Left tall doors, center wall doors, right tall doors, and island doors MUST share the exact same uniform matte brightness and exact pigment as HEX "
+                f"{hard['scene_color_separation_lock']} {hard['contrast_room_lock']} Surface texture: {hard['surface_texture_lock']} "
+                "ANTI-GLARE & LEFT-TO-RIGHT UNIFORM EXPOSURE FOR LIGHT FINISH: Use ONLY soft, even, indirect neutral 5500K-6000K white showroom daylight across the ENTIRE room -- ZERO direct warm sunbeams, ZERO off-screen right/left side-window glare blasting one tall Boy Kapak tower or the island into glowing white! Left tall doors, center wall doors, right tall doors, and island doors MUST share the exact same uniform matte brightness and exact pigment as HEX "
                 + target_hex
                 + "."
-                if float(meas_lab[0]) >= 73.0
+                if is_light_tone
                 else "Maintain true pigment value uniformly from left to right under neutral 5500K white architectural daylight without warm amber tint or washing doors out to pale ivory; every multi-groove shadow stays crisp."
             )
         ),
         "tall_door_lock": hard["tall_door_lock"],
         "handle_lock": hard["handle_lock"],
         "color_lock": hard["color_lock"],
+        "scene_color_separation_lock": hard["scene_color_separation_lock"],
+        "contrast_room_lock": hard["contrast_room_lock"],
+        "surface_texture_lock": hard["surface_texture_lock"],
         "hard_constraints": hard["hard_constraints"],
         "avoid_mistakes": [
             f"ZERO MOLDING SIMPLIFICATION: NEVER flatten a {groove_valleys}-groove" + (f" / {raised_beads}-raised-bead" if raised_beads >= 1 else "") + " multi-stepped perimeter into a generic 1-groove Shaker frame!",
@@ -843,7 +989,11 @@ def compile_antigravity_directives(
                 if raised_beads >= 1
                 else "Do NOT reduce, widen, or blur the stepped CNC groove bevel facets around the perimeter."
             ),
-            "NEVER split Boy Kapak (01) horizontally into two stacked cabinet doors, NEVER place handles at top/bottom edges of Boy Kapak, and NEVER introduce a yellow/warm cream shift on light cabinet finishes.",
+            (
+                "NEVER bleed warm yellow, green, or olive tint onto neutral white/cool-gray walls, white ceiling, or marble backsplash, NEVER wash light doors out into flat white, NEVER split Boy Kapak (01), and NEVER place handles at top/bottom edges."
+                if is_light_tone
+                else "NEVER split Boy Kapak (01) horizontally into two stacked cabinet doors, NEVER place handles at top/bottom edges of Boy Kapak, and NEVER introduce a yellow/warm cream shift on light cabinet finishes."
+            ),
         ],
         "backend": "heuristic",
     }
@@ -851,11 +1001,17 @@ def compile_antigravity_directives(
     if has_claude_backend(api_key) == "heuristic":
         return base_directives
 
-    is_light_color = float(meas_lab[0]) >= 73.0
     lighting_guidance = (
-        "SOFT EVEN INDIRECT NEUTRAL WHITE DAYLIGHT (5500K) ONLY — STRICTLY FORBID direct warm sunbeams, yellow cast, cream shift, sepia tint, diagonal window streaks, or white glare hotspots on any tall or island door"
-        if is_light_color
+        "SOFT EVEN INDIRECT NEUTRAL WHITE DAYLIGHT (5500K-6000K) ONLY — keep surrounding walls CRISP NEUTRAL WHITE (or soft cool gray) and ceiling pure white; pair with subtle darker/richer room elements (walnut/warm oak floor, veined gray/charcoal marble backsplash, matte dark or brushed brass hardware); ZERO yellow, green, or olive cast on walls, ceiling, marble, or cabinet surfaces"
+        if is_light_tone
         else "balanced soft neutral white daylight (5500K) with ZERO warm yellow/amber cast so every step ridge sculpts cleanly without washout"
+    )
+    light_sys_clause = (
+        f"\n- SCENE & COLOR SEPARATION LOCK: {hard['scene_color_separation_lock']}"
+        f"\n- CONTRASTING ROOM LOCK: {hard['contrast_room_lock']}"
+        f"\n- SURFACE TEXTURE LOCK: {hard['surface_texture_lock']}"
+        if is_light_tone
+        else ""
     )
     claude_system_prompt = (
         "Return ONLY a valid JSON object matching the requested schema. "
@@ -864,6 +1020,14 @@ def compile_antigravity_directives(
         f"- TALL DOOR LOCK: {hard['tall_door_lock']}\n"
         f"- HARDWARE TYPE/COLOR/ORIENTATION LOCK: {hard['handle_lock']}\n"
         f"- COLOR LOCK: {hard['color_lock']}"
+        f"{light_sys_clause}"
+    )
+    light_prompt_clause = (
+        f"MANDATORY LIGHT-FINISH SCENE SEPARATION LOCK: {hard['scene_color_separation_lock']}\n"
+        f"MANDATORY CONTRASTING ROOM ELEMENTS: {hard['contrast_room_lock']}\n"
+        f"MANDATORY SURFACE TEXTURE LOCK: {hard['surface_texture_lock']}\n"
+        if is_light_tone
+        else ""
     )
     prompt = (
         "You are an expert architectural millwork & CNC cabinet profile analyst writing precision directives for Nano Banana 3 (AI interior renderer).\n"
@@ -875,7 +1039,8 @@ def compile_antigravity_directives(
         f"MANDATORY HARDWARE SPEC (use exact type, color & orientation, NO SKU/catalog name): {hard['handle_lock']}\n"
         f"MANDATORY TALL PANTRY LOCK: {hard['tall_door_lock']}\n"
         f"MANDATORY HEX COLOR LOCK: {hard['color_lock']}\n"
-        f"PAGE 1 CIELAB: L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f} ({'LIGHT FINISH - ANTI-GLARE REQUIRED' if is_light_color else 'MEDIUM/DARK FINISH'})\n\n"
+        f"{light_prompt_clause}"
+        f"PAGE 1 CIELAB: L*={meas_lab[0]:.1f}, a*={meas_lab[1]:.1f}, b*={meas_lab[2]:.1f} ({'LIGHT FINISH - ANTI-GLARE & ANTI-COLOR-BLEED REQUIRED' if is_light_tone else 'MEDIUM/DARK FINISH'})\n\n"
         "Return ONLY valid JSON with:\n"
         "- `geometry_spec`: 2-3 ultra-concrete sentences describing EVERY visible groove, EVERY proud raised bead/fillet sticking up between channels, exact corner silhouette, fluting/scrollwork, the unbroken single-slab Boy Kapak (01) rule, handle mounting orientations (vertical stiles, drawer center, Boy Kapak waist-height only), and strict 400mm equal-width modular proportions (2:3 upper & island doors, 2:1 single-width drawers, ZERO wide double drawers or 1:1 squat island doors, ZERO Shaker simplification on island doors).\n"
         f"- `color_lock_spec`: 1-2 sentences enforcing `{hard['color_lock']}` + exact Page 1 Swatch CIELAB paint match + {lighting_guidance}.\n"
@@ -908,12 +1073,23 @@ def compile_antigravity_directives(
             geom_out = f"{geom_out} {hard['handle_lock']}"
         if "5500k" not in color_out.lower() or target_hex.lower() not in color_out.lower():
             color_out = f"{hard['color_lock']} {color_out}"
+        if is_light_tone:
+            if "crisp neutral white" not in color_out.lower():
+                color_out = f"{color_out} {hard['scene_color_separation_lock']}"
+            if "walnut/warm oak" not in color_out.lower():
+                color_out = f"{color_out} {hard['contrast_room_lock']}"
+            if "recessed panel shadows" not in color_out.lower():
+                color_out = f"{color_out} Surface texture: {hard['surface_texture_lock']}"
         merged = {
+            "is_light_color": is_light_tone,
             "geometry_spec": geom_out.strip(),
             "color_lock_spec": color_out.strip(),
             "tall_door_lock": hard["tall_door_lock"],
             "handle_lock": hard["handle_lock"],
             "color_lock": hard["color_lock"],
+            "scene_color_separation_lock": hard["scene_color_separation_lock"],
+            "contrast_room_lock": hard["contrast_room_lock"],
+            "surface_texture_lock": hard["surface_texture_lock"],
             "hard_constraints": hard["hard_constraints"],
             "avoid_mistakes": [str(x).strip() for x in (d.get("avoid_mistakes") or base_directives["avoid_mistakes"]) if str(x).strip()][:5],
             "backend": res.get("backend", "api"),
