@@ -1182,26 +1182,14 @@ def run_comfy_scene_generation(
                 swatch_im,
                 mask_img=active_mask_path,
             )
-            if is_light_color(target_hex):
-                matched_pil, lc_res = apply_masked_local_groove_contrast(
-                    matched_pil,
-                    active_mask_path,
-                    target_hex=target_hex,
-                )
-                if lc_res.get("applied"):
-                    print(
-                        f"[ComfyUI-LocalContrast] Maskeli derz netleştirme ({target_hex}): "
-                        f"dL {lc_res.get('groove_span_before')} -> {lc_res.get('groove_span_after')}"
-                    )
-            if cm_res.get("applied") or is_light_color(target_hex):
+            if cm_res.get("applied"):
                 buf = io.BytesIO()
                 matched_pil.save(buf, format="PNG")
                 raw_bytes = buf.getvalue()
-                if cm_res.get("applied"):
-                    print(
-                        f"[ComfyUI-HexMatch] Maskeli kapak renk eşleme ({target_hex}): "
-                        f"dE {cm_res.get('delta_e_before')} -> {cm_res.get('delta_e_after')}"
-                    )
+                print(
+                    f"[ComfyUI-HexMatch] Maskeli kapak renk eşleme ({target_hex}): "
+                    f"dE {cm_res.get('delta_e_before')} -> {cm_res.get('delta_e_after')}"
+                )
         composite_masked_pixels(room_path, active_mask_path, raw_bytes, out_kitchen)
         (out_dir / "comfy_raw_kitchen.png").write_bytes(raw_bytes)
         print(f"[ComfyUI] Sanal mutfak sahnesi kaydedildi: {out_kitchen}")
@@ -2246,7 +2234,7 @@ def build_comfy_print_upscale_workflow(
     qwen_info = _inspect_qwen_nodes(object_info)
     has_sharpen = "ImageSharpen" in object_info
     has_scale = "ImageScale" in object_info
-    cm_active = bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", True)) if enable_color_match is None else bool(enable_color_match)
+    cm_active = bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", False)) if enable_color_match is None else bool(enable_color_match)
     light_mode = bool(
         (not is_studio_white_page)
         and (meta or {}).get("color_hex")
@@ -2418,10 +2406,9 @@ def run_comfy_print_upscale(
 
     eff_meta = meta or {}
     is_multi_color = bool(is_studio_white_page and _is_multi_color_catalog(eff_meta, eff_meta.get("items") or []))
-    cm_requested = bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", True)) if enable_color_match is None else bool(enable_color_match)
+    cm_requested = bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", False)) if enable_color_match is None else bool(enable_color_match)
     cm_active = cm_requested and not is_multi_color
     target_hex = str(eff_meta.get("color_hex") or "#D8DCE0").strip()
-    is_light_tone = bool((not is_multi_color) and target_hex and is_light_color(target_hex))
 
     door_mask_candidate = out_png_path.parent / "door_mask.png"
     eff_mask_path: Path | None = (
@@ -2447,27 +2434,13 @@ def run_comfy_print_upscale(
         swatch_up: str | None = None
         mask_up: str | None = None
 
-        if cm_active:
+        if cm_active and eff_mask_path is not None:
             swatch_im, _ = generate_hex_swatch_image(target_hex, tmp_swatch_path)
             swatch_up = upload_image(url, tmp_swatch_path, f"{prefix}swatch.png")
-
-        if cm_active or (is_light_tone and not is_studio_white_page):
-            l_mask: Image.Image | None = None
-            if eff_mask_path is not None:
-                with Image.open(eff_mask_path) as mim:
-                    l_mask = mim.getchannel("A") if mim.mode in {"RGBA", "LA"} else mim.convert("L")
-            elif not is_studio_white_page:
-                # Sayfa 2 Antigravity/Nano Banana ciktisinda door_mask.png yoksa otomatik dolap maskesi uret (duvar/tavan/mermere color bleed engellenir)
-                seg_mask = build_cabinet_segmentation_mask(
-                    src_rgb_pil,
-                    target_hex,
-                    sample_boxes=eff_sample_boxes,
-                )
-                if seg_mask is not None and int(np.count_nonzero(np.asarray(seg_mask) >= 128)) >= 120:
-                    l_mask = seg_mask
-            if l_mask is not None:
+            with Image.open(eff_mask_path) as mim:
+                l_mask = mim.getchannel("A") if mim.mode in {"RGBA", "LA"} else mim.convert("L")
                 l_mask.save(tmp_mask_path, format="PNG")
-                mask_up = upload_image(url, tmp_mask_path, f"{prefix}mask.png")
+            mask_up = upload_image(url, tmp_mask_path, f"{prefix}mask.png")
 
         wf, mode_desc = build_comfy_print_upscale_workflow(
             up_name=up_name,
@@ -2490,7 +2463,7 @@ def run_comfy_print_upscale(
         except ComfyPromptError as cp_exc:
             if not (swatch_up or mask_up):
                 raise
-            print(f"[ComfyUI-Bilgi] Maskeli Comfy düğümü atlanıp GPU ölçekleme + Python maskeli renk/derz kilidine devrediliyor: {cp_exc}")
+            print(f"[ComfyUI-Bilgi] Maskeli Comfy düğümü atlanıp temiz GPU ölçeklemeye devrediliyor: {cp_exc}")
             wf_fallback, _ = build_comfy_print_upscale_workflow(
                 up_name=up_name,
                 src_w=src_w,
@@ -2510,39 +2483,17 @@ def run_comfy_print_upscale(
         if res_pil.size != (tgt_w, tgt_h):
             res_pil = res_pil.resize((tgt_w, tgt_h), Image.Resampling.LANCZOS)
 
-        hi_mask_img: Image.Image | Path | None = eff_mask_path
-        if hi_mask_img is None and (not is_studio_white_page) and (cm_active or is_light_tone):
-            hi_seg = build_cabinet_segmentation_mask(
-                res_pil,
-                target_hex,
-                sample_boxes=eff_sample_boxes,
-            )
-            if hi_seg is not None and int(np.count_nonzero(np.asarray(hi_seg) >= 128)) >= 120:
-                hi_mask_img = hi_seg
-
-        if cm_active and swatch_im is not None:
+        if cm_active and swatch_im is not None and eff_mask_path is not None:
             res_pil, cm_res = apply_hex_swatch_color_match_to_image(
                 res_pil,
                 swatch_im,
-                mask_img=hi_mask_img,
+                mask_img=eff_mask_path,
                 sample_boxes=eff_sample_boxes,
             )
             if cm_res.get("applied"):
                 print(
                     f"[ComfyUI-HexMatch] Baskı çıktısı kapaklara kilitlendi ({target_hex}, {cm_res.get('mode')}): "
                     f"dE {cm_res.get('delta_e_before')} -> {cm_res.get('delta_e_after')}"
-                )
-
-        if is_light_tone and (not is_studio_white_page) and hi_mask_img is not None:
-            res_pil, lc_res = apply_masked_local_groove_contrast(
-                res_pil,
-                hi_mask_img,
-                target_hex=target_hex,
-            )
-            if lc_res.get("applied"):
-                print(
-                    f"[ComfyUI-LocalContrast] Maskeli kapak derz netleştirme ({target_hex}): "
-                    f"dL {lc_res.get('groove_span_before')} -> {lc_res.get('groove_span_after')}"
                 )
 
         # Sayfa 1'de kapak + 3 katmanlı 3B gölge kuşağı dışındaki beyaz kenarların saf #FFFFFF kalmasını garantile

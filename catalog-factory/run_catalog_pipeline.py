@@ -761,7 +761,7 @@ def main() -> int:
             if audit_res.get("suggested_manual_prompt_fix"):
                 print(f"[ClaudeQA-Manuel Not] {audit_res['suggested_manual_prompt_fix']}")
 
-            color_lock_res: dict = {"applied": False, "reason": "disabled"}
+            color_lock_res: dict = {"applied": False, "reason": "disabled_mask_free"}
             if color_lock_enabled:
                 p1_lab = final_metrics.get("mean_measured_lab") or list(hex_to_lab(str(meta.get("color_hex") or "#D8DCE0")))
                 color_lock_res = color_lock_page2_to_page1(
@@ -780,6 +780,12 @@ def main() -> int:
                         kitchen_print_png.unlink(missing_ok=True)
                     except Exception:
                         pass
+            elif kitchen_raw_png.exists() and kitchen_raw_png.stat().st_size > 512:
+                # Maske devre dışı: ham Antigravity/Gemini sahnesini bozmadan koru
+                try:
+                    shutil.copy2(kitchen_raw_png, kitchen_png)
+                except Exception:
+                    pass
 
             qa_report = {
                 "model_code": meta.get("model_code"),
@@ -793,8 +799,36 @@ def main() -> int:
                 "antigravity_directives": claude_directives,
                 "page2_audit": audit_res,
                 "page2_color_lock": color_lock_res,
+                "page2_mask_free": not bool(color_lock_res.get("applied")),
             }
             qa_report_path.write_text(json.dumps(qa_report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        # Onceki maskeli Sayfa 2 uretimi varsa AGY token harcamadan ham Antigravity sahnesini geri yukle
+        if (
+            needs_kitchen
+            and (not color_lock_enabled)
+            and kitchen_raw_png.exists()
+            and kitchen_raw_png.stat().st_size > 512
+            and not is_white_studio_backdrop_image(kitchen_raw_png)
+        ):
+            _prev_qa = {}
+            if qa_report_path.exists():
+                try:
+                    _prev_qa = json.loads(qa_report_path.read_text(encoding="utf-8")) or {}
+                except Exception:
+                    _prev_qa = {}
+            _had_old_mask = bool((_prev_qa.get("page2_color_lock") or {}).get("applied")) or not bool(_prev_qa.get("page2_mask_free", False))
+            if _had_old_mask:
+                try:
+                    shutil.copy2(kitchen_raw_png, kitchen_png)
+                    if kitchen_print_png.exists():
+                        kitchen_print_png.unlink(missing_ok=True)
+                    _prev_qa["page2_color_lock"] = {"applied": False, "reason": "restored_raw_mask_free"}
+                    _prev_qa["page2_mask_free"] = True
+                    qa_report_path.write_text(json.dumps(_prev_qa, ensure_ascii=False, indent=2), encoding="utf-8")
+                    print("[Sistem] Maskesiz Sayfa 2 aktif: ham Antigravity sahnesi AGY harcanmadan geri yuklendi.")
+                except Exception:
+                    pass
 
         # 2.5 Katman 2 — Baskı Netliği Yükseltme (Sayfa 1 doğrudan saf Blender 315 DPI; ComfyUI yalnız Sayfa 2 mekan görseli için opsiyonel)
         if not args.only_pdf and not skip_ai and comfy_enhance_enabled:
@@ -826,7 +860,15 @@ def main() -> int:
 
             hood_path = Path(meta["hood_image_path"]) if meta.get("hood_image_path") else None
             p2_src = None
-            if needs_kitchen and kitchen_png.exists() and kitchen_png.stat().st_size > 512 and not is_white_studio_backdrop_image(kitchen_png):
+            if (
+                needs_kitchen
+                and (not color_lock_enabled)
+                and kitchen_raw_png.exists()
+                and kitchen_raw_png.stat().st_size > 512
+                and not is_white_studio_backdrop_image(kitchen_raw_png)
+            ):
+                p2_src = kitchen_raw_png
+            elif needs_kitchen and kitchen_png.exists() and kitchen_png.stat().st_size > 512 and not is_white_studio_backdrop_image(kitchen_png):
                 p2_src = kitchen_png
             elif tpl_type == "C1" and hood_path and hood_path.exists():
                 p2_src = hood_path
@@ -849,7 +891,7 @@ def main() -> int:
                         alpha_mask_path=None,
                         meta=meta,
                         server_url=comfy_url,
-                        enable_color_match=bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", True)),
+                        enable_color_match=bool(COMFY_PRINT_ENHANCE_CONFIG.get("enable_hex_color_match", False)),
                         sample_boxes=p2_boxes,
                     )
                 except (ComfyUnavailableError, Exception) as uexc2:

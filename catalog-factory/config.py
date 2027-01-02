@@ -286,7 +286,7 @@ CLAUDE_QA_CONFIG = {
     "probe_samples": int(os.environ.get("CLAUDE_PROBE_SAMPLES", "64")),
     "probe_max_px": int(os.environ.get("CLAUDE_PROBE_MAX_PX", "900")),
     "calibration_cache_file": str(BASE_DIR / "calibration_cache.json"),
-    "enable_page2_color_lock": os.environ.get("CATALOG_PAGE2_COLOR_LOCK", "1").strip() != "0",
+    "enable_page2_color_lock": os.environ.get("CATALOG_PAGE2_COLOR_LOCK", "0").strip() == "1",
     "auto_retry_antigravity": False,  # Strict rule: never auto-rerun Antigravity
 }
 
@@ -374,7 +374,7 @@ COMFY_PRINT_ENHANCE_CONFIG = {
     # Sayfa 1 %100 saf Blender Cycles + deterministik 3B gölge ve 315 DPI dizgi ile üretilir (ComfyUI kapalı)
     "enable_page1_relight": os.environ.get("CATALOG_COMFY_PAGE1_RELIGHT", "0").strip() == "1",
     "enable_page1_upscale": os.environ.get("CATALOG_COMFY_PAGE1_UPSCALE", "0").strip() == "1",
-    "enable_hex_color_match": os.environ.get("CATALOG_COMFY_HEX_MATCH", "1").strip() != "0",
+    "enable_hex_color_match": os.environ.get("CATALOG_COMFY_HEX_MATCH", "0").strip() == "1",
     "color_match_strength": float(os.environ.get("COMFY_COLOR_MATCH_STRENGTH", "0.85")),
     "server_url": os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/"),
     "relight_denoise": float(os.environ.get("COMFY_RELIGHT_DENOISE", "0.22")),
